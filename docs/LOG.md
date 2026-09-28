@@ -143,3 +143,22 @@ piece type including sliders) matters.
 **Next steps (rest of Phase 1):**
 - Bitboard representation + magic bitboards for sliding pieces, benchmarked
   against the mailbox version's nps.
+
+## 2026-09-28 — Week 4: castling-through-check tests
+
+**What I built:** Week 4's four checklist items (make/unmake with a history
+stack, `isSquareAttacked`, legality via make/unmake, castling refused if the
+king starts in/passes through/lands on an attacked square) were all already
+in place from earlier weeks. Added four tests pinning down the castling
+one specifically: a control case (nothing attacked, O-O is legal) plus one
+case each for the king starting in check, passing through an attacked
+square, and landing on one.
+
+**Result:** All 13 tests pass. The control case matters here -- without it,
+the three "illegal" tests could all pass vacuously if the FEN skeleton
+itself were wrong (e.g. no rights, or the rook missing), and nothing would
+tell them apart from a genuinely-fixed bug.
+
+**Next steps (rest of Phase 1):**
+- Bitboard representation + magic bitboards for sliding pieces, benchmarked
+  against the mailbox version's nps.

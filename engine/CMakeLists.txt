@@ -39,6 +39,7 @@ add_executable(unit_tests
     tests/sanity_test.cpp
     tests/special_rules_test.cpp
     tests/fen_test.cpp
+    tests/castling_test.cpp
 )
 target_link_libraries(unit_tests PRIVATE engine_core GTest::gtest_main)
 
