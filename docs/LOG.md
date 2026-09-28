@@ -157,8 +157,33 @@ square, and landing on one.
 **Result:** All 13 tests pass. The control case matters here -- without it,
 the three "illegal" tests could all pass vacuously if the FEN skeleton
 itself were wrong (e.g. no rights, or the rook missing), and nothing would
-tell them apart from a genuinely-fixed bug.
+tell them apart from a genuinely-fixed bug. A follow-up review caught a gap:
+all four cases were kingside only. Added a fifth -- queenside, only b1 (the
+rook's path, not the king's) attacked, castling still legal -- which checked
+out against the code (b1 is only ever tested for emptiness, never attack).
 
 **Next steps (rest of Phase 1):**
 - Bitboard representation + magic bitboards for sliding pieces, benchmarked
   against the mailbox version's nps.
+
+## 2026-09-28 — Week 5: perft baseline, CI split
+
+**What I built:** Week 5 was mostly already done -- all 6 standard perft
+positions to their acceptance depths, and `perft_divide`, both existed
+since Week 0. What was missing: the fast/slow split wasn't explicit. Added
+a `perft_full` CTest entry (runs `perft_test --full`) labeled `slow`, so
+`ctest -LE slow` (what CI runs, and what `perft_quick` alone used to mean
+implicitly) and `ctest -L slow` (the full acceptance-depth run, local only)
+are both real, nameable commands instead of "run this other binary by hand."
+
+**Result — mailbox baseline for the Week 6 bitboard comparison:**
+610,195,852 nodes across all 6 positions to their acceptance depths in
+50.87s = **~12.0M nodes/sec** average (single-threaded, `-O3 -march=native`,
+MSYS2 UCRT64 GCC 16.2). Per-position nps ranges from ~8.7M (Position 6,
+depth 5, the most tactically dense of the six) to ~13.4M (Position 6 at
+shallower depths, before the branching factor bites). All 6 positions still
+match the CPW reference counts exactly.
+
+**Next steps (rest of Phase 1):**
+- Bitboard representation + magic bitboards for sliding pieces, benchmarked
+  against this ~12.0M nps mailbox baseline.

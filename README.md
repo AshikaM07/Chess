@@ -27,8 +27,10 @@ Status: **in progress**. See `docs/LOG.md` for details.
   every perft node
 - Perft-tested against the 6 standard Chess Programming Wiki positions,
   exact match at depth 6 (start position) / depth 5 (others)
-- Still to do: bitboards + magic bitboards for sliding pieces, per-rule unit
-  tests
+- 16-bit packed `Move`, precomputed knight/king attack tables
+- Rule-specific regression tests (castling rights lost by capture, en
+  passant pin, castling through/into check) alongside perft
+- Still to do: bitboards + magic bitboards for sliding pieces
 
 ## Building
 
@@ -49,15 +51,16 @@ toolchain supports it — see `docs/DESIGN.md`) and `Release` (`-O3
 
 ```
 cd build
-ctest --output-on-failure
+ctest --output-on-failure -LE slow
 ```
 
-This runs the GoogleTest unit tests (`engine/tests/sanity_test.cpp`) and a
-quick perft sanity check (depth cap 4). For the full Phase 1 acceptance
-depths (slow, ~4 min):
+This runs the GoogleTest unit tests and a quick perft sanity check (depth
+cap 4) — what CI runs on every push. For the full Phase 1 acceptance depths
+(depth 6 start position, depth 5 on the rest — slow, ~1 min, run locally
+before a commit rather than on every push):
 
 ```
-./engine/perft_test.exe --full
+ctest --output-on-failure -L slow
 ```
 
 `perft_divide` is useful for bisecting a movegen bug against a known-good

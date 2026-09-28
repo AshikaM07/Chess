@@ -25,6 +25,13 @@ target_link_libraries(perft_test PRIVATE engine_core)
 
 add_test(NAME perft_quick COMMAND perft_test)
 
+# The Phase 1 acceptance depths (depth 6 start position, depth 5 on the
+# tricky positions) take ~1 minute total -- fine to run locally before a
+# commit, too slow for every push. Labeled "slow" so CI can exclude it
+# (ctest -LE slow) while still running it explicitly on demand (ctest -L slow).
+add_test(NAME perft_full COMMAND perft_test --full)
+set_tests_properties(perft_full PROPERTIES LABELS "slow" TIMEOUT 300)
+
 include(FetchContent)
 FetchContent_Declare(
     googletest

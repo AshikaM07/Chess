@@ -22,4 +22,6 @@ jobs:
 
       - name: Test
         working-directory: build
-        run: ctest --output-on-failure
+        # Excludes perft_full (the depth 6/5 acceptance run, ~1 min): fast
+        # enough to want on every push, slow enough to run separately.
+        run: ctest --output-on-failure -LE slow
