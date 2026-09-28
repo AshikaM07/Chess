@@ -5,12 +5,33 @@ Why things are built the way they are, not what they do — the code and
 
 ## Mailbox board before bitboards
 
-Started with `Piece board[64]` (a flat array indexed by square) instead of
-bitboards. It's slower but every operation — "what's on e4", "print the
-board" — is a direct array read, so a movegen bug is easy to see by eye.
-Bitboards come once perft is proven correct on the simple version, so any
-new bug after that point is localized to the bitboard/magic-number code, not
-tangled up with a still-unproven move generator.
+Started with a flat 64-entry array indexed by square instead of bitboards.
+It's slower but every operation — "what's on e4", "print the board" — is a
+direct array read, so a movegen bug is easy to see by eye. Bitboards come
+once perft is proven correct on the simple version, so any new bug after
+that point is localized to the bitboard/magic-number code, not tangled up
+with a still-unproven move generator.
+
+## `char squares_[64]` and `Square = int`, not enums
+
+The roadmap's plan called for `enum Piece board[64]`, `enum Color`, and an
+`enum Square`. What's here instead is `char squares_[64]` holding FEN piece
+letters directly (`'P'`/`'p'`, `'.'` for empty) and `using Square = int`.
+
+This maps straight onto FEN — `setFromFEN`/`toFEN` don't need a
+letter-to-enum translation table in either direction — and it's already
+verified correct by perft to depth 6. `Color` is a real enum today because
+nothing needed it not to be; `Piece`/`Square` stayed loose because nothing
+has needed them typed yet.
+
+That changes at bitboards: a bitboard array is indexed as `bitboards[piece]`
+(12 of them, one per piece/color combination), so `Piece` and `Color` need
+to be real small integer types then, not just for style. `Square` can stay
+`int` even after that — it only earns its own enum once square/int mix-ups
+are worth the compiler catching, which isn't yet. The two representations
+will run side by side during the bitboard rewrite so perft can diff them
+against each other, the same way the incremental Zobrist hash is checked
+against a from-scratch recompute.
 
 ## Legality via make/unmake, not board copies
 
