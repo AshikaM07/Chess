@@ -1,0 +1,15 @@
+build/
+*.o
+*.obj
+*.exe
+.vs/
+.vscode/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+*.pyc
+__pycache__/
+node_modules/
+.next/
+*.log
