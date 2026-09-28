@@ -3,8 +3,9 @@ cmake_minimum_required(VERSION 3.15)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-if(NOT MSVC)
+if(MINGW)
     # Static-link the MinGW runtime so binaries run without the toolchain's DLLs on PATH.
+    # (Linux doesn't need this, and it's incompatible with -fsanitize=address anyway.)
     add_link_options(-static -static-libgcc -static-libstdc++)
 endif()
 
