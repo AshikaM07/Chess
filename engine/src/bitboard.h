@@ -30,6 +30,7 @@ public:
     std::string toFEN() const;
 
     Piece pieceAt(Square s) const;
+    uint64_t pieceBB(Piece p) const { return pieces_[p]; }
     Color sideToMove() const { return sideToMove_; }
     Square epSquare() const { return epSquare_; }
     int castlingRights() const { return castlingRights_; }

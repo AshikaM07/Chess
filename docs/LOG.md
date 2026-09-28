@@ -408,3 +408,73 @@ just at the end. That's a stronger guarantee precisely because it doesn't
 rely on errors being visible in an aggregate -- and it's also why keeping
 the "slow" reference algorithm around (instead of deleting it once the
 fast one existed) had value beyond nostalgia.
+
+# Phase 2: The classical engine
+
+## 2026-09-28 — Weeks 1-2: UCI, threaded search, negamax
+
+**What I built:**
+- `Eval::evaluate` (`eval.h`/`.cpp`): material only (P=100, N=320, B=330,
+  R=500, Q=900), returned from the side-to-move's perspective, as negamax
+  expects.
+- `Search::think` (`search.h`/`.cpp`): plain negamax (no pruning -- that's
+  a later phase week), iterative deepening from depth 1 up to `go depth N`
+  or a time budget derived from `go wtime/btime/winc/binc` (or `go
+  movetime`, or unlimited for `go infinite`). Checkmate scores
+  `-(MATE_SCORE - ply)` (prefers a mate found sooner -- smaller ply --
+  since that's a larger magnitude score), stalemate scores 0. A node
+  counter gates how often the wall clock actually gets read (every 1024
+  nodes), and if a depth iteration gets aborted partway (time up, or an
+  external "stop"), its result is discarded entirely in favor of the last
+  *fully completed* depth -- a partial iteration only reflects some of the
+  root moves, not a fair comparison to the ones it never reached.
+- `UCI::loop` (`uci.h`/`.cpp`): `uci`, `isready`, `ucinewgame`, `position
+  startpos|fen ... [moves ...]`, `go [depth N] [movetime N] [wtime/btime/
+  winc/binc] [infinite]`, `stop`, `quit`. `go` spawns `Search::think` on
+  its own `std::thread` with a *copy* of the board (see DESIGN.md's
+  "Search runs on a copy" entry) and a shared `std::atomic<bool>` stop
+  flag; `stop`/`quit` just flip that flag and join, so they return as soon
+  as the search thread notices -- no waiting for search to "finish
+  naturally."
+- `search_test.cpp`: material-advantage eval (both sides to move, since
+  it's perspective-relative), a hand-built mate-in-1 position (verifies
+  both the move and the exact `MATE_SCORE - ply` value), and a stalemate
+  position (score 0, `bestmove 0000` since there's genuinely no move).
+
+**Result:** Manually verified the actual UCI wire protocol by piping
+commands into `uci_engine.exe` and reading stdout back (not just testing
+`Search::think` in isolation) -- `uci`→`uciok`, `isready`→`readyok`,
+`position ... moves ...` correctly replays moves, `go depth N` prints one
+`info depth` line per completed ply plus `bestmove`, and `stop` sent
+mid-search (depth 6, no pruning, genuinely slow) aborted within
+milliseconds rather than waiting for that depth to finish. All 4 new
+`Eval`/`Search` tests plus the full existing suite (46 fast tests) pass.
+
+**What I learned:**
+- Chased what looked like a real bug and it turned out to be my own
+  verification mistake, worth recording because the mistake itself is
+  instructive: comparing "Black plays Nc6 (defends e5), White's best
+  reply" against "Black plays a6 (doesn't defend), White's best reply" at
+  the wrong remaining depth (2 plies instead of the 1 actually left in an
+  overall depth-2 root search) made a real, well-known limitation look
+  like a movegen bug. At 1 ply remaining, White's search always just grabs
+  the pawn -- it can't see the recapture that punishes taking a defended
+  one, so *both* lines score the same. That's the horizon effect, not a
+  defect; DESIGN.md's "Plain negamax, no pruning yet" entry has the
+  general version. The lesson: when a search's move choice looks wrong,
+  check the actual remaining depth at the node in question before
+  concluding the code is wrong.
+- Testing a UCI engine by piping a fixed string of commands through it is
+  misleading unless something gives the process real wall-clock time
+  between commands -- `go depth 6\nstop\n` piped as one static blob
+  delivers "stop" essentially instantly (before the search has even
+  started), not after the delay a real GUI would naturally introduce by
+  waiting on its own event loop. Used `(printf ...; sleep N; printf
+  ...) | engine` to give the search real time to run before interrupting
+  it.
+
+**Next steps:**
+- Install Cute Chess (or another UCI GUI) and actually play the engine --
+  that part's not something I can do from here.
+- Alpha-beta pruning, quiescence search (the fix for the horizon effect
+  above), move ordering.

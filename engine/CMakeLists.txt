@@ -9,17 +9,27 @@ if(MINGW)
     add_link_options(-static -static-libgcc -static-libstdc++)
 endif()
 
+find_package(Threads REQUIRED)
+
 add_library(engine_core
     src/types.cpp
     src/board.cpp
     src/bitboard.cpp
     src/magic.cpp
     src/zobrist.cpp
+    src/eval.cpp
+    src/search.cpp
+    src/uci.cpp
 )
 target_include_directories(engine_core PUBLIC src)
+target_link_libraries(engine_core PUBLIC Threads::Threads)
 
 add_executable(perft_divide src/main.cpp)
 target_link_libraries(perft_divide PRIVATE engine_core)
+
+# The actual UCI engine binary -- what a GUI (Cute Chess, etc.) launches.
+add_executable(uci_engine src/uci_main.cpp)
+target_link_libraries(uci_engine PRIVATE engine_core)
 
 # Offline magic-number search (Week 7) -- not linked into engine_core, and
 # its output (engine/src/magic_numbers.h) is committed rather than
@@ -53,6 +63,7 @@ add_executable(unit_tests
     tests/perft_gtest.cpp
     tests/bitboard_perft_gtest.cpp
     tests/bitboard_special_rules_test.cpp
+    tests/search_test.cpp
 )
 target_link_libraries(unit_tests PRIVATE engine_core GTest::gtest_main)
 

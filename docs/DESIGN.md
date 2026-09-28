@@ -3,6 +3,32 @@
 Why things are built the way they are, not what they do — the code and
 `docs/LOG.md` cover the what. One entry per decision that wasn't obvious.
 
+## Search runs on a copy of the board, not a shared one
+
+`Search::think(BitBoard board, ...)` takes the board *by value*. The UCI
+loop's `g_board` and the search thread's copy are then two entirely
+separate objects, so there's no shared mutable state between the thread
+handling new stdin commands and the thread walking the search tree --
+no mutex, no synchronization needed for board access at all. The only
+thing they share is the `std::atomic<bool>& stop` flag, which is what
+"stop" actually needs to be instant: the UCI thread never blocks on
+anything except (briefly) `thread::join()` after flipping that flag.
+
+## Plain negamax, no pruning yet
+
+Weeks 1-2 of Phase 2 ask for negamax with material-only eval -- no
+alpha-beta, no move ordering, no quiescence search. That's not an
+oversight here; it's the plan's own sequencing (alpha-beta is a later
+week). A consequence worth naming so it doesn't look like a bug later:
+this search has a strong "horizon effect" at shallow depth. From a
+position where a pawn is attacked, both "defend it" and "ignore it" can
+score identically if the search isn't deep enough to see the capture
+*and* the recapture -- seeing that a defended pawn stays defended costs
+one more ply than seeing that an undefended one falls. `docs/LOG.md`'s
+Phase 2 Week 1-2 entry has a concrete example; quiescence search (extending
+the search at capture-heavy nodes until things go quiet) is the standard
+fix, and comes in a later phase.
+
 ## `generateLegalMovesReference()` stays, even though nothing calls it in play
 
 `BitBoard` has two legal-move generators: `generateLegalMoves()` (the fast

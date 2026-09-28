@@ -50,6 +50,18 @@ for details.
   explain magic bitboards and pin masks on a whiteboard — that one's not
   code
 
+## Phase 2: the classical engine
+
+Status: **in progress**. See `docs/LOG.md` for details.
+
+- `uci_engine` — a working UCI engine: `uci`/`isready`/`ucinewgame`/
+  `position`/`go`/`stop`/`quit`, threaded so `stop` is instant regardless
+  of how deep the search currently is
+- Plain negamax (no pruning yet — that's a later week), material-only
+  eval, iterative deepening, checkmate/stalemate scoring
+- Still to do: alpha-beta, quiescence search, move ordering, and
+  everything else in Phase 2's 17 weeks
+
 ## Building
 
 Requires a C++20 compiler and CMake 3.15+. On Windows, avoid installing the
@@ -83,6 +95,11 @@ above; run them locally before a commit:
 ctest --output-on-failure -L slow
 ```
 
+**Run the slow tier locally before merging any change to move generation**
+— it's the only thing that runs `BitBoardDifferential` (the pin/check-mask
+generator diffed move-for-move against the old make/unmake one), and CI
+never runs it (too slow for every push).
+
 `perft_test.exe` isn't a test (nothing above registers it with ctest) —
 it's a benchmark/bisection tool: it prints nodes-per-second per depth
 (the mailbox-vs-bitboard comparison numbers in `docs/LOG.md` come from it)
@@ -103,6 +120,19 @@ definition it searches against ever changes:
 
 ```
 ./engine/magic_finder.exe > engine/src/magic_numbers.h
+```
+
+## Playing the engine
+
+`uci_engine.exe` speaks UCI over stdin/stdout — point a GUI (e.g. Cute
+Chess) at it, or talk to it directly:
+
+```
+./engine/uci_engine.exe
+uci
+isready
+position startpos
+go depth 4
 ```
 
 ## CI
