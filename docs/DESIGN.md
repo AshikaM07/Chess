@@ -3,6 +3,38 @@
 Why things are built the way they are, not what they do — the code and
 `docs/LOG.md` cover the what. One entry per decision that wasn't obvious.
 
+## `negamaxReference` stays; `alphaBeta` is what actually plays
+
+Week 3 didn't turn negamax *into* alpha-beta by adding pruning to the same
+function -- it added a second function, `alphaBetaRec`, next to the
+untouched `negamaxReferenceRec`. `think()` (and `bench`) now call the
+alpha-beta path; the reference path only gets called from
+`search_differential_test.cpp`. Same reasoning as keeping
+`BitBoard::generateLegalMovesReference()` around after the pin/check-mask
+rewrite (see that entry): alpha-beta's whole justification is "same answer,
+less work," and the only way to actually check that claim is to have the
+"more work, obviously correct" version still available to check it
+against -- not trust that a diff of the pruning logic alone proves it.
+
+The differential test compares *score and best move*, not node counts,
+at every depth 1-4 across all 50 bench positions -- alpha-beta must return
+identically, since pruning is only supposed to change how much of the
+tree gets visited, never the value returned. It also logs the node ratio
+(reference nodes / alpha-beta nodes) per depth, which should *grow* with
+depth (deeper search means more of the tree becomes provably irrelevant
+once a good-enough move is found elsewhere) -- a flat ratio across depths
+would mean the cutoffs aren't actually cutting, i.e. a bug, even if the
+scores still happened to match by coincidence at shallow depth.
+
+Root move ordering (try the previous iteration's best move first, during
+`think()`'s iterative deepening) only ever applies at ply 0 --
+`alphaBetaRec`'s recursive calls always pass `nullptr` for the ordering
+hint. This is what keeps alpha-beta's root-level tie-breaking identical to
+the reference's (both take the first move to *strictly* improve on the
+best-so-far, in the same iteration order, when no ordering hint is
+active) for the differential test, where there's no "previous iteration"
+to seed ordering from in the first place.
+
 ## Bench's position set is generated once, then frozen
 
 `bench_positions.h`'s 50 FENs come from `tools/bench_position_finder.cpp`
@@ -37,20 +69,20 @@ thing they share is the `std::atomic<bool>& stop` flag, which is what
 "stop" actually needs to be instant: the UCI thread never blocks on
 anything except (briefly) `thread::join()` after flipping that flag.
 
-## Plain negamax, no pruning yet
+## The horizon effect (still present after alpha-beta)
 
-Weeks 1-2 of Phase 2 ask for negamax with material-only eval -- no
-alpha-beta, no move ordering, no quiescence search. That's not an
-oversight here; it's the plan's own sequencing (alpha-beta is a later
-week). A consequence worth naming so it doesn't look like a bug later:
-this search has a strong "horizon effect" at shallow depth. From a
-position where a pawn is attacked, both "defend it" and "ignore it" can
-score identically if the search isn't deep enough to see the capture
-*and* the recapture -- seeing that a defended pawn stays defended costs
-one more ply than seeing that an undefended one falls. `docs/LOG.md`'s
-Phase 2 Week 1-2 entry has a concrete example; quiescence search (extending
-the search at capture-heavy nodes until things go quiet) is the standard
-fix, and comes in a later phase.
+Weeks 1-2 built plain negamax with no move ordering and no quiescence
+search; Week 3 added alpha-beta pruning (see the `negamaxReference`/
+`alphaBeta` entry below), which changes *how much of the tree* gets
+visited, not *how deep* the search actually looks or what it does at the
+leaves. So this is still true after Week 3: from a position where a pawn
+is attacked, both "defend it" and "ignore it" can score identically if the
+search isn't deep enough to see the capture *and* the recapture -- seeing
+that a defended pawn stays defended costs one more ply than seeing that an
+undefended one falls. `docs/LOG.md`'s Phase 2 Weeks 1-2 entry has a
+concrete example; quiescence search (extending the search at capture-heavy
+nodes until things go quiet) is the standard fix, and comes in a later
+phase.
 
 ## `generateLegalMovesReference()` stays, even though nothing calls it in play
 

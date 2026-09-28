@@ -1,11 +1,12 @@
 #pragma once
 #include <atomic>
+#include <cstdint>
 #include "bitboard.h"
 
-// Phase 2, Weeks 1-2: plain negamax (no pruning yet -- that's a later
-// week), material-only eval, iterative deepening for time management.
-// Alpha-beta and anything positional come once this is measured and
-// working, per the roadmap's own sequencing.
+// Phase 2. Weeks 1-2: plain negamax, material-only eval, iterative
+// deepening for time management. Week 3: alpha-beta pruning alongside it
+// (not replacing negamaxReference -- see DESIGN.md's "negamaxReference
+// stays" entry).
 namespace Search {
 
 // Large enough that no real evaluation ever collides with it, small
@@ -21,18 +22,34 @@ struct Limits {
     bool infinite = false;
 };
 
-// Runs iterative deepening negamax on `board` (taken by value -- the
+// Runs iterative deepening alpha-beta on `board` (taken by value -- the
 // caller's board stays untouched and safe to mutate from another thread)
 // until `stop` is set or a depth/time limit is reached. Prints one UCI
-// "info depth ... score cp ... nodes ... time ... pv ..." line per
-// completed depth and a final "bestmove ..." line. Meant to run on its own
-// thread so the UCI command loop stays free to react to "stop" instantly.
+// "info depth ... score ... nodes ... time ... pv ..." line per completed
+// depth and a final "bestmove ..." line. Meant to run on its own thread so
+// the UCI command loop stays free to react to "stop" instantly.
 void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop);
 
-// A single fixed-depth negamax search with no iterative deepening and no
-// time limit -- what `bench` uses to count nodes on a fixed position/depth
-// set. Runs the exact same negamax as think(), so bench is measuring the
-// real search, not a separate benchmark-only implementation.
-uint64_t benchSearchNodes(BitBoard board, int depth);
+struct SearchResult {
+    int score = 0;
+    Move bestMove;      // default (a1a1, quiet) if hasMove is false
+    bool hasMove = false;
+    uint64_t nodes = 0;
+};
+
+// Full-width negamax, no pruning, no move ordering -- the trusted
+// reference implementation alphaBeta() is checked against at every depth.
+// Deliberately left exactly as Weeks 1-2 wrote it (see DESIGN.md).
+SearchResult negamaxReference(BitBoard board, int depth);
+
+// Negamax with alpha-beta pruning at a fixed (-INFINITY_SCORE,
+// INFINITY_SCORE) window from the root. Returns the exact same score and
+// best move as negamaxReference() for the same position/depth -- pruning
+// changes how much of the tree gets visited, never the answer -- verified
+// in search_differential_test.cpp. `rootOrdering`, if given, is tried
+// first among the root's legal moves (the previous iteration's best move,
+// during iterative deepening): the cheapest move-ordering gain, and the
+// only ordering this phase does.
+SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering = nullptr);
 
 }  // namespace Search

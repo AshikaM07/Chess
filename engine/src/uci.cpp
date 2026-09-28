@@ -106,12 +106,13 @@ void loop() {
         } else if (cmd == "stop") {
             stopAndJoin();
         } else if (cmd == "bench") {
-            // Depth 4, not 5: plain negamax has no bulk-counting shortcut
-            // at the final ply the way perft does, so depth 5 across 50
-            // positions turned out to be many minutes, not seconds --
-            // impractical for a number meant to be checked often. See
-            // docs/LOG.md.
-            int depth = 4;
+            // Depth 5, now that bench measures alpha-beta (Week 3) rather
+            // than the unpruned reference negamax: pruning makes depth 5
+            // quick again (~6s for all 50 positions). The old depth-4
+            // unpruned-negamax count (82,139,873 nodes) stays in
+            // docs/LOG.md as the historical reference -- it's a different
+            // algorithm now, not a smaller/faster version of the same one.
+            int depth = 5;
             iss >> depth;
             Bench::run(depth);
         } else if (cmd == "d") {

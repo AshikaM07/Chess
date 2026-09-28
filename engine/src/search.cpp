@@ -9,8 +9,8 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-// Reset once per think() call; a node counter cheap enough to check every
-// node without a syscall, so the actual clock read (comparatively
+// Reset once per top-level call; a node counter cheap enough to check
+// every node without a syscall, so the actual clock read (comparatively
 // expensive) only happens every 1024 nodes.
 uint64_t g_nodeCount = 0;
 
@@ -21,8 +21,13 @@ bool timeUp(Clock::time_point start, int budgetMs) {
     return elapsed >= budgetMs;
 }
 
-int negamax(BitBoard &board, int depth, int ply, std::vector<Move> &pv, std::atomic<bool> &stop,
-            Clock::time_point start, int budgetMs) {
+// Weeks 1-2's search, exactly as written then: full width, no pruning, no
+// move ordering. Left untouched on purpose -- it's the answer alphaBeta()
+// below gets checked against, so it needs to stay simple enough to trust
+// by inspection, the same reason Board (the mailbox array) never picked
+// up bitboard-style optimizations either.
+int negamaxReferenceRec(BitBoard &board, int depth, int ply, std::vector<Move> &pv,
+                         std::atomic<bool> &stop, Clock::time_point start, int budgetMs) {
     pv.clear();
 
     if ((++g_nodeCount & 0x3FF) == 0 &&
@@ -45,7 +50,8 @@ int negamax(BitBoard &board, int depth, int ply, std::vector<Move> &pv, std::ato
     std::vector<Move> childPv;
     for (const Move &m : moves) {
         board.makeMove(m);
-        int score = -negamax(board, depth - 1, ply + 1, childPv, stop, start, budgetMs);
+        int score =
+            -negamaxReferenceRec(board, depth - 1, ply + 1, childPv, stop, start, budgetMs);
         board.unmakeMove();
 
         if (stop.load(std::memory_order_relaxed)) {
@@ -57,6 +63,55 @@ int negamax(BitBoard &board, int depth, int ply, std::vector<Move> &pv, std::ato
             pv.push_back(m);
             pv.insert(pv.end(), childPv.begin(), childPv.end());
         }
+    }
+    return best;
+}
+
+// Same shape as negamaxReferenceRec, plus an alpha-beta window and (root
+// only) a move-ordering hint. `rootOrdering` is non-null only on the very
+// call from alphaBeta()/think() -- recursive calls always pass nullptr, so
+// reordering only ever happens at ply 0, never deeper.
+int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::vector<Move> &pv,
+                  std::atomic<bool> &stop, Clock::time_point start, int budgetMs,
+                  const Move *rootOrdering) {
+    pv.clear();
+
+    if ((++g_nodeCount & 0x3FF) == 0 &&
+        (stop.load(std::memory_order_relaxed) || timeUp(start, budgetMs))) {
+        stop.store(true, std::memory_order_relaxed);
+        return 0;
+    }
+
+    std::vector<Move> moves = board.generateLegalMoves();
+    if (moves.empty()) {
+        return board.inCheck(board.sideToMove()) ? -(MATE_SCORE - ply) : 0;
+    }
+    if (depth == 0) return Eval::evaluate(board);
+
+    if (rootOrdering) {
+        auto it = std::find(moves.begin(), moves.end(), *rootOrdering);
+        if (it != moves.end() && it != moves.begin()) std::rotate(moves.begin(), it, it + 1);
+    }
+
+    int best = -INFINITY_SCORE;
+    std::vector<Move> childPv;
+    for (const Move &m : moves) {
+        board.makeMove(m);
+        int score = -alphaBetaRec(board, depth - 1, ply + 1, -beta, -alpha, childPv, stop, start,
+                                   budgetMs, nullptr);
+        board.unmakeMove();
+
+        if (stop.load(std::memory_order_relaxed)) {
+            return best == -INFINITY_SCORE ? 0 : best;
+        }
+        if (score > best) {
+            best = score;
+            pv.clear();
+            pv.push_back(m);
+            pv.insert(pv.end(), childPv.begin(), childPv.end());
+        }
+        if (best > alpha) alpha = best;
+        if (alpha >= beta) break;  // beta cutoff: the rest of this node's siblings can't matter
     }
     return best;
 }
@@ -87,7 +142,9 @@ std::string pvToString(const std::vector<Move> &pv) {
 // A material-only eval never comes remotely close to MATE_SCORE (even an
 // absurd material imbalance is a few thousand, not 32000), so a wide
 // margin safely tells a genuine mate score (a small ply-count-to-mate)
-// apart from an ordinary one.
+// apart from an ordinary one. Comparisons below are always against the raw
+// returned score, never shifted -- a mate score's ply-dependence is exactly
+// why alpha/beta themselves must never be adjusted by hand around it.
 constexpr int MATE_PLY_THRESHOLD = 1000;
 
 // UCI wants mate scores as "mate N" (moves to mate, signed: positive if
@@ -118,7 +175,9 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop) {
         if (stop.load(std::memory_order_relaxed)) break;
 
         std::vector<Move> pv;
-        int score = negamax(board, depth, 0, pv, stop, start, budgetMs);
+        const Move *rootOrdering = bestPv.empty() ? nullptr : &bestPv.front();
+        int score = alphaBetaRec(board, depth, 0, -INFINITY_SCORE, INFINITY_SCORE, pv, stop,
+                                  start, budgetMs, rootOrdering);
 
         if (stop.load(std::memory_order_relaxed)) {
             // Aborted partway through this depth (time up, or an explicit
@@ -153,12 +212,33 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop) {
     stop.store(true, std::memory_order_relaxed);
 }
 
-uint64_t benchSearchNodes(BitBoard board, int depth) {
+SearchResult negamaxReference(BitBoard board, int depth) {
     g_nodeCount = 0;
     std::atomic<bool> stop{false};
     std::vector<Move> pv;
-    negamax(board, depth, 0, pv, stop, Clock::now(), 0);  // budgetMs=0: no time limit
-    return g_nodeCount;
+    int score = negamaxReferenceRec(board, depth, 0, pv, stop, Clock::now(), 0);
+
+    SearchResult result;
+    result.score = score;
+    result.nodes = g_nodeCount;
+    result.hasMove = !pv.empty();
+    if (result.hasMove) result.bestMove = pv.front();
+    return result;
+}
+
+SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering) {
+    g_nodeCount = 0;
+    std::atomic<bool> stop{false};
+    std::vector<Move> pv;
+    int score = alphaBetaRec(board, depth, 0, -INFINITY_SCORE, INFINITY_SCORE, pv, stop,
+                              Clock::now(), 0, rootOrdering);
+
+    SearchResult result;
+    result.score = score;
+    result.nodes = g_nodeCount;
+    result.hasMove = !pv.empty();
+    if (result.hasMove) result.bestMove = pv.front();
+    return result;
 }
 
 }  // namespace Search

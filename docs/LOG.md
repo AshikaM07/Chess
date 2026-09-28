@@ -547,3 +547,97 @@ indefinitely.
 **Still not done:** Cute Chess isn't installed and no games have been
 played against a random mover -- that part needs the person, not the
 agent.
+
+## 2026-09-28 — Week 3: alpha-beta pruning
+
+**What I built:**
+- `Search::negamaxReferenceRec`: the exact Weeks 1-2 negamax, renamed and
+  left untouched (see `docs/DESIGN.md`'s "`negamaxReference` stays" entry).
+- `Search::alphaBetaRec`: same shape, plus an alpha-beta window and (root
+  only) a move-ordering hint -- the previous iteration's best move, tried
+  first among the root's legal moves during `think()`'s iterative
+  deepening. `think()` and `bench` now both run this, not the reference.
+- `search_differential_test.cpp`: all 6 CPW + 44 self-play positions
+  (`bench_positions.h`), depths 1-4, checking alpha-beta's score and best
+  move against the reference's exactly, and logging the node ratio
+  (reference / alpha-beta) per depth.
+
+**Result:** Exact match, every position, every depth 1-4 -- both score and
+best move. Node ratio grows cleanly with depth, the expected signature of
+correct pruning (a flat ratio across depths would mean the cutoffs aren't
+actually cutting):
+
+| Depth | Reference nodes | Alpha-beta nodes | Ratio |
+|---|---|---|---|
+| 1 | 1,762 | 1,762 | 1.00x |
+| 2 | 61,403 | 13,321 | 4.61x |
+| 3 | 2,234,776 | 219,886 | 10.16x |
+| 4 | 82,139,873 | 1,638,780 | 50.12x |
+
+(Depth 4's reference count, 82,139,873, exactly matches the Weeks 1-2
+bench baseline -- same algorithm, same positions, same depth, so it
+should, and did.)
+
+**Re-baselined bench** now that it measures alpha-beta: depth 4 (unpruned
+negamax) at 82,139,873 nodes stays in this log as the historical
+reference for that algorithm -- it's not "the old, slower version of the
+same benchmark," it's a genuinely different algorithm, so keeping both
+numbers separately is the honest comparison, not overwriting one with the
+other. New baseline, alpha-beta, `bench` (now depth 5 by default, quick
+again with pruning):
+
+```
+Depth           : 5
+Positions       : 50
+Total time (ms) : 6464
+Nodes searched  : 25193792
+Nodes/second    : 3897554
+```
+
+**25,193,792 nodes, 3,897,554 nps at depth 5.** (Depth 6 also run for
+reference: 200,067,227 nodes in 54.1s, 3,695,641 nps -- kept depth 5 as
+the default since it's fast enough to run on every relevant change; depth
+6 is there when a deeper check is worth the wait.)
+
+**fastchess + `tools/sprt.sh`, set up and validated:** installed fastchess
+(`winget install Disservin.FastChess`). Built the pre-alpha-beta commit
+(`0614d41`) in a throwaway `git worktree` as `engine_base`, wrote
+`tools/sprt.sh` (SPRT via fastchess, engine paths + elo bounds + time
+control as arguments), and ran alpha-beta vs `engine_base` at 5+0.05:
+
+```
+Elo: 92.36 +/- 20.82, nElo: 255.44 +/- 54.87
+Games: 154, Wins: 40, Losses: 0, Draws: 114, Points: 97.0 (62.99%)
+SPRT ([0.00, 20.00]) completed - H1 was accepted
+```
+
+Zero losses out of 154 games (40 wins, 114 draws), SPRT concluded in ~74s.
+Confirms the testing pipeline itself works -- correctly detects a real,
+large improvement -- before trusting it on a change worth 10-20 Elo, which
+won't be this obvious. (No opening book wired in yet, so all games start
+from the standard position; fine for validating the pipeline, not a
+substitute for real variety once Elo measurements start mattering for
+real -- noted in `tools/sprt.sh`'s own comments.)
+
+**What I learned:**
+- Tried depth 5 for `bench` before pruning existed and it was
+  impractically slow (see the Weeks 1-2 follow-up entry above); the exact
+  same depth is now quick specifically *because* alpha-beta prunes most of
+  the tree away -- the node-ratio table above is the direct evidence that
+  what changed is real, not a benchmark artifact.
+- Many draws (114 of 154) even in a lopsided matchup makes sense given
+  both engines share the same material-only eval and horizon effect --
+  once a position is materially balanced and neither side blunders into a
+  tactic the shallow search can see, it tends to repeat rather than
+  resolve. Zero losses is the number that actually matters here, not the
+  draw rate.
+
+**Next steps:**
+- Move ordering beyond "try last iteration's best move at the root"
+  (captures first, killer moves, etc.) -- the natural next win now that
+  the tree-shape signature (growing ratio) confirms pruning itself is
+  correct.
+- Quiescence search, to finally address the horizon effect.
+- A real opening book for `tools/sprt.sh`, once a change's expected Elo
+  gain is small enough that game-to-game variance (not just win/loss/draw
+  counts from a handful of repeated lines) starts to matter.

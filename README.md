@@ -59,16 +59,23 @@ Status: **in progress**. See `docs/LOG.md` for details.
   of how deep the search currently is; `bench`/`d` are non-standard but
   near-universal engine extensions (fixed-position speed benchmark, board
   debug print)
-- Plain negamax (no pruning yet — that's a later week), material-only
-  eval, iterative deepening, checkmate/stalemate scoring (`score mate N`
-  on the wire, not a raw `cp` number)
-- **Bench baseline: 82,139,873 nodes, 3.89M nps at depth 4** (50 fixed
-  positions — see `docs/LOG.md`'s Weeks 1-2 follow-up entry). What every
-  later search-speed change gets compared against.
+- Material-only eval, iterative deepening, checkmate/stalemate scoring
+  (`score mate N` on the wire, not a raw `cp` number)
+- Alpha-beta pruning (`Search::alphaBeta`), checked move-for-move and
+  score-for-score against the untouched reference negamax
+  (`Search::negamaxReference`) at every depth 1-4 across 50 positions —
+  see `docs/DESIGN.md`'s "`negamaxReference` stays" entry
+- **Bench baseline (alpha-beta): 25,193,792 nodes, 3.9M nps at depth 5**
+  (50 fixed positions — see `docs/LOG.md`'s Week 3 entry; the old
+  unpruned-negamax depth-4 baseline, 82,139,873 nodes, stays in the log as
+  a different algorithm's number, not overwritten)
+- `tools/sprt.sh` + fastchess: SPRT-validated that alpha-beta beats plain
+  negamax (0 losses / 40 wins / 114 draws over 154 games) — confirms the
+  testing pipeline works before trusting it on a real, small Elo change
 - Known missing: threefold repetition and the 50-move rule aren't
   implemented yet
-- Still to do: alpha-beta, quiescence search, move ordering, and
-  everything else in Phase 2's 17 weeks
+- Still to do: quiescence search, better move ordering, and everything
+  else in Phase 2's 17 weeks
 
 ## Building
 
@@ -143,9 +150,18 @@ position startpos
 go depth 4
 ```
 
-`bench [depth]` (default depth 4) runs the fixed 50-position speed
+`bench [depth]` (default depth 5) runs the fixed 50-position speed
 benchmark and prints total nodes/time/nps; `d` prints the current board
 and FEN.
+
+## Measuring an Elo change
+
+`tools/sprt.sh <new_engine> <base_engine> [elo0] [elo1] [tc]` runs an SPRT
+between two UCI engine binaries via [fastchess](https://github.com/Disservin/fastchess)
+(`winget install Disservin.FastChess`, or your platform's equivalent).
+Build the "before" binary from whatever commit you're comparing against
+(a throwaway `git worktree add ../base-worktree <commit>` + build works
+well) and pass its path as `base_engine`.
 
 ## CI
 

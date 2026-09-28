@@ -84,6 +84,7 @@ add_executable(perft_slow_tests
     tests/perft_slow_gtest.cpp
     tests/bitboard_perft_slow_gtest.cpp
     tests/bitboard_differential_test.cpp
+    tests/search_differential_test.cpp
 )
 target_link_libraries(perft_slow_tests PRIVATE engine_core GTest::gtest_main)
 gtest_discover_tests(perft_slow_tests PROPERTIES LABELS "slow" TIMEOUT 300)
