@@ -187,3 +187,29 @@ match the CPW reference counts exactly.
 **Next steps (rest of Phase 1):**
 - Bitboard representation + magic bitboards for sliding pieces, benchmarked
   against this ~12.0M nps mailbox baseline.
+
+## 2026-09-28 — Week 5 follow-up: perft as real GoogleTest cases
+
+**What I built:** The previous perft "tests" (`perft_quick`/`perft_full`)
+were a custom `main()`-based harness registered with ctest as a single
+pass/fail entry each -- not GoogleTest, and a failure meant reading stdout
+to find which of 6 positions at which depth was wrong. Replaced them with
+`PerftFast` (depth 1 and 3, all 6 positions, 12 individually named
+`TEST_P` cases) and `PerftSlow` (the acceptance depths, 6 cases, its own
+binary so ctest's `LABELS slow` can apply to the group). `perft_test.exe`
+keeps existing as a benchmark/bisection tool -- same nps output as before
+-- just no longer wired into ctest.
+
+**Result:** All 12 fast cases pass in 0.42s combined (ctest -LE slow, 25
+tests total now). All 6 slow cases pass in ~49s (ctest -L slow), matching
+exactly. Same numbers as the ~12.0M nps baseline above; this only changed
+how the checks are structured; not what they check.
+
+**What I learned:** CTest labels apply per test *binary* via
+`gtest_discover_tests(... PROPERTIES LABELS ...)`, not per `TEST_P`
+instance within a shared one -- that's why `PerftSlow` needed to be a
+separate executable from `PerftFast` rather than just a separate suite.
+
+**Next steps (rest of Phase 1):**
+- Bitboard representation + magic bitboards for sliding pieces, benchmarked
+  against the ~12.0M nps mailbox baseline above.

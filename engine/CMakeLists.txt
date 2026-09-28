@@ -20,17 +20,13 @@ target_include_directories(engine_core PUBLIC src)
 add_executable(perft_divide src/main.cpp)
 target_link_libraries(perft_divide PRIVATE engine_core)
 
+# Benchmark/bisection tool, not a correctness test: prints nps per depth
+# (used for the mailbox-vs-bitboard comparison in DESIGN.md/LOG.md) and
+# supports perft_divide for tracking a movegen bug down to one root move.
+# The actual pass/fail perft correctness checks are the PerftFast/PerftSlow
+# GoogleTest suites below.
 add_executable(perft_test tests/perft_test.cpp)
 target_link_libraries(perft_test PRIVATE engine_core)
-
-add_test(NAME perft_quick COMMAND perft_test)
-
-# The Phase 1 acceptance depths (depth 6 start position, depth 5 on the
-# tricky positions) take ~1 minute total -- fine to run locally before a
-# commit, too slow for every push. Labeled "slow" so CI can exclude it
-# (ctest -LE slow) while still running it explicitly on demand (ctest -L slow).
-add_test(NAME perft_full COMMAND perft_test --full)
-set_tests_properties(perft_full PROPERTIES LABELS "slow" TIMEOUT 300)
 
 include(FetchContent)
 FetchContent_Declare(
@@ -47,8 +43,16 @@ add_executable(unit_tests
     tests/special_rules_test.cpp
     tests/fen_test.cpp
     tests/castling_test.cpp
+    tests/perft_gtest.cpp
 )
 target_link_libraries(unit_tests PRIVATE engine_core GTest::gtest_main)
 
 include(GoogleTest)
 gtest_discover_tests(unit_tests)
+
+# Separate binary (not just a separate TEST suite) so its CTest entries can
+# be labeled "slow" as a group: ctest -LE slow (what CI runs) skips all of
+# them, ctest -L slow (local only, ~1 min) runs only these.
+add_executable(perft_slow_tests tests/perft_slow_gtest.cpp)
+target_link_libraries(perft_slow_tests PRIVATE engine_core GTest::gtest_main)
+gtest_discover_tests(perft_slow_tests PROPERTIES LABELS "slow" TIMEOUT 300)

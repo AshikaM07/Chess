@@ -54,19 +54,26 @@ cd build
 ctest --output-on-failure -LE slow
 ```
 
-This runs the GoogleTest unit tests and a quick perft sanity check (depth
-cap 4) — what CI runs on every push. For the full Phase 1 acceptance depths
-(depth 6 start position, depth 5 on the rest — slow, ~1 min, run locally
-before a commit rather than on every push):
+This runs all unit tests plus `PerftFast` (depth 1 and 3 on all 6 standard
+positions, each depth/position its own named test) — what CI runs on every
+push. `PerftSlow` has the Phase 1 acceptance depths (depth 6 start
+position, depth 5 on the rest, ~1 min) as its own binary so it can be
+labeled and skipped above; run it locally before a commit:
 
 ```
 ctest --output-on-failure -L slow
 ```
 
-`perft_divide` is useful for bisecting a movegen bug against a known-good
-engine (e.g. Stockfish's `go perft <depth>`):
+`perft_test.exe` isn't a test (nothing above registers it with ctest) —
+it's a benchmark/bisection tool: it prints nodes-per-second per depth
+(the mailbox-vs-bitboard comparison numbers in `docs/LOG.md` come from it)
+and its `--full` flag reruns everything `PerftSlow` checks, for exploring
+by hand. `perft_divide` is the other bisection tool, useful for diffing
+against a known-good engine (e.g. Stockfish's `go perft <depth>`) to
+localize a movegen bug to one root move:
 
 ```
+./engine/perft_test.exe --full
 ./engine/perft_divide.exe <depth> ["<fen>"]
 ```
 

@@ -12,6 +12,31 @@ once perft is proven correct on the simple version, so any new bug after
 that point is localized to the bitboard/magic-number code, not tangled up
 with a still-unproven move generator.
 
+## Perft correctness is GoogleTest; perft_test.exe is a benchmark tool
+
+Two different jobs used to live in one binary: `perft_test.exe` both
+asserted the node counts were right (pass/fail, wired into ctest as
+`perft_quick`/`perft_full`) and printed nps per depth for tracking speed.
+They're now split. `PerftFast`/`PerftSlow` (`engine/tests/perft_gtest.cpp`,
+`perft_slow_gtest.cpp`) are real GoogleTest cases, one per position/depth
+pair, sharing their data (`perft_cases.h`) with nothing but the two source
+files. `perft_test.exe` keeps existing exactly as before -- same output,
+same `--full` flag -- but is no longer registered with ctest anywhere; it's
+a benchmark/bisection tool now, not a test.
+
+The reason isn't test framework purity, it's failure legibility: the old
+harness's pass/fail was one ctest entry ("perft_quick failed"), and finding
+out *which* of 6 positions at *which* depth broke meant reading its stdout.
+`PerftFast`/`PerftSlow` make that the test's name --
+`StandardPositions/PerftSlow.MatchesKnownNodeCount/Kiwipete_Depth5` failing
+says everything perft_test.exe's old output required a human to go find.
+
+`PerftSlow` is a separate *binary* from `PerftFast`, not just a separate
+`TEST` suite in the same one, because CTest labels apply per test binary
+via `gtest_discover_tests(... PROPERTIES LABELS slow ...)` -- there's no
+per-`TEST_P`-instance label within one discovered binary, so the fast/slow
+split needed a binary boundary to hang the label on.
+
 ## `char squares_[64]` and `Square = int`, not enums
 
 The roadmap's plan called for `enum Piece board[64]`, `enum Color`, and an
