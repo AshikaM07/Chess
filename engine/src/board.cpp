@@ -2,6 +2,7 @@
 #include <cctype>
 #include <iostream>
 #include <sstream>
+#include <utility>
 #include "zobrist.h"
 
 namespace {
@@ -11,6 +12,38 @@ void ensureZobristInit() {
         Zobrist::init();
         inited = true;
     }
+}
+
+// Precomputed per-square attack tables for knights and kings: which squares
+// a piece on square `s` reaches, independent of what's currently on the
+// board. Built once (function-local static, lazily on first use) instead of
+// re-deriving the offsets and bounds-checking them on every call -- both
+// genKnightMoves/genKingMoves and isSquareAttacked's knight/king checks
+// share the same table rather than each having its own offset loop.
+using AttackTable = std::array<std::vector<Square>, 64>;
+
+AttackTable buildAttackTable(const std::vector<std::pair<int, int>> &offsets) {
+    AttackTable table;
+    for (Square s = 0; s < 64; s++) {
+        int file = fileOf(s), rank = rankOf(s);
+        for (auto &[df, dr] : offsets) {
+            int nf = file + df, nr = rank + dr;
+            if (onBoard(nf, nr)) table[s].push_back(makeSquare(nf, nr));
+        }
+    }
+    return table;
+}
+
+const AttackTable &knightAttacks() {
+    static const AttackTable table = buildAttackTable(
+        {{1, 2}, {2, 1}, {2, -1}, {1, -2}, {-1, -2}, {-2, -1}, {-2, 1}, {-1, 2}});
+    return table;
+}
+
+const AttackTable &kingAttacks() {
+    static const AttackTable table = buildAttackTable(
+        {{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}});
+    return table;
 }
 } // namespace
 
@@ -179,28 +212,14 @@ bool Board::isSquareAttacked(Square s, Color bySide) const {
         }
     }
 
-    // Knight attacks
-    static const int knightOffsets[8][2] = {
-        {1, 2}, {2, 1}, {2, -1}, {1, -2}, {-1, -2}, {-2, -1}, {-2, 1}, {-1, 2}
-    };
-    for (auto &o : knightOffsets) {
-        int nf = file + o[0], nr = rank + o[1];
-        if (onBoard(nf, nr)) {
-            char p = squares_[makeSquare(nf, nr)];
-            if (p != EMPTY_SQ && colorOf(p) == bySide && typeOf(p) == KNIGHT) return true;
-        }
+    for (Square to : knightAttacks()[s]) {
+        char p = squares_[to];
+        if (p != EMPTY_SQ && colorOf(p) == bySide && typeOf(p) == KNIGHT) return true;
     }
 
-    // King attacks (adjacency)
-    for (int df = -1; df <= 1; df++) {
-        for (int dr = -1; dr <= 1; dr++) {
-            if (df == 0 && dr == 0) continue;
-            int nf = file + df, nr = rank + dr;
-            if (onBoard(nf, nr)) {
-                char p = squares_[makeSquare(nf, nr)];
-                if (p != EMPTY_SQ && colorOf(p) == bySide && typeOf(p) == KING) return true;
-            }
-        }
+    for (Square to : kingAttacks()[s]) {
+        char p = squares_[to];
+        if (p != EMPTY_SQ && colorOf(p) == bySide && typeOf(p) == KING) return true;
     }
 
     // Sliding attacks: bishop/queen on diagonals, rook/queen on files/ranks
@@ -297,14 +316,7 @@ void Board::genPawnMoves(Square s, std::vector<Move> &out) const {
 
 void Board::genKnightMoves(Square s, std::vector<Move> &out) const {
     Color side = colorOf(squares_[s]);
-    int file = fileOf(s), rank = rankOf(s);
-    static const int offsets[8][2] = {
-        {1, 2}, {2, 1}, {2, -1}, {1, -2}, {-1, -2}, {-2, -1}, {-2, 1}, {-1, 2}
-    };
-    for (auto &o : offsets) {
-        int nf = file + o[0], nr = rank + o[1];
-        if (!onBoard(nf, nr)) continue;
-        Square to = makeSquare(nf, nr);
+    for (Square to : knightAttacks()[s]) {
         char target = squares_[to];
         if (target == EMPTY_SQ) {
             out.push_back({s, to, QUIET});
@@ -345,20 +357,13 @@ void Board::genSlidingMoves(Square s, PieceType pt, std::vector<Move> &out) cons
 
 void Board::genKingMoves(Square s, std::vector<Move> &out) const {
     Color side = colorOf(squares_[s]);
-    int file = fileOf(s), rank = rankOf(s);
 
-    for (int df = -1; df <= 1; df++) {
-        for (int dr = -1; dr <= 1; dr++) {
-            if (df == 0 && dr == 0) continue;
-            int nf = file + df, nr = rank + dr;
-            if (!onBoard(nf, nr)) continue;
-            Square to = makeSquare(nf, nr);
-            char target = squares_[to];
-            if (target == EMPTY_SQ) {
-                out.push_back({s, to, QUIET});
-            } else if (colorOf(target) != side) {
-                out.push_back({s, to, CAPTURE});
-            }
+    for (Square to : kingAttacks()[s]) {
+        char target = squares_[to];
+        if (target == EMPTY_SQ) {
+            out.push_back({s, to, QUIET});
+        } else if (colorOf(target) != side) {
+            out.push_back({s, to, CAPTURE});
         }
     }
 
@@ -431,33 +436,33 @@ std::vector<Move> Board::generateLegalMoves() {
 
 void Board::makeMove(const Move &m) {
     UndoInfo undo;
-    undo.captured = squares_[m.to];
+    undo.captured = squares_[m.to()];
     undo.castlingRights = castlingRights_;
     undo.epSquare = epSquare_;
     undo.halfmoveClock = halfmoveClock_;
     undo.zobristHash = zobristHash_;
     undo.move = m;
 
-    char piece = squares_[m.from];
+    char piece = squares_[m.from()];
     PieceType pt = typeOf(piece);
     Color side = colorOf(piece);
 
     Square newEp = NO_SQUARE;
 
-    zobristHash_ ^= Zobrist::pieceKeys[Zobrist::pieceIndex(piece)][m.from];
+    zobristHash_ ^= Zobrist::pieceKeys[Zobrist::pieceIndex(piece)][m.from()];
 
-    if (m.flag == EN_PASSANT) {
-        int capRank = (side == WHITE) ? rankOf(m.to) - 1 : rankOf(m.to) + 1;
-        Square capSq = makeSquare(fileOf(m.to), capRank);
+    if (m.flag() == EN_PASSANT) {
+        int capRank = (side == WHITE) ? rankOf(m.to()) - 1 : rankOf(m.to()) + 1;
+        Square capSq = makeSquare(fileOf(m.to()), capRank);
         undo.captured = squares_[capSq];
         zobristHash_ ^= Zobrist::pieceKeys[Zobrist::pieceIndex(undo.captured)][capSq];
         squares_[capSq] = EMPTY_SQ;
     } else if (undo.captured != EMPTY_SQ) {
-        zobristHash_ ^= Zobrist::pieceKeys[Zobrist::pieceIndex(undo.captured)][m.to];
+        zobristHash_ ^= Zobrist::pieceKeys[Zobrist::pieceIndex(undo.captured)][m.to()];
     }
 
-    squares_[m.to] = piece;
-    squares_[m.from] = EMPTY_SQ;
+    squares_[m.to()] = piece;
+    squares_[m.from()] = EMPTY_SQ;
 
     if (m.isPromotion()) {
         char promo;
@@ -467,19 +472,19 @@ void Board::makeMove(const Move &m) {
             case ROOK: promo = 'R'; break;
             default: promo = 'Q'; break;
         }
-        squares_[m.to] = (side == WHITE) ? promo : std::tolower(promo);
+        squares_[m.to()] = (side == WHITE) ? promo : std::tolower(promo);
     }
 
-    zobristHash_ ^= Zobrist::pieceKeys[Zobrist::pieceIndex(squares_[m.to])][m.to];
+    zobristHash_ ^= Zobrist::pieceKeys[Zobrist::pieceIndex(squares_[m.to()])][m.to()];
 
-    if (m.flag == DOUBLE_PUSH) {
-        newEp = makeSquare(fileOf(m.from), (rankOf(m.from) + rankOf(m.to)) / 2);
+    if (m.flag() == DOUBLE_PUSH) {
+        newEp = makeSquare(fileOf(m.from()), (rankOf(m.from()) + rankOf(m.to())) / 2);
     }
 
-    if (m.flag == KING_CASTLE || m.flag == QUEEN_CASTLE) {
-        int rank = rankOf(m.from);
-        Square rookFrom = (m.flag == KING_CASTLE) ? makeSquare(7, rank) : makeSquare(0, rank);
-        Square rookTo = (m.flag == KING_CASTLE) ? makeSquare(5, rank) : makeSquare(3, rank);
+    if (m.flag() == KING_CASTLE || m.flag() == QUEEN_CASTLE) {
+        int rank = rankOf(m.from());
+        Square rookFrom = (m.flag() == KING_CASTLE) ? makeSquare(7, rank) : makeSquare(0, rank);
+        Square rookTo = (m.flag() == KING_CASTLE) ? makeSquare(5, rank) : makeSquare(3, rank);
         char rook = squares_[rookFrom];
         squares_[rookTo] = rook;
         squares_[rookFrom] = EMPTY_SQ;
@@ -497,8 +502,8 @@ void Board::makeMove(const Move &m) {
         else if (s == makeSquare(0, 7)) castlingRights_ &= ~BQ_CASTLE;
         else if (s == makeSquare(7, 7)) castlingRights_ &= ~BK_CASTLE;
     };
-    clearRightsForSquare(m.from);
-    clearRightsForSquare(m.to);
+    clearRightsForSquare(m.from());
+    clearRightsForSquare(m.to());
 
     for (int bit = 0; bit < 4; bit++) {
         int mask = 1 << bit;
@@ -536,25 +541,25 @@ void Board::unmakeMove() {
 
     if (side == BLACK) fullmoveNumber_--;
 
-    char piece = squares_[m.to];
+    char piece = squares_[m.to()];
     if (m.isPromotion()) {
         piece = (side == WHITE) ? 'P' : 'p';
     }
 
-    squares_[m.from] = piece;
-    squares_[m.to] = EMPTY_SQ;
+    squares_[m.from()] = piece;
+    squares_[m.to()] = EMPTY_SQ;
 
-    if (m.flag == EN_PASSANT) {
-        int capRank = (side == WHITE) ? rankOf(m.to) - 1 : rankOf(m.to) + 1;
-        Square capSq = makeSquare(fileOf(m.to), capRank);
+    if (m.flag() == EN_PASSANT) {
+        int capRank = (side == WHITE) ? rankOf(m.to()) - 1 : rankOf(m.to()) + 1;
+        Square capSq = makeSquare(fileOf(m.to()), capRank);
         squares_[capSq] = undo.captured;
     } else if (undo.captured != EMPTY_SQ) {
-        squares_[m.to] = undo.captured;
+        squares_[m.to()] = undo.captured;
     }
 
-    if (m.flag == KING_CASTLE || m.flag == QUEEN_CASTLE) {
-        int rank = rankOf(m.from);
-        if (m.flag == KING_CASTLE) {
+    if (m.flag() == KING_CASTLE || m.flag() == QUEEN_CASTLE) {
+        int rank = rankOf(m.from());
+        if (m.flag() == KING_CASTLE) {
             squares_[makeSquare(7, rank)] = squares_[makeSquare(5, rank)];
             squares_[makeSquare(5, rank)] = EMPTY_SQ;
         } else {

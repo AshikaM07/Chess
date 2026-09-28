@@ -33,6 +33,47 @@ will run side by side during the bitboard rewrite so perft can diff them
 against each other, the same way the incremental Zobrist hash is checked
 against a from-scratch recompute.
 
+## `Move` packed into 16 bits
+
+A move is 6 bits from-square + 6 bits to-square + 4 bits flag (the 14 flag
+values -- quiet, double push, 2 castle sides, capture, en passant, 4
+promotion types, 4 promotion-captures -- fit exactly in 4 bits), stored as a
+single `uint16_t` behind accessor methods (`from()`, `to()`, `flag()`)
+instead of a plain `{Square, Square, MoveFlag}` struct. A `static_assert`
+pins `sizeof(Move) == 2`.
+
+This isn't about the arithmetic being faster -- computing three field
+accesses from one packed integer costs a few shifts and masks, more work
+per access than reading three struct members directly. It's about volume:
+move generation produces these by the millions once search exists, and a
+transposition table holds roughly one per node explored, so the table's
+size is bounded by how many `Move`s fit in cache/memory. 2 bytes instead of
+the ~12 a `{int, int, MoveFlag}` struct costs (with padding) is a 6x
+difference in how many moves fit in a cache line -- more relevant to
+overall speed than the extra shift-and-mask per access ever is.
+
+Adopted now, ahead of when it actually pays for itself (there's no search or
+TT yet), because retrofitting the packed representation later would mean
+touching every call site that builds or reads a `Move` a second time.
+Doing it once, while movegen is still small and perft-verifiable after each
+change, was cheaper than doing it twice.
+
+## Knight/king attack tables, precomputed once
+
+`genKnightMoves`, `genKingMoves`, and `isSquareAttacked`'s knight/king
+checks used to each loop over their own copy of the same 8 offset pairs and
+bounds-check them per call. They now share one `std::array<std::vector
+<Square>, 64>` per piece type, built once via a function-local `static`
+(lazy-initialized on first use) and indexed directly by origin square.
+Same information, computed once instead of ~8 times per call site per node
+-- and it collapsed three copies of the offset table down to one. Measured
+effect: the full perft suite (`--full`) dropped from ~130s to ~52s after
+this and the `Move` packing landed together, on the same machine.
+
+This is the mailbox-board analogue of what bitboards give sliding pieces
+for free later (a lookup instead of a walk); knights and kings don't slide,
+so a plain table already gets the benefit without needing magic bitboards.
+
 ## Legality via make/unmake, not board copies
 
 `generateLegalMoves()` checks legality by making each pseudo-legal move on

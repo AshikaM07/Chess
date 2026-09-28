@@ -17,7 +17,7 @@ Square strToSquare(const std::string &s) {
 }
 
 std::string moveToUCI(const Move &m) {
-    std::string out = squareToStr(m.from) + squareToStr(m.to);
+    std::string out = squareToStr(m.from()) + squareToStr(m.to());
     if (m.isPromotion()) {
         switch (m.promoType()) {
             case KNIGHT: out += 'n'; break;

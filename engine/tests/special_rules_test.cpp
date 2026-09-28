@@ -10,7 +10,7 @@ namespace {
 // fails the test — every call site expects the move to exist.
 Move findMove(Board &board, Square from, Square to, MoveFlag flag) {
     for (const Move &m : board.generateLegalMoves()) {
-        if (m.from == from && m.to == to && m.flag == flag) return m;
+        if (m.from() == from && m.to() == to && m.flag() == flag) return m;
     }
     ADD_FAILURE() << "expected move " << squareToStr(from) << squareToStr(to)
                   << " (flag " << flag << ") not found among legal moves";
@@ -52,7 +52,7 @@ TEST(SpecialRules, EnPassantCannotExposeKingOnRank) {
     Square d6 = strToSquare("d6");
     std::vector<Move> legal = board.generateLegalMoves();
     bool epMovePresent = std::any_of(legal.begin(), legal.end(), [&](const Move &m) {
-        return m.from == e5 && m.to == d6 && m.flag == EN_PASSANT;
+        return m.from() == e5 && m.to() == d6 && m.flag() == EN_PASSANT;
     });
 
     EXPECT_FALSE(epMovePresent);

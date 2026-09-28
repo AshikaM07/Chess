@@ -113,3 +113,33 @@ stricter parser didn't reject any of the 6 standard perft FENs.
 **Next steps:**
 - Bitboard representation + magic bitboards for sliding pieces, benchmarked
   against the mailbox version's nps.
+
+## 2026-09-28 — Week 3: packed Move, precomputed attack tables
+
+**What I built:**
+- Repacked `Move` from a `{Square from, Square to, MoveFlag flag}` struct
+  into a 16-bit encoding (6+6+4 bits) behind `from()`/`to()`/`flag()`
+  accessors, with `static_assert(sizeof(Move) == 2)`. Updated every call
+  site (movegen, make/unmake, UCI printing, the special-rule tests).
+- Added precomputed knight/king attack tables (`std::array<std::vector
+  <Square>, 64>` per piece, built once via a lazy `static`), replacing three
+  separate copies of the same offset-loop-and-bounds-check logic
+  (`genKnightMoves`, `genKingMoves`, `isSquareAttacked`'s knight/king
+  checks) with one shared table each.
+
+**Result:** All 9 tests still pass; `perft --full` still matches exactly
+at every acceptance depth. `perft --full`'s total time dropped from ~130s
+to ~52s from these two changes together -- not the goal, but a useful
+confirmation neither introduced a subtle slowdown-masking bug, and a
+preview of why the bitboard rewrite (lookup instead of walk, for every
+piece type including sliders) matters.
+
+**What I learned:**
+- Doing the "why 16 bits" writeup (docs/DESIGN.md) before writing the
+  packed struct made a mistake obvious ahead of time: the flag field only
+  needs 4 bits because there happen to be exactly 14 `MoveFlag` values, not
+  because 4 bits was picked and moves rounded down to fit.
+
+**Next steps (rest of Phase 1):**
+- Bitboard representation + magic bitboards for sliding pieces, benchmarked
+  against the mailbox version's nps.
