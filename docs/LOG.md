@@ -695,3 +695,55 @@ same file as pure data with no concept of comments at all. The fix
 generalizes: know which reader's rules actually apply before assuming a
 convention from one file format carries over to how a specific consumer
 parses it.
+
+## 2026-09-29 — Time-management fix: timeouts 20/380 → 0/200
+
+The Weeks 3-4 SPRT had 20 timeouts in 380 games (8 new, 12 base). I first
+wrote that down as "later," and a review rightly pushed back. The move-
+ordering SPRTs coming in Weeks 5-6 are chasing 5-20 Elo, and a ~5% rate of
+games lost on time is noise big enough to hide a gain that size. It had to
+be fixed first.
+
+**Root cause:** `think()` had two holes:
+1. **No check before starting a new depth.** The only time checks ran
+   inside the search (every 1024 nodes) and after a depth finished. Each
+   ply costs several times the one before it, so starting depth N+1 with,
+   say, 80% of the budget gone meant that iteration was never going to
+   finish. The in-search check would stop it eventually, but only after it
+   had already gone well past the deadline. The in-search check limits how
+   far a running iteration can overshoot. It does nothing to stop a
+   hopeless iteration from starting.
+2. **No safety margin.** The internal deadline was the same number the GUI
+   enforces. That left no time for everything that happens *after* the
+   search decides to stop: unwinding the recursion, then formatting and
+   flushing `bestmove`.
+
+**Fix:**
+- Don't start depth N+1 once more than half the budget is spent. Given
+  the branching factor, that iteration is unlikely to finish anyway.
+- Subtract `SAFETY_MARGIN_MS = 50` from every clock-based budget (both
+  `wtime/btime` and `movetime`), so the engine's own deadline comes before
+  the GUI's.
+
+I deliberately did **not** add fastchess's `timemargin=` option to
+`tools/sprt.sh`. That would hide timeouts from the test harness instead of
+removing them from the engine, and a real GUI or Lichess won't give the
+engine that slack.
+
+**Verification:** same binary on both sides, which isolates time
+management from playing strength: 200 games, `10+0.1`, the 30-opening
+book, 20 cores. **0 timeouts, 0 crashes.** (fastchess only prints its
+`Timeouts:` summary when a count is non-zero. The pre-fix run printed
+`Timeouts: 8` and `Timeouts: 12`; the post-fix output has no timeout line
+anywhere.) The match itself came out even, as a same-binary match should:
+51-39-110, well inside the error bars.
+
+Bench is unchanged at 25,193,792 nodes (depth 5). That's expected, since
+bench searches to a fixed depth with no clock, so none of the new code
+runs there.
+
+**What I learned:** "Time's up" has two separate parts: when to *stop* an
+iteration, and whether to *start* one. The Weeks 1-2 code only handled
+the first. With a branching factor around 5-35, the second matters more.
+Starting an iteration you can't finish costs far more than stopping one a
+little late.

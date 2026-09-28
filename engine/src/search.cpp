@@ -116,18 +116,27 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
     return best;
 }
 
+// Reserved out of every budget for the unwind back to think()'s loop plus
+// formatting and flushing "bestmove" -- without it, the internal deadline
+// and the GUI's deadline are the same clock read used twice, and there's
+// no time left for anything that has to happen *after* the search decides
+// to stop. Small in absolute terms, but it's what turns "stop with zero
+// slack" into "stop with room to actually finish."
+constexpr int SAFETY_MARGIN_MS = 50;
+
 // Not adaptive yet (no tracking of how many moves are actually left, no
 // panic time, no pondering) -- a fixed fraction of what's left plus most
 // of the increment, refined once time management itself is the lesson.
 int timeBudgetMs(const Limits &limits, Color side) {
-    if (limits.movetimeMs > 0) return limits.movetimeMs;
+    if (limits.movetimeMs > 0) return std::max(limits.movetimeMs - SAFETY_MARGIN_MS, 1);
     if (limits.infinite || limits.depth > 0) return 0;  // depth/explicit stop decide instead
 
     int myTime = (side == WHITE) ? limits.wtimeMs : limits.btimeMs;
     int myInc = (side == WHITE) ? limits.wincMs : limits.bincMs;
     if (myTime <= 0) return 0;
 
-    return std::max(myTime / 30 + myInc / 2, 10);
+    int budget = std::max(myTime / 30 + myInc / 2, 10);
+    return std::max(budget - SAFETY_MARGIN_MS, 1);
 }
 
 std::string pvToString(const std::vector<Move> &pv) {
@@ -173,6 +182,22 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop) {
 
     for (int depth = 1; depth <= maxDepth; depth++) {
         if (stop.load(std::memory_order_relaxed)) break;
+
+        // Don't even attempt the next depth once more than half the
+        // budget is already spent. Each ply typically costs several times
+        // the previous one (branching factor), so starting past the
+        // halfway point is very likely to blow well past the deadline
+        // before the periodic in-search check catches it -- not barely
+        // miss it. This is what actually prevents most timeouts; the
+        // in-search check alone only bounds the overshoot of whichever
+        // iteration is currently running, not whether starting it was a
+        // good idea.
+        if (budgetMs > 0 && depth > 1) {
+            auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                  Clock::now() - start)
+                                  .count();
+            if (elapsedMs > budgetMs / 2) break;
+        }
 
         std::vector<Move> pv;
         const Move *rootOrdering = bestPv.empty() ? nullptr : &bestPv.front();
