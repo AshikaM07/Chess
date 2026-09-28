@@ -14,7 +14,6 @@ add_library(engine_core
     src/board.cpp
     src/bitboard.cpp
     src/magic.cpp
-    src/perft.cpp
     src/zobrist.cpp
 )
 target_include_directories(engine_core PUBLIC src)
@@ -53,6 +52,7 @@ add_executable(unit_tests
     tests/castling_test.cpp
     tests/perft_gtest.cpp
     tests/bitboard_perft_gtest.cpp
+    tests/bitboard_special_rules_test.cpp
 )
 target_link_libraries(unit_tests PRIVATE engine_core GTest::gtest_main)
 

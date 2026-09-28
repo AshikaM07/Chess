@@ -306,3 +306,63 @@ benchmark run, same machine):
 
 **Next steps (rest of Phase 1):**
 - Be able to explain magic bitboards on a whiteboard.
+
+## 2026-09-28 — Week 8: Zobrist on both boards, pin/check-mask legality
+
+**What I built:**
+- Zobrist hashing for `BitBoard`, folded into `addPiece`/`removePiece`/
+  `movePiece` themselves (every board mutation already funnels through
+  those three, so the piece-key XOR became automatic everywhere --
+  promotion, castling, en passant included -- rather than needing manual
+  XORs at each call site the way `Board` does it). `Piece`'s enum values
+  already match `Zobrist::pieceKeys`' indexing exactly, so no conversion
+  needed. `perftVerifyZobrist` is now a template, checked at depth 4 (per
+  the checklist) for both boards across all 6 positions.
+- Replaced `BitBoard::generateLegalMoves()`'s make/unmake+`inCheck` filter
+  with pin/check bitmasks -- computed once per position, then every
+  pseudo-legal move is checked against them directly, no board mutation
+  per candidate. `docs/DESIGN.md`'s new "Pin and check masks" entry has
+  the full reasoning, written before merging per the plan.
+- Added `bitboard_special_rules_test.cpp`: the three "common bugs" Week 8
+  flags (castling rights lost by capture, en passant exposing the king
+  along a rank, promotion-captures) verified directly against `BitBoard`'s
+  new algorithm, not just Board's old one -- plus two more targeting the
+  new machinery specifically: a pinned rook restricted to its pin ray, and
+  double check allowing only king moves.
+
+**Result:** All perft cases still pass -- `PerftFast`/`Slow` and
+`BitBoardPerftFast`/`Slow` (GoogleTest, exact match to CPW), all 5
+`BitBoardSpecialRules` tests, and `perft_test.exe --full`'s full
+depth-6/5 sweep, zero Zobrist mismatches. Speed, run in isolation (an
+earlier attempt while other builds were running concurrently in the
+foreground gave contended, misleadingly slow numbers -- worth flagging
+since it's an easy mistake to repeat):
+
+| | Mailbox (Board) | Bitboard (Week 7, magic + make/unmake legality) | Bitboard (Week 8, pin/check masks) |
+|---|---|---|---|
+| Avg nps | 11.9M | 30.6M | **147.3M** |
+| vs. mailbox | 1x | 2.56x | **12.4x** |
+| vs. Week 7 bitboard | | 1x | **4.8x** |
+
+Comfortably past the "at least 5x" target.
+
+**What I learned:**
+- Removing make/unmake from the legality filter was a bigger win than
+  magic bitboards themselves (4.8x on top of 2.56x, vs. magic bitboards'
+  own 1.59x from Week 7) -- make/unmake's cost (full board mutation, undo
+  stack push/pop, occupancy resync) per *pseudo-legal candidate* was the
+  dominant cost, not the attack generation magic bitboards sped up.
+- Benchmark numbers are only trustworthy in isolation. Running
+  `perft_test.exe --full` in the background while continuing other
+  CPU-bound work (builds, other test runs) in the foreground gave a
+  6x-slower, wrong reading for the array suite specifically -- rerunning
+  alone reproduced the real number 3 times. Wall-clock benchmarks and
+  concurrent foreground work don't mix.
+- The en passant "two pawns vanish from one rank" bug needed its own
+  check even with full pin/check masks in place -- it's not a special
+  case of either mechanism, it's a third thing (simultaneous removal of
+  two blockers neither of which was individually pinned).
+
+**Next steps (rest of Phase 1):**
+- Be able to explain magic bitboards and pin/check masks on a whiteboard,
+  5 minutes each.

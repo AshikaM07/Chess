@@ -3,6 +3,73 @@
 Why things are built the way they are, not what they do — the code and
 `docs/LOG.md` cover the what. One entry per decision that wasn't obvious.
 
+## Pin and check masks: legal moves without make/unmake
+
+The old (Week 0-7) `generateLegalMoves()`, on both boards, generated
+pseudo-legal moves and filtered them by actually making each one, checking
+whether the side that moved is in check, then unmaking. Correct, but
+expensive per candidate: a full board mutation and a full attacked-square
+recomputation, for every pseudo-legal move, even though most moves in most
+positions are legal and didn't need checking that hard. `BitBoard`'s
+version (Week 8) instead computes, once per position, which squares
+*any* move needs to avoid or must land on, then checks each pseudo-legal
+move against those bitmasks -- no mutation, no `unmakeMove`, no recomputing
+attacks per candidate.
+
+Two pieces of information make this possible:
+
+**Checkers and `checkMask`.** `checkers` is every enemy piece currently
+attacking the king (computed the same way `isSquareAttacked` would, just
+keeping the attackers' bitboard instead of a bool). If there's exactly
+one, any move *other than a king move* is legal only if it captures that
+checker or (for a sliding checker) interposes between it and the king --
+that's `checkMask`. If there are two or more, no non-king move can address
+both at once, so `checkMask` is 0 and every non-king pseudo-legal move is
+simply skipped. The king itself is never restricted by `checkMask` -- it's
+checked separately, and can always try to step out of check regardless of
+how many checkers there are.
+
+**Pinned pieces and `pinRay`.** A piece is pinned if it's the *nearest*
+piece between the king and an enemy slider along one of the 8 directions,
+and removing it would expose the king to that slider. Finding this without
+looking at every enemy piece individually: take the king's rook-style (or
+bishop-style) attack ray against the real board (`rayFromKingFull` --
+it stops at the first piece in each direction, friend or foe); AND that
+with the side's own pieces to get "the nearest own piece in each
+direction, if any." For each such candidate, recompute the king's ray with
+*only that one piece* removed from occupancy (`occWithoutC`); if the newly
+reachable squares include an enemy rook/queen (or bishop/queen), the
+candidate is pinned, and its legal destinations are exactly the ray
+between the king and that pinner (plus capturing the pinner itself) --
+found the same way `checkMask`'s "squares between king and slider checker"
+is: the intersection of the ray from the king and the ray from the pinner
+share only the one line connecting them, so their `&` is precisely that
+line, no matter which of the 8 directions it happens to be.
+
+A move is legal, in this scheme, if: it's a king move to a square that
+isn't attacked (computed with the king itself removed from occupancy, so a
+slider's ray can't be blocked by the square the king is *leaving* -- the
+classic "king can't retreat straight back along a check ray" bug); or it's
+a non-king move whose destination is in `checkMask` (trivially true when
+not in check) and, if the moving piece is pinned, also in `pinRay`.
+
+**En passant is still a special case.** The "two pawns vanish from the
+same rank simultaneously" bug (see `EnPassantCannotExposeKingOnRank` in
+both `special_rules_test.cpp` and `bitboard_special_rules_test.cpp`) isn't
+caught by the per-piece pin check above -- neither pawn is individually
+pinned before the move, since each still blocks the rank on its own. En
+passant moves get one extra check: simulate the capture on a scratch
+occupancy bitboard (both pawns removed, moving pawn added at its
+destination) and test whether the king is now attacked by a rook/queen or
+bishop/queen via that hypothetical occupancy. Still O(1) -- two magic
+lookups -- just not foldable into the general pin/check bitmasks the way
+every other move is.
+
+`Board` (the mailbox array) keeps its original make/unmake-based legality
+-- it's the reference implementation precisely because it's simple enough
+to trust by inspection, and per-node cost was never its problem to solve.
+The speed comparison this unlocks is in `docs/LOG.md`'s Week 8 entry.
+
 ## Why magic bitboards work
 
 The problem: a rook's attacks depend on which of the (up to 14) squares on

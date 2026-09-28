@@ -12,6 +12,7 @@ struct BBUndoInfo {
     int castlingRights = 0;
     Square epSquare = NO_SQUARE;
     int halfmoveClock = 0;
+    uint64_t zobristHash = 0;
     Move move;
 };
 
@@ -32,6 +33,10 @@ public:
     Color sideToMove() const { return sideToMove_; }
     Square epSquare() const { return epSquare_; }
     int castlingRights() const { return castlingRights_; }
+    uint64_t hash() const { return zobristHash_; }
+    // Recomputes the hash from scratch by scanning the whole board; used only
+    // to test that the incremental makeMove/unmakeMove updates stay correct.
+    uint64_t computeZobristHash() const;
 
     std::vector<Move> generatePseudoLegalMoves() const;
     std::vector<Move> generateLegalMoves();
@@ -55,6 +60,7 @@ private:
     Square epSquare_ = NO_SQUARE;
     int halfmoveClock_ = 0;
     int fullmoveNumber_ = 1;
+    uint64_t zobristHash_ = 0;
 
     std::vector<BBUndoInfo> history_;
 

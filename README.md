@@ -34,11 +34,17 @@ for details.
 - Bitboard board (`BitBoard`) alongside the mailbox one, verified against
   the same perft counts
 - Magic bitboards for sliders (`Magic::rookAttacks`/`bishopAttacks`),
-  O(1) lookup replacing the ray walk — bitboard is now ~2.56x the mailbox
-  version's nps (~1.59x of that from magic bitboards alone); see
-  `docs/LOG.md`'s Week 7 entry
+  O(1) lookup replacing the ray walk; see `docs/LOG.md`'s Week 7 entry
+- Zobrist hashing on both boards now (`BitBoard`'s piece keys fold into
+  `addPiece`/`removePiece`/`movePiece`, verified at perft depth 4)
+- `BitBoard` generates legal moves via pin/check bitmasks instead of
+  make/unmake+`inCheck` per candidate — see `docs/DESIGN.md`'s "Pin and
+  check masks" entry; **~12.4x the mailbox version's nps** (well past
+  Phase 1's "at least 5x" target), measured in isolation — see
+  `docs/LOG.md`'s Week 8 entry
 - Everything above is Phase 1's original checklist except being able to
-  explain magic bitboards on a whiteboard — that one's not code
+  explain magic bitboards and pin masks on a whiteboard — that one's not
+  code
 
 ## Building
 

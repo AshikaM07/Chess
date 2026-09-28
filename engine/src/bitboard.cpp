@@ -5,12 +5,21 @@
 #include <sstream>
 #include <utility>
 #include "magic.h"
+#include "zobrist.h"
 
 namespace {
 constexpr uint64_t FILE_A = 0x0101010101010101ULL;
 constexpr uint64_t FILE_H = 0x8080808080808080ULL;
 constexpr uint64_t RANK_3 = 0x0000000000FF0000ULL;
 constexpr uint64_t RANK_6 = 0x0000FF0000000000ULL;
+
+void ensureZobristInit() {
+    static bool inited = false;
+    if (!inited) {
+        Zobrist::init();
+        inited = true;
+    }
+}
 
 uint64_t squareBB(Square s) { return 1ULL << s; }
 
@@ -76,10 +85,22 @@ void BitBoard::setStartPos() {
     setFromFEN("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
 }
 
-void BitBoard::addPiece(Piece p, Square s) { pieces_[p] |= squareBB(s); }
-void BitBoard::removePiece(Piece p, Square s) { pieces_[p] &= ~squareBB(s); }
+// Every board mutation funnels through these three, so folding the Zobrist
+// piece-key XOR in here (rather than at each makeMove/unmakeMove call site,
+// the way Board does it) makes the incremental hash automatic everywhere --
+// including inside promotion/castling/en-passant, which each call these
+// more than once, without those call sites needing to know that.
+void BitBoard::addPiece(Piece p, Square s) {
+    pieces_[p] |= squareBB(s);
+    zobristHash_ ^= Zobrist::pieceKeys[p][s];
+}
+void BitBoard::removePiece(Piece p, Square s) {
+    pieces_[p] &= ~squareBB(s);
+    zobristHash_ ^= Zobrist::pieceKeys[p][s];
+}
 void BitBoard::movePiece(Piece p, Square from, Square to) {
     pieces_[p] ^= squareBB(from) | squareBB(to);
+    zobristHash_ ^= Zobrist::pieceKeys[p][from] ^ Zobrist::pieceKeys[p][to];
 }
 
 void BitBoard::syncOccupancy() {
@@ -98,9 +119,27 @@ Piece BitBoard::pieceAt(Square s) const {
     return NO_PIECE;
 }
 
+// Piece's enum values (WHITE_PAWN..BLACK_KING, 0..11) already match
+// Zobrist::pieceKeys' indexing convention exactly -- no char conversion
+// needed the way Board's version needs Zobrist::pieceIndex(char).
+uint64_t BitBoard::computeZobristHash() const {
+    uint64_t hash = 0;
+    for (Square s = 0; s < 64; s++) {
+        Piece p = pieceAt(s);
+        if (p != NO_PIECE) hash ^= Zobrist::pieceKeys[p][s];
+    }
+    if (sideToMove_ == BLACK) hash ^= Zobrist::sideToMoveKey;
+    for (int bit = 0; bit < 4; bit++) {
+        if (castlingRights_ & (1 << bit)) hash ^= Zobrist::castleKeys[bit];
+    }
+    if (epSquare_ != NO_SQUARE) hash ^= Zobrist::epFileKeys[fileOf(epSquare_)];
+    return hash;
+}
+
 // Validates into a scratch buffer before touching member state -- same
 // reasoning as Board::setFromFEN (see docs/LOG.md's Week 2 entry).
 bool BitBoard::setFromFEN(const std::string &fen) {
+    ensureZobristInit();
     std::istringstream iss(fen);
     std::string boardPart, sideStr, castleStr, epStr;
     if (!(iss >> boardPart >> sideStr >> castleStr >> epStr)) return false;
@@ -157,6 +196,7 @@ bool BitBoard::setFromFEN(const std::string &fen) {
     fullmoveNumber_ = fullmove;
 
     syncOccupancy();
+    zobristHash_ = computeZobristHash();
     return true;
 }
 
@@ -381,13 +421,143 @@ std::vector<Move> BitBoard::generatePseudoLegalMoves() const {
     return moves;
 }
 
+// Week 8: legal moves via check/pin bitmasks instead of make/unmake+inCheck
+// per pseudo-legal candidate. See DESIGN.md's "Pin and check masks" entry
+// for the reasoning; this is the implementation.
 std::vector<Move> BitBoard::generateLegalMoves() {
-    std::vector<Move> legal;
     Color side = sideToMove_;
+    Color opp = (side == WHITE) ? BLACK : WHITE;
+    Square king = kingSquare(side);
+
+    uint64_t oppPawns = pieces_[makePiece(opp, PAWN)];
+    uint64_t oppKnights = pieces_[makePiece(opp, KNIGHT)];
+    uint64_t oppBishopsQueens = pieces_[makePiece(opp, BISHOP)] | pieces_[makePiece(opp, QUEEN)];
+    uint64_t oppRooksQueens = pieces_[makePiece(opp, ROOK)] | pieces_[makePiece(opp, QUEEN)];
+
+    // Checkers: every enemy piece currently attacking the king.
+    uint64_t checkers = 0;
+    {
+        int file = fileOf(king), rank = rankOf(king);
+        int pawnRankDelta = (opp == WHITE) ? -1 : 1;
+        for (int df : {-1, 1}) {
+            int pf = file + df, pr = rank + pawnRankDelta;
+            if (onBoard(pf, pr)) {
+                Square sq = makeSquare(pf, pr);
+                if (oppPawns & squareBB(sq)) checkers |= squareBB(sq);
+            }
+        }
+        checkers |= knightAttacks()[king] & oppKnights;
+        checkers |= Magic::bishopAttacks(king, allOccupancy_) & oppBishopsQueens;
+        checkers |= Magic::rookAttacks(king, allOccupancy_) & oppRooksQueens;
+    }
+    int numCheckers = std::popcount(checkers);
+
+    // A non-king move is only legal if it lands on checkMask: capturing the
+    // checker, or (for a sliding checker) interposing between it and the
+    // king. Untouched (~0) when not in check; 0 in double check, since no
+    // single non-king move can address two checkers at once.
+    uint64_t checkMask = ~0ULL;
+    if (numCheckers == 1) {
+        Square checkerSq = std::countr_zero(checkers);
+        PieceType cpt = typeOfPiece(pieceAt(checkerSq));
+        if (cpt == ROOK || cpt == BISHOP || cpt == QUEEN) {
+            bool viaRookRay =
+                (cpt == ROOK) ||
+                (cpt == QUEEN && (Magic::rookAttacks(king, allOccupancy_) & squareBB(checkerSq)));
+            uint64_t rayFromKing = viaRookRay ? Magic::rookAttacks(king, allOccupancy_)
+                                               : Magic::bishopAttacks(king, allOccupancy_);
+            uint64_t rayFromChecker = viaRookRay ? Magic::rookAttacks(checkerSq, allOccupancy_)
+                                                  : Magic::bishopAttacks(checkerSq, allOccupancy_);
+            // Squares strictly between king and checker: the two rays only
+            // share squares along the one line connecting them, the same
+            // trick used below for pin rays.
+            checkMask = (rayFromKing & rayFromChecker) | squareBB(checkerSq);
+        } else {
+            checkMask = squareBB(checkerSq);  // knight/pawn: capture only, can't block
+        }
+    } else if (numCheckers >= 2) {
+        checkMask = 0;
+    }
+
+    // Pinned pieces: for each own piece that's the *nearest* blocker between
+    // the king and an enemy slider along one of the 8 directions, check
+    // whether removing it exposes that slider. If so, it's pinned, and can
+    // only move along the ray connecting the king and the pinner (including
+    // capturing the pinner).
+    uint64_t pinned = 0;
+    std::array<uint64_t, 64> pinRay{};
+    auto findPins = [&](uint64_t oppSliders, bool isRook) {
+        uint64_t rayFromKingFull = isRook ? Magic::rookAttacks(king, allOccupancy_)
+                                           : Magic::bishopAttacks(king, allOccupancy_);
+        uint64_t candidates = rayFromKingFull & occupancy_[side];
+        while (candidates) {
+            Square c = popLSB(candidates);
+            uint64_t occWithoutC = allOccupancy_ & ~squareBB(c);
+            uint64_t rayBeyond =
+                isRook ? Magic::rookAttacks(king, occWithoutC) : Magic::bishopAttacks(king, occWithoutC);
+            uint64_t pinnerBB = rayBeyond & oppSliders & ~rayFromKingFull;
+            if (pinnerBB) {
+                Square pinnerSq = std::countr_zero(pinnerBB);
+                uint64_t rayFromPinner = isRook ? Magic::rookAttacks(pinnerSq, occWithoutC)
+                                                 : Magic::bishopAttacks(pinnerSq, occWithoutC);
+                pinned |= squareBB(c);
+                pinRay[c] = (rayBeyond & rayFromPinner) | squareBB(pinnerSq);
+            }
+        }
+    };
+    findPins(oppRooksQueens, true);
+    findPins(oppBishopsQueens, false);
+
+    std::vector<Move> legal;
+    legal.reserve(48);
     for (const Move &m : generatePseudoLegalMoves()) {
-        makeMove(m);
-        if (!inCheck(side)) legal.push_back(m);
-        unmakeMove();
+        if (m.from() == king) {
+            if (m.isCastle()) {
+                legal.push_back(m);  // genKingMoves already verified start/pass/land squares
+                continue;
+            }
+            // A king can't "hide" behind the square it's leaving: a
+            // slider's ray must be tested as if the king had already
+            // vacated it, so remove it from occupancy for this check only.
+            allOccupancy_ &= ~squareBB(king);
+            bool safe = !isSquareAttacked(m.to(), opp);
+            allOccupancy_ |= squareBB(king);
+            if (safe) legal.push_back(m);
+            continue;
+        }
+
+        if (numCheckers >= 2) continue;  // only king moves are legal in double check
+
+        if (m.flag() == EN_PASSANT) {
+            int capRank = (side == WHITE) ? rankOf(m.to()) - 1 : rankOf(m.to()) + 1;
+            Square capSq = makeSquare(fileOf(m.to()), capRank);
+
+            if (numCheckers == 1 && !((checkMask & squareBB(m.to())) || (checkers & squareBB(capSq)))) {
+                continue;  // doesn't capture the checker or block the check
+            }
+            if ((pinned & squareBB(m.from())) && !(pinRay[m.from()] & squareBB(m.to()))) {
+                continue;
+            }
+            // The classic "en passant pin": removing both pawns from the
+            // same rank at once can expose the king along it, even though
+            // neither pawn was individually pinned before the move. Not
+            // caught by the per-piece pin check above, so simulate it
+            // directly -- still O(1), just two magic lookups.
+            uint64_t occ = allOccupancy_;
+            occ &= ~squareBB(m.from());
+            occ &= ~squareBB(capSq);
+            occ |= squareBB(m.to());
+            if ((Magic::rookAttacks(king, occ) & oppRooksQueens) ||
+                (Magic::bishopAttacks(king, occ) & oppBishopsQueens)) {
+                continue;
+            }
+            legal.push_back(m);
+            continue;
+        }
+
+        uint64_t allowed = (numCheckers == 1) ? checkMask : ~0ULL;
+        if (pinned & squareBB(m.from())) allowed &= pinRay[m.from()];
+        if (allowed & squareBB(m.to())) legal.push_back(m);
     }
     return legal;
 }
@@ -397,6 +567,7 @@ void BitBoard::makeMove(const Move &m) {
     undo.castlingRights = castlingRights_;
     undo.epSquare = epSquare_;
     undo.halfmoveClock = halfmoveClock_;
+    undo.zobristHash = zobristHash_;
     undo.move = m;
 
     Color side = sideToMove_;
@@ -446,6 +617,13 @@ void BitBoard::makeMove(const Move &m) {
     clearRightsForSquare(m.from());
     clearRightsForSquare(m.to());
 
+    for (int bit = 0; bit < 4; bit++) {
+        int mask = 1 << bit;
+        if ((undo.castlingRights & mask) != (castlingRights_ & mask)) {
+            zobristHash_ ^= Zobrist::castleKeys[bit];
+        }
+    }
+
     if (pt == PAWN || m.isCapture()) {
         halfmoveClock_ = 0;
     } else {
@@ -454,8 +632,12 @@ void BitBoard::makeMove(const Move &m) {
 
     if (side == BLACK) fullmoveNumber_++;
 
+    if (undo.epSquare != NO_SQUARE) zobristHash_ ^= Zobrist::epFileKeys[fileOf(undo.epSquare)];
+    if (newEp != NO_SQUARE) zobristHash_ ^= Zobrist::epFileKeys[fileOf(newEp)];
+
     epSquare_ = newEp;
     sideToMove_ = (side == WHITE) ? BLACK : WHITE;
+    zobristHash_ ^= Zobrist::sideToMoveKey;
 
     syncOccupancy();
     history_.push_back(undo);
@@ -499,6 +681,12 @@ void BitBoard::unmakeMove() {
     castlingRights_ = undo.castlingRights;
     epSquare_ = undo.epSquare;
     halfmoveClock_ = undo.halfmoveClock;
+    // The addPiece/removePiece/movePiece calls above already toggled the
+    // hash back toward its pre-move piece placement, but the side-to-move/
+    // castling/ep XORs from makeMove are still sitting on top; overwriting
+    // with the exact value captured before makeMove touched anything is
+    // simpler than manually reversing each one (and is what Board does).
+    zobristHash_ = undo.zobristHash;
 
     syncOccupancy();
 }

@@ -106,15 +106,26 @@ int main(int argc, char **argv) {
     allPassed &= runSuite<Board>("Array (mailbox)", full);
     allPassed &= runSuite<BitBoard>("Bitboard", full);
 
-    // Zobrist is mailbox-only; re-run at a shallow depth checking the
-    // incrementally-maintained hash against a from-scratch recompute.
+    // Re-run at depth 4 (per the Week 8 "check after every move in perft at
+    // depth 4" checklist item) checking the incrementally-maintained
+    // Zobrist hash against a from-scratch recompute, on both board types.
+    constexpr int kZobristDepth = 4;
     for (const auto &tc : kCases) {
+        int zDepth = std::min(kZobristDepth, static_cast<int>(tc.expected.size()));
+
         Board zboard;
         zboard.setFromFEN(tc.fen);
-        int zDepth = std::min(3, static_cast<int>(tc.expected.size()));
         if (!perftVerifyZobrist(zboard, zDepth)) {
-            std::cout << "[FAIL] " << tc.name << ": zobrist hash mismatch within depth " << zDepth
-                       << "\n";
+            std::cout << "[FAIL] " << tc.name << " (array): zobrist hash mismatch within depth "
+                       << zDepth << "\n";
+            allPassed = false;
+        }
+
+        BitBoard zbb;
+        zbb.setFromFEN(tc.fen);
+        if (!perftVerifyZobrist(zbb, zDepth)) {
+            std::cout << "[FAIL] " << tc.name << " (bitboard): zobrist hash mismatch within depth "
+                       << zDepth << "\n";
             allPassed = false;
         }
     }
