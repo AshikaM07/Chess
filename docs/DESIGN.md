@@ -3,6 +3,18 @@
 Why things are built the way they are, not what they do — the code and
 `docs/LOG.md` cover the what. One entry per decision that wasn't obvious.
 
+## `generateLegalMovesReference()` stays, even though nothing calls it in play
+
+`BitBoard` has two legal-move generators: `generateLegalMoves()` (the fast
+pin/check-mask one, Week 8) and `generateLegalMovesReference()` (the
+make/unmake one it replaced). The second isn't dead code waiting to be
+deleted -- `bitboard_differential_test.cpp` diffs the two against each
+other, move-for-move, at every node to depth 4, which is the only test in
+the suite that can't be fooled by two bugs cancelling out in perft's
+aggregate node counts. Losing the reference implementation would mean
+losing the one test that checks the fast generator's *actual output*
+rather than a count derived from it.
+
 ## Pin and check masks: legal moves without make/unmake
 
 The old (Week 0-7) `generateLegalMoves()`, on both boards, generated

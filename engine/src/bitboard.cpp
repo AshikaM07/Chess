@@ -562,6 +562,20 @@ std::vector<Move> BitBoard::generateLegalMoves() {
     return legal;
 }
 
+// The pre-Week-8 algorithm, kept for bitboard_differential_test.cpp only.
+// See board.h/board.cpp's Board::generateLegalMoves for the mailbox
+// equivalent this mirrors.
+std::vector<Move> BitBoard::generateLegalMovesReference() {
+    std::vector<Move> legal;
+    Color side = sideToMove_;
+    for (const Move &m : generatePseudoLegalMoves()) {
+        makeMove(m);
+        if (!inCheck(side)) legal.push_back(m);
+        unmakeMove();
+    }
+    return legal;
+}
+
 void BitBoard::makeMove(const Move &m) {
     BBUndoInfo undo;
     undo.castlingRights = castlingRights_;

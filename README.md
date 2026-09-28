@@ -42,6 +42,10 @@ for details.
   check masks" entry; **~12.4x the mailbox version's nps** (well past
   Phase 1's "at least 5x" target), measured in isolation — see
   `docs/LOG.md`'s Week 8 entry
+- Differential test: the new pin/check-mask move lists vs. the old
+  make/unmake ones, sorted and compared at every node to depth 4, all 6
+  positions — perft's node counts alone can't catch two movegen bugs that
+  cancel out; this can
 - Everything above is Phase 1's original checklist except being able to
   explain magic bitboards and pin masks on a whiteboard — that one's not
   code

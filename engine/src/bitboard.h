@@ -41,6 +41,15 @@ public:
     std::vector<Move> generatePseudoLegalMoves() const;
     std::vector<Move> generateLegalMoves();
 
+    // The pre-Week-8 algorithm (generate pseudo-legal, then make/test
+    // inCheck/unmake each candidate), kept only so
+    // bitboard_differential_test.cpp can cross-check the pin/check-mask
+    // generator above against it, move-for-move, at every node down to a
+    // few plies -- not perft's aggregate counts, which two movegen bugs
+    // could cancel out in and still pass. Not used anywhere else; slower
+    // on purpose, since simple-and-obviously-correct is the point.
+    std::vector<Move> generateLegalMovesReference();
+
     void makeMove(const Move &m);
     void unmakeMove();
 

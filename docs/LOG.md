@@ -344,7 +344,13 @@ since it's an easy mistake to repeat):
 | vs. mailbox | 1x | 2.56x | **12.4x** |
 | vs. Week 7 bitboard | | 1x | **4.8x** |
 
-Comfortably past the "at least 5x" target.
+Comfortably past the "at least 5x" target. **Counting method** (so this is
+auditable later): both columns come from the same `perft<BoardT>()`
+template in `perft.h` -- one function, instantiated once per board type,
+including its `if (depth == 1) return moves.size();` leaf-counting
+shortcut. That shortcut applies identically to both, so it isn't a source
+of the gap; the only thing that differs between columns is `BoardT`
+itself.
 
 **What I learned:**
 - Removing make/unmake from the legality filter was a bigger win than
@@ -366,3 +372,39 @@ Comfortably past the "at least 5x" target.
 **Next steps (rest of Phase 1):**
 - Be able to explain magic bitboards and pin/check masks on a whiteboard,
   5 minutes each.
+
+## 2026-09-28 — Week 8 follow-up: the differential test that was missing
+
+A review of the above caught a real gap: no test compared the pin/check-mask
+generator's actual move lists against anything, only its perft node counts
+against the CPW reference. Node counts can't distinguish "zero bugs" from
+"two bugs that happen to cancel out" -- e.g. one path generates an illegal
+move nothing else removes, another path is separately missing a legal one,
+same total count either way. That's exactly the risk Week 8 introduced,
+by replacing a trusted algorithm with a new one.
+
+**What I built:** `BitBoard::generateLegalMovesReference()` -- the exact
+pre-Week-8 make/unmake+`inCheck` algorithm, kept (not deleted) solely so
+`bitboard_differential_test.cpp` can cross-check it against the new
+pin/check-mask `generateLegalMoves()`. The test recurses through all 6
+standard positions to depth 4, and at *every node* (not just the leaves)
+sorts both algorithms' move lists by `(from, to, flag)` and asserts they're
+identical. Recursion is driven by the reference list specifically, so a
+bug in the fast generator can never cause the two to silently explore
+different trees -- it can only ever be caught disagreeing at a node both
+reached.
+
+**Result:** Passes -- identical move lists at every node, all 6 positions,
+depth 4. ~28s total, too slow for every push, so it lives in
+`perft_slow_tests` (the `slow`-labeled binary) alongside `PerftSlow`,
+consistent with the existing fast/slow split's reasoning.
+
+**What I learned:** This is a fundamentally different kind of test from
+everything else in the suite so far -- perft, the special-rule tests, even
+`perftVerifyZobrist` all check a *value* (a count, a hash, a boolean)
+against a known-correct answer. This checks that two *independent
+computations of the same thing* agree with each other, at every step, not
+just at the end. That's a stronger guarantee precisely because it doesn't
+rely on errors being visible in an aggregate -- and it's also why keeping
+the "slow" reference algorithm around (instead of deleting it once the
+fast one existed) had value beyond nostalgia.
