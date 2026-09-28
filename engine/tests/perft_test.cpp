@@ -82,6 +82,16 @@ int main(int argc, char **argv) {
 
             if (!pass) break; // deeper depths are meaningless once one is wrong
         }
+
+        // Re-run at a shallow depth checking the incrementally-maintained
+        // Zobrist hash against a from-scratch recompute at every node.
+        Board zboard;
+        zboard.setFromFEN(tc.fen);
+        int zDepth = std::min(3, static_cast<int>(tc.expected.size()));
+        if (!perftVerifyZobrist(zboard, zDepth)) {
+            std::cout << "  [FAIL] zobrist hash mismatch within depth " << zDepth << "\n";
+            allPassed = false;
+        }
     }
 
     auto suiteEnd = std::chrono::steady_clock::now();

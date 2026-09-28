@@ -2,6 +2,17 @@
 #include <cctype>
 #include <iostream>
 #include <sstream>
+#include "zobrist.h"
+
+namespace {
+void ensureZobristInit() {
+    static bool inited = false;
+    if (!inited) {
+        Zobrist::init();
+        inited = true;
+    }
+}
+} // namespace
 
 Board::Board() {
     setStartPos();
@@ -32,7 +43,22 @@ void Board::setStartPos() {
     setFromFEN("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
 }
 
+uint64_t Board::computeZobristHash() const {
+    uint64_t hash = 0;
+    for (Square s = 0; s < 64; s++) {
+        char p = squares_[s];
+        if (p != EMPTY_SQ) hash ^= Zobrist::pieceKeys[Zobrist::pieceIndex(p)][s];
+    }
+    if (sideToMove_ == BLACK) hash ^= Zobrist::sideToMoveKey;
+    for (int bit = 0; bit < 4; bit++) {
+        if (castlingRights_ & (1 << bit)) hash ^= Zobrist::castleKeys[bit];
+    }
+    if (epSquare_ != NO_SQUARE) hash ^= Zobrist::epFileKeys[fileOf(epSquare_)];
+    return hash;
+}
+
 bool Board::setFromFEN(const std::string &fen) {
+    ensureZobristInit();
     squares_.fill(EMPTY_SQ);
     history_.clear();
 
@@ -67,6 +93,7 @@ bool Board::setFromFEN(const std::string &fen) {
     epSquare_ = strToSquare(epStr);
     halfmoveClock_ = halfmove;
     fullmoveNumber_ = fullmove;
+    zobristHash_ = computeZobristHash();
     return true;
 }
 
@@ -381,6 +408,7 @@ void Board::makeMove(const Move &m) {
     undo.castlingRights = castlingRights_;
     undo.epSquare = epSquare_;
     undo.halfmoveClock = halfmoveClock_;
+    undo.zobristHash = zobristHash_;
     undo.move = m;
 
     char piece = squares_[m.from];
@@ -389,11 +417,16 @@ void Board::makeMove(const Move &m) {
 
     Square newEp = NO_SQUARE;
 
+    zobristHash_ ^= Zobrist::pieceKeys[Zobrist::pieceIndex(piece)][m.from];
+
     if (m.flag == EN_PASSANT) {
         int capRank = (side == WHITE) ? rankOf(m.to) - 1 : rankOf(m.to) + 1;
         Square capSq = makeSquare(fileOf(m.to), capRank);
         undo.captured = squares_[capSq];
+        zobristHash_ ^= Zobrist::pieceKeys[Zobrist::pieceIndex(undo.captured)][capSq];
         squares_[capSq] = EMPTY_SQ;
+    } else if (undo.captured != EMPTY_SQ) {
+        zobristHash_ ^= Zobrist::pieceKeys[Zobrist::pieceIndex(undo.captured)][m.to];
     }
 
     squares_[m.to] = piece;
@@ -410,19 +443,21 @@ void Board::makeMove(const Move &m) {
         squares_[m.to] = (side == WHITE) ? promo : std::tolower(promo);
     }
 
+    zobristHash_ ^= Zobrist::pieceKeys[Zobrist::pieceIndex(squares_[m.to])][m.to];
+
     if (m.flag == DOUBLE_PUSH) {
         newEp = makeSquare(fileOf(m.from), (rankOf(m.from) + rankOf(m.to)) / 2);
     }
 
     if (m.flag == KING_CASTLE || m.flag == QUEEN_CASTLE) {
         int rank = rankOf(m.from);
-        if (m.flag == KING_CASTLE) {
-            squares_[makeSquare(5, rank)] = squares_[makeSquare(7, rank)];
-            squares_[makeSquare(7, rank)] = EMPTY_SQ;
-        } else {
-            squares_[makeSquare(3, rank)] = squares_[makeSquare(0, rank)];
-            squares_[makeSquare(0, rank)] = EMPTY_SQ;
-        }
+        Square rookFrom = (m.flag == KING_CASTLE) ? makeSquare(7, rank) : makeSquare(0, rank);
+        Square rookTo = (m.flag == KING_CASTLE) ? makeSquare(5, rank) : makeSquare(3, rank);
+        char rook = squares_[rookFrom];
+        squares_[rookTo] = rook;
+        squares_[rookFrom] = EMPTY_SQ;
+        zobristHash_ ^= Zobrist::pieceKeys[Zobrist::pieceIndex(rook)][rookFrom];
+        zobristHash_ ^= Zobrist::pieceKeys[Zobrist::pieceIndex(rook)][rookTo];
     }
 
     // Update castling rights
@@ -438,6 +473,13 @@ void Board::makeMove(const Move &m) {
     clearRightsForSquare(m.from);
     clearRightsForSquare(m.to);
 
+    for (int bit = 0; bit < 4; bit++) {
+        int mask = 1 << bit;
+        if ((undo.castlingRights & mask) != (castlingRights_ & mask)) {
+            zobristHash_ ^= Zobrist::castleKeys[bit];
+        }
+    }
+
     // Halfmove clock: reset on pawn move or capture
     if (pt == PAWN || m.isCapture()) {
         halfmoveClock_ = 0;
@@ -447,8 +489,12 @@ void Board::makeMove(const Move &m) {
 
     if (side == BLACK) fullmoveNumber_++;
 
+    if (undo.epSquare != NO_SQUARE) zobristHash_ ^= Zobrist::epFileKeys[fileOf(undo.epSquare)];
+    if (newEp != NO_SQUARE) zobristHash_ ^= Zobrist::epFileKeys[fileOf(newEp)];
+
     epSquare_ = newEp;
     sideToMove_ = (side == WHITE) ? BLACK : WHITE;
+    zobristHash_ ^= Zobrist::sideToMoveKey;
 
     history_.push_back(undo);
 }
@@ -493,6 +539,7 @@ void Board::unmakeMove() {
     castlingRights_ = undo.castlingRights;
     epSquare_ = undo.epSquare;
     halfmoveClock_ = undo.halfmoveClock;
+    zobristHash_ = undo.zobristHash;
 }
 
 void Board::print() const {

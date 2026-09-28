@@ -16,6 +16,7 @@ struct UndoInfo {
     int castlingRights = 0;
     Square epSquare = NO_SQUARE;
     int halfmoveClock = 0;
+    uint64_t zobristHash = 0;
     Move move;
 };
 
@@ -31,6 +32,10 @@ public:
     Color sideToMove() const { return sideToMove_; }
     Square epSquare() const { return epSquare_; }
     int castlingRights() const { return castlingRights_; }
+    uint64_t hash() const { return zobristHash_; }
+    // Recomputes the hash from scratch by scanning the whole board; used only
+    // to test that the incremental makeMove/unmakeMove updates stay correct.
+    uint64_t computeZobristHash() const;
 
     // Pseudo-legal moves: obey piece movement rules but may leave own king in check.
     std::vector<Move> generatePseudoLegalMoves() const;
@@ -54,6 +59,7 @@ private:
     Square epSquare_;
     int halfmoveClock_;
     int fullmoveNumber_;
+    uint64_t zobristHash_;
 
     std::vector<UndoInfo> history_;
 
