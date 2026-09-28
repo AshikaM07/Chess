@@ -35,7 +35,11 @@ FetchContent_Declare(
 set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 
-add_executable(unit_tests tests/sanity_test.cpp tests/special_rules_test.cpp)
+add_executable(unit_tests
+    tests/sanity_test.cpp
+    tests/special_rules_test.cpp
+    tests/fen_test.cpp
+)
 target_link_libraries(unit_tests PRIVATE engine_core GTest::gtest_main)
 
 include(GoogleTest)

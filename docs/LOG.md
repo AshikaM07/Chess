@@ -76,4 +76,40 @@ depths; zero Zobrist hash mismatches across all 6 test positions. Full CMake
 **Next steps (rest of Phase 1):**
 - Bitboard representation + magic bitboards for sliding pieces, benchmarked
   against the mailbox version's nps.
-- Unit tests for individual special-move rules (not just perft counts).
+
+## 2026-09-28 — Week 2: FEN hardening + regression tests
+
+**What I built:**
+- Two rule-specific regression tests: castling rights lost when a rook is
+  *captured* (not just moved), and en passant refused when it would expose
+  the king via discovered check along the rank (the "en passant pin").
+  Perft already covered both indirectly; these point straight at the rule.
+- Rewrote `setFromFEN` to validate the whole string into a scratch buffer
+  before touching any member state. Previously it wrote pieces into
+  `squares_` as it parsed, so a malformed FEN (bad piece letter, wrong rank
+  count, truncated fields) could return `false` while leaving the board
+  half-overwritten -- a caller that didn't check the return value inherited
+  a corrupted position. Now validation covers: exactly 8 ranks each summing
+  to exactly 8 files, only real piece letters, `side` is `w`/`b` only,
+  castling field is a subset of `KQkq-`, en passant square parses and sits
+  on rank 3 or 6. Failure leaves the board completely untouched.
+- 20-FEN round-trip test (`FenRoundTrip.ParsePrintParseIsStable`): parse,
+  print, parse again, assert the two printed FENs match -- covering the 6
+  perft positions, an empty board, every subset of castling rights, and en
+  passant on both files/both sides to move. Plus
+  `FenMalformed.RejectedWithoutCorruptingExistingPosition`, which throws 11
+  kinds of garbage at `setFromFEN` and checks the board is byte-for-byte
+  unchanged after each rejection.
+
+**Result:** All 9 tests (6 GoogleTest suites + perft_quick) pass. The
+stricter parser didn't reject any of the 6 standard perft FENs.
+
+**What I learned:**
+- "Return false on bad input" isn't enough on its own if the function
+  mutates state before it finishes validating -- the caller can still see a
+  corrupted object even though it got told the call failed. Validate into a
+  local, then commit, is the general fix.
+
+**Next steps:**
+- Bitboard representation + magic bitboards for sliding pieces, benchmarked
+  against the mailbox version's nps.

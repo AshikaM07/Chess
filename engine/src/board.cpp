@@ -57,31 +57,58 @@ uint64_t Board::computeZobristHash() const {
     return hash;
 }
 
+// Validates the whole FEN into a scratch buffer before touching any member
+// state, so a malformed FEN returns false with the board left exactly as it
+// was -- never partially overwritten.
 bool Board::setFromFEN(const std::string &fen) {
     ensureZobristInit();
-    squares_.fill(EMPTY_SQ);
-    history_.clear();
 
     std::istringstream iss(fen);
     std::string boardPart, sideStr, castleStr, epStr;
-    int halfmove = 0, fullmove = 1;
     if (!(iss >> boardPart >> sideStr >> castleStr >> epStr)) return false;
-    iss >> halfmove >> fullmove;
 
-    int rank = 7, file = 0;
+    std::array<char, 64> newSquares;
+    newSquares.fill(EMPTY_SQ);
+
+    int rank = 7, file = 0, ranksSeen = 1;
     for (char c : boardPart) {
         if (c == '/') {
+            if (file != 8) return false;
             rank--;
             file = 0;
+            ranksSeen++;
         } else if (std::isdigit(static_cast<unsigned char>(c))) {
-            file += c - '0';
-        } else {
-            if (!onBoard(file, rank)) return false;
-            squares_[makeSquare(file, rank)] = c;
+            int n = c - '0';
+            if (n < 1 || n > 8) return false;
+            file += n;
+            if (file > 8) return false;
+        } else if (typeOf(c) != PIECE_NONE) {
+            if (file >= 8 || rank < 0) return false;
+            newSquares[makeSquare(file, rank)] = c;
             file++;
+        } else {
+            return false; // unrecognized character
         }
     }
+    if (ranksSeen != 8 || file != 8) return false;
 
+    if (sideStr != "w" && sideStr != "b") return false;
+
+    if (castleStr.empty() || castleStr.find_first_not_of("KQkq-") != std::string::npos) {
+        return false;
+    }
+
+    Square ep = strToSquare(epStr);
+    if (epStr != "-" && ep == NO_SQUARE) return false;
+    if (ep != NO_SQUARE && rankOf(ep) != 2 && rankOf(ep) != 5) return false;
+
+    int halfmove = 0, fullmove = 1;
+    iss >> halfmove >> fullmove;
+    if (halfmove < 0 || fullmove < 1) return false;
+
+    // Every field checked out -- commit.
+    squares_ = newSquares;
+    history_.clear();
     sideToMove_ = (sideStr == "w") ? WHITE : BLACK;
 
     castlingRights_ = 0;
@@ -90,7 +117,7 @@ bool Board::setFromFEN(const std::string &fen) {
     if (castleStr.find('k') != std::string::npos) castlingRights_ |= BK_CASTLE;
     if (castleStr.find('q') != std::string::npos) castlingRights_ |= BQ_CASTLE;
 
-    epSquare_ = strToSquare(epStr);
+    epSquare_ = ep;
     halfmoveClock_ = halfmove;
     fullmoveNumber_ = fullmove;
     zobristHash_ = computeZobristHash();
