@@ -84,6 +84,25 @@ std::string pvToString(const std::vector<Move> &pv) {
     return out;
 }
 
+// A material-only eval never comes remotely close to MATE_SCORE (even an
+// absurd material imbalance is a few thousand, not 32000), so a wide
+// margin safely tells a genuine mate score (a small ply-count-to-mate)
+// apart from an ordinary one.
+constexpr int MATE_PLY_THRESHOLD = 1000;
+
+// UCI wants mate scores as "mate N" (moves to mate, signed: positive if
+// the side to move delivers it, negative if they're the one getting
+// mated) rather than the huge "cp" number they'd otherwise be -- some
+// GUIs and tools misread a five-digit centipawn score as a real
+// evaluation instead of recognizing it as a mate.
+std::string scoreToUCI(int score) {
+    int matePly = MATE_SCORE - std::abs(score);
+    if (matePly > MATE_PLY_THRESHOLD) return "cp " + std::to_string(score);
+
+    int movesToMate = (matePly + 1) / 2;  // e.g. matePly=1 (mate on this move) -> 1
+    return "mate " + std::to_string(score > 0 ? movesToMate : -movesToMate);
+}
+
 }  // namespace
 
 void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop) {
@@ -114,7 +133,7 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop) {
 
         auto elapsedMs =
             std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
-        std::cout << "info depth " << depth << " score cp " << bestScore << " nodes "
+        std::cout << "info depth " << depth << " score " << scoreToUCI(bestScore) << " nodes "
                    << g_nodeCount << " time " << elapsedMs << " pv " << pvToString(bestPv) << "\n"
                    << std::flush;
 
@@ -132,6 +151,14 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop) {
     std::cout << "bestmove " << (bestPv.empty() ? "0000" : moveToUCI(bestPv.front())) << "\n"
               << std::flush;
     stop.store(true, std::memory_order_relaxed);
+}
+
+uint64_t benchSearchNodes(BitBoard board, int depth) {
+    g_nodeCount = 0;
+    std::atomic<bool> stop{false};
+    std::vector<Move> pv;
+    negamax(board, depth, 0, pv, stop, Clock::now(), 0);  // budgetMs=0: no time limit
+    return g_nodeCount;
 }
 
 }  // namespace Search

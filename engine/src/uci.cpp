@@ -5,6 +5,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include "bench.h"
 #include "bitboard.h"
 #include "search.h"
 
@@ -104,6 +105,22 @@ void loop() {
             handleGo(iss);
         } else if (cmd == "stop") {
             stopAndJoin();
+        } else if (cmd == "bench") {
+            // Depth 4, not 5: plain negamax has no bulk-counting shortcut
+            // at the final ply the way perft does, so depth 5 across 50
+            // positions turned out to be many minutes, not seconds --
+            // impractical for a number meant to be checked often. See
+            // docs/LOG.md.
+            int depth = 4;
+            iss >> depth;
+            Bench::run(depth);
+        } else if (cmd == "d") {
+            // Not part of the UCI spec, but a near-universal engine
+            // convention (Stockfish, etc.) for eyeballing board state
+            // during manual testing -- e.g. confirming a castling or
+            // promotion move from "position ... moves ..." actually
+            // applied correctly, not just that some move applied.
+            g_board.print();
         } else if (cmd == "quit") {
             stopAndJoin();
             break;

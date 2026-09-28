@@ -29,4 +29,10 @@ struct Limits {
 // thread so the UCI command loop stays free to react to "stop" instantly.
 void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop);
 
+// A single fixed-depth negamax search with no iterative deepening and no
+// time limit -- what `bench` uses to count nodes on a fixed position/depth
+// set. Runs the exact same negamax as think(), so bench is measuring the
+// real search, not a separate benchmark-only implementation.
+uint64_t benchSearchNodes(BitBoard board, int depth);
+
 }  // namespace Search

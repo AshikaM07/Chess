@@ -20,6 +20,7 @@ add_library(engine_core
     src/eval.cpp
     src/search.cpp
     src/uci.cpp
+    src/bench.cpp
 )
 target_include_directories(engine_core PUBLIC src)
 target_link_libraries(engine_core PUBLIC Threads::Threads)
@@ -36,6 +37,12 @@ target_link_libraries(uci_engine PRIVATE engine_core)
 # regenerated at build time, so the engine's magic numbers stay fixed
 # unless someone deliberately reruns this and pastes in new ones.
 add_executable(magic_finder tools/magic_finder.cpp src/types.cpp)
+
+# Offline bench-position search (see engine/src/bench_positions.h) --
+# same reasoning as magic_finder: run once, paste the output in, fixed
+# from then on so bench numbers compare release to release.
+add_executable(bench_position_finder tools/bench_position_finder.cpp)
+target_link_libraries(bench_position_finder PRIVATE engine_core)
 
 # Benchmark/bisection tool, not a correctness test: prints nps per depth
 # (used for the mailbox-vs-bitboard comparison in DESIGN.md/LOG.md) and

@@ -478,3 +478,72 @@ milliseconds rather than waiting for that depth to finish. All 4 new
   that part's not something I can do from here.
 - Alpha-beta pruning, quiescence search (the fix for the horizon effect
   above), move ordering.
+
+## 2026-09-28 — Weeks 1-2 follow-up: bench baseline, wire-format fixes
+
+A review caught several things worth checking before Week 3 starts.
+
+**Bench baseline (the number every later commit compares against):**
+`bench_positions.h` holds 50 fixed FENs -- the 6 standard CPW perft
+positions plus 44 snapshots from one deterministic self-play game (fixed
+RNG seed, legal moves only, sampled every few plies from opening to
+endgame), generated once by `tools/bench_position_finder.cpp` and
+committed, same reasoning as `magic_numbers.h`: fixed so bench compares
+apples to apples release to release, not silently drifting if movegen
+changes later. The `bench` UCI command runs `Search::benchSearchNodes`
+(the same negamax `think()` uses, no separate implementation) at a fixed
+depth across all 50 and prints total nodes/time/nps.
+
+Tried depth 5 first, per the original suggestion. It didn't finish in any
+reasonable time -- unlike perft, plain negamax has no bulk-counting
+shortcut at the final ply (every leaf gets a real `makeMove`/`eval`/
+`unmakeMove`, not just counted), so depth 5's node count is *perft(5)*-scale
+per position, times real per-node overhead, times 50 positions. Killed it
+after ~9 minutes of genuine (not stuck) computation and switched to depth
+4, which is what `bench` (no argument) now runs:
+
+```
+Depth           : 4
+Positions       : 50
+Total time (ms) : 21106
+Nodes searched  : 82139873
+Nodes/second    : 3891778
+```
+
+**82,139,873 nodes, 3,891,778 nps at depth 4.** This is the baseline.
+(For reference: bitboard perft alone runs ~150M nps on this machine --
+negamax's eval-per-leaf and PV-vector bookkeeping account for the ~38x
+gap, which should shrink once move ordering and pruning cut the tree size
+rather than just walking it faster.)
+
+**Checked and confirmed already correct** (from the Weeks 1-2 work,
+re-verified rather than assumed):
+- Aborted iterations: `think()` discards a partially-searched depth
+  entirely and falls back to the last fully completed one -- code already
+  did this; reread it to confirm.
+- `bestmove` is always printed, including a first-legal-move fallback if
+  even depth 1 gets aborted before completing -- also already there.
+
+**Fixed:**
+- Mate scores now print as UCI's `score mate N` (moves to mate, signed:
+  positive delivering it, negative receiving it) instead of a raw
+  `score cp` number in the tens of thousands -- some GUIs/tools would have
+  misread that as a real evaluation rather than recognizing it as mate.
+  `search_test.cpp`'s mate test updated to check for `score mate 1`.
+
+**Verified by hand** (added a `d` debug command -- not UCI spec, but a
+near-universal engine convention for exactly this -- to make it possible):
+- `position startpos moves e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 e1g1` correctly
+  castles: king to g1, rook to f1, rights correctly reduced to `kq` in the
+  resulting FEN.
+- `position fen ... moves e7e8q` correctly promotes to a queen on e8.
+
+**Known missing, written down now so it isn't forgotten before Week 14:**
+threefold repetition and the 50-move rule aren't implemented. Right now
+the engine will happily repeat a position or shuffle past 50 moves without
+claiming a draw. Fine for Weeks 1-2 (nothing here needed it yet), not fine
+indefinitely.
+
+**Still not done:** Cute Chess isn't installed and no games have been
+played against a random mover -- that part needs the person, not the
+agent.

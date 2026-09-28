@@ -58,8 +58,8 @@ TEST(Search, FindsMateInOne) {
     std::string output = captureThink(board, limits);
 
     EXPECT_EQ(lastLine(output), "bestmove a1a8");
-    EXPECT_NE(output.find("score cp 31999"), std::string::npos)
-        << "expected a mate-in-1 score (MATE_SCORE - ply = 32000 - 1); got:\n"
+    EXPECT_NE(output.find("score mate 1"), std::string::npos)
+        << "expected UCI's mate-in-N-moves notation (not a raw cp value); got:\n"
         << output;
 }
 

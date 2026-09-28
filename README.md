@@ -56,9 +56,17 @@ Status: **in progress**. See `docs/LOG.md` for details.
 
 - `uci_engine` — a working UCI engine: `uci`/`isready`/`ucinewgame`/
   `position`/`go`/`stop`/`quit`, threaded so `stop` is instant regardless
-  of how deep the search currently is
+  of how deep the search currently is; `bench`/`d` are non-standard but
+  near-universal engine extensions (fixed-position speed benchmark, board
+  debug print)
 - Plain negamax (no pruning yet — that's a later week), material-only
-  eval, iterative deepening, checkmate/stalemate scoring
+  eval, iterative deepening, checkmate/stalemate scoring (`score mate N`
+  on the wire, not a raw `cp` number)
+- **Bench baseline: 82,139,873 nodes, 3.89M nps at depth 4** (50 fixed
+  positions — see `docs/LOG.md`'s Weeks 1-2 follow-up entry). What every
+  later search-speed change gets compared against.
+- Known missing: threefold repetition and the 50-move rule aren't
+  implemented yet
 - Still to do: alpha-beta, quiescence search, move ordering, and
   everything else in Phase 2's 17 weeks
 
@@ -134,6 +142,10 @@ isready
 position startpos
 go depth 4
 ```
+
+`bench [depth]` (default depth 4) runs the fixed 50-position speed
+benchmark and prints total nodes/time/nps; `d` prints the current board
+and FEN.
 
 ## CI
 

@@ -3,6 +3,29 @@
 Why things are built the way they are, not what they do — the code and
 `docs/LOG.md` cover the what. One entry per decision that wasn't obvious.
 
+## Bench's position set is generated once, then frozen
+
+`bench_positions.h`'s 50 FENs come from `tools/bench_position_finder.cpp`
+(committed, run once, output pasted in -- same pattern as
+`magic_numbers.h`'s magic numbers), not computed fresh each time `bench`
+runs. The positions themselves are a mix: the 6 standard CPW perft
+positions (already known-good, decent tactical variety) plus 44 snapshots
+taken every few plies through one deterministic self-play game (fixed RNG
+seed picking among legal moves), which is a cheap way to get real
+opening/middlegame/endgame diversity that's *guaranteed valid* -- every
+position was actually reached by the engine's own verified move
+generator, not hand-typed and possibly wrong.
+
+Freezing the set matters for the same reason `magic_numbers.h` is frozen:
+`bench`'s whole point is comparing search speed release to release. If the
+position set could silently change (e.g. regenerated fresh each run, or
+drifting if movegen logic changes what "legal self-play" produces), a
+faster or slower `bench` number wouldn't tell you whether the *search* got
+faster -- it might just be measuring a different, easier or harder, set of
+positions. `bench_position_finder.cpp` stays in the repo so the set *can*
+be deliberately regenerated later, but that's an explicit choice, not an
+accident of when someone happened to run `bench`.
+
 ## Search runs on a copy of the board, not a shared one
 
 `Search::think(BitBoard board, ...)` takes the board *by value*. The UCI
