@@ -1,0 +1,70 @@
+#pragma once
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+#include "types.h"
+
+// Irreversible state needed to unmake a move, mirroring board.h's UndoInfo
+// but with `captured` as a Piece index instead of a FEN letter.
+struct BBUndoInfo {
+    Piece captured = NO_PIECE;
+    int castlingRights = 0;
+    Square epSquare = NO_SQUARE;
+    int halfmoveClock = 0;
+    Move move;
+};
+
+// Same position, same interface shape as Board (generatePseudoLegalMoves,
+// generateLegalMoves, makeMove, unmakeMove, isSquareAttacked, ...) so
+// perft<BoardT>() in perft.h works unmodified on either -- but backed by 12
+// uint64_t bitboards (one per piece/color) plus occupancy, instead of a
+// 64-entry char array. See DESIGN.md for why both exist side by side.
+class BitBoard {
+public:
+    BitBoard();
+
+    void setStartPos();
+    bool setFromFEN(const std::string &fen);
+    std::string toFEN() const;
+
+    Piece pieceAt(Square s) const;
+    Color sideToMove() const { return sideToMove_; }
+    Square epSquare() const { return epSquare_; }
+    int castlingRights() const { return castlingRights_; }
+
+    std::vector<Move> generatePseudoLegalMoves() const;
+    std::vector<Move> generateLegalMoves();
+
+    void makeMove(const Move &m);
+    void unmakeMove();
+
+    bool isSquareAttacked(Square s, Color bySide) const;
+    bool inCheck(Color side) const;
+    Square kingSquare(Color side) const;
+
+    void print() const;
+
+private:
+    std::array<uint64_t, 12> pieces_{};  // indexed by Piece (WHITE_PAWN..BLACK_KING)
+    std::array<uint64_t, 2> occupancy_{};  // indexed by Color
+    uint64_t allOccupancy_ = 0;
+
+    Color sideToMove_ = WHITE;
+    int castlingRights_ = 0;
+    Square epSquare_ = NO_SQUARE;
+    int halfmoveClock_ = 0;
+    int fullmoveNumber_ = 1;
+
+    std::vector<BBUndoInfo> history_;
+
+    void addPiece(Piece p, Square s);
+    void removePiece(Piece p, Square s);
+    void movePiece(Piece p, Square from, Square to);
+    void syncOccupancy();
+
+    void genPawnMoves(Color side, std::vector<Move> &out) const;
+    void genKnightMoves(Color side, std::vector<Move> &out) const;
+    void genKingMoves(Color side, std::vector<Move> &out) const;
+    void genSlidingMoves(Color side, PieceType pt, std::vector<Move> &out) const;
+};

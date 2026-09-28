@@ -213,3 +213,51 @@ separate executable from `PerftFast` rather than just a separate suite.
 **Next steps (rest of Phase 1):**
 - Bitboard representation + magic bitboards for sliding pieces, benchmarked
   against the ~12.0M nps mailbox baseline above.
+
+## 2026-09-28 — Week 6: bitboard rewrite
+
+**What I built:** `BitBoard` -- 12 `uint64_t`s (one per piece/color) plus
+occupancy boards, alongside `Board` (the mailbox array), not replacing it.
+Knights/kings via precomputed per-square attack bitboards; pawns via bulk
+shifts (`<<8` push, `<<7`/`<<9` diagonal captures with `FILE_A`/`FILE_H`
+masks against wraparound); sliders still walk rays one square at a time
+against the occupancy board -- no magic bitboards yet, per the original
+plan ("once the simple version works"). `Piece` is now a real enum
+(`Color * 6 + PieceType`), as flagged as coming back in the `char
+squares_[64]` DESIGN.md entry.
+
+Templated `perft()`/`perftDivide()` on the board type so `perft_test.exe`
+runs identical counting/timing code against both `Board` and `BitBoard`.
+Added `BitBoardPerftFast`/`BitBoardPerftSlow`, mirroring
+`PerftFast`/`PerftSlow` exactly (same cases, same `perft_cases.h` data) so
+both boards are checked against the CPW reference counts independently,
+not just against each other.
+
+**Result:** All 18 perft GoogleTest cases pass for both boards (12 fast +
+6 slow, x2) -- identical node counts to `Board` and to the CPW reference
+values, at every depth up to the Phase 1 acceptance depths. Speed
+comparison from `perft_test.exe --full`, same 6 positions, same depths,
+same machine:
+
+| | Array (mailbox) | Bitboard | Speedup |
+|---|---|---|---|
+| Total nodes | 610,195,852 | 610,195,852 | (identical) |
+| Total time | 52.45s | 31.73s | |
+| Avg nps | 11.6M | 19.2M | **~1.65x** |
+
+**What I learned:**
+- The speedup is smaller than bitboards' reputation suggests specifically
+  *because* sliders aren't using magic bitboards yet -- rooks/bishops/
+  queens still cost the same per-square ray walk as the mailbox version,
+  just against a `uint64_t` instead of a `char[64]`. Knights, kings, and
+  pawns (table lookup / bulk shift vs. offset-loop-and-bounds-check) are
+  where the ~1.65x is actually coming from. Expect a bigger jump once
+  magic bitboards replace the slider ray walk.
+- Validating both boards against the same known-correct reference table
+  (not just against each other) mattered in practice, not just in theory:
+  it's the only way a shared bug in both implementations would surface.
+
+**Next steps (rest of Phase 1):**
+- Magic bitboards for sliding pieces, benchmarked against this ~19.2M nps
+  ray-walking bitboard baseline (and the ~11.6M nps mailbox one).
+- Be able to explain magic bitboards on a whiteboard.

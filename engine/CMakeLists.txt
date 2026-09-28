@@ -12,6 +12,7 @@ endif()
 add_library(engine_core
     src/types.cpp
     src/board.cpp
+    src/bitboard.cpp
     src/perft.cpp
     src/zobrist.cpp
 )
@@ -44,6 +45,7 @@ add_executable(unit_tests
     tests/fen_test.cpp
     tests/castling_test.cpp
     tests/perft_gtest.cpp
+    tests/bitboard_perft_gtest.cpp
 )
 target_link_libraries(unit_tests PRIVATE engine_core GTest::gtest_main)
 
@@ -53,6 +55,6 @@ gtest_discover_tests(unit_tests)
 # Separate binary (not just a separate TEST suite) so its CTest entries can
 # be labeled "slow" as a group: ctest -LE slow (what CI runs) skips all of
 # them, ctest -L slow (local only, ~1 min) runs only these.
-add_executable(perft_slow_tests tests/perft_slow_gtest.cpp)
+add_executable(perft_slow_tests tests/perft_slow_gtest.cpp tests/bitboard_perft_slow_gtest.cpp)
 target_link_libraries(perft_slow_tests PRIVATE engine_core GTest::gtest_main)
 gtest_discover_tests(perft_slow_tests PROPERTIES LABELS "slow" TIMEOUT 300)

@@ -4,12 +4,6 @@
 #include <vector>
 #include "types.h"
 
-// Castling rights bits
-constexpr int WK_CASTLE = 1;
-constexpr int WQ_CASTLE = 2;
-constexpr int BK_CASTLE = 4;
-constexpr int BQ_CASTLE = 8;
-
 // Irreversible state needed to unmake a move
 struct UndoInfo {
     char captured = EMPTY_SQ;

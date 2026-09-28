@@ -37,6 +37,41 @@ via `gtest_discover_tests(... PROPERTIES LABELS slow ...)` -- there's no
 per-`TEST_P`-instance label within one discovered binary, so the fast/slow
 split needed a binary boundary to hang the label on.
 
+## Bitboards without magic bitboards yet
+
+`BitBoard` (Week 6) replaces the mailbox's 64-entry array with 12
+`uint64_t`s (one per piece/color, indexed by the `Piece` enum below) plus
+occupancy boards. Knights and kings use precomputed per-square attack
+bitboards (same idea as the mailbox's attack tables, just a `uint64_t`
+instead of a `vector<Square>`), and pawns move in bulk via shifts (`<<8`
+for a push, `<<7`/`<<9` for diagonal captures, masked against `FILE_A`/
+`FILE_H` to stop wraparound at the board edge).
+
+Sliding pieces (bishop/rook/queen) still walk rays one square at a time,
+same algorithm as the mailbox version, just testing bits in the occupancy
+board instead of array entries. That's deliberately not magic bitboards
+yet -- the original plan defers those to "once the simple version works,"
+and it doesn't yet: this is the simple version. Comparing against the
+mailbox array (below) shows the win from bitboards alone, before magic
+bitboards add their own on top.
+
+## Array and bitboard versions run side by side, verified against each other
+
+`Board` (mailbox) and `BitBoard` aren't a replace-and-delete rewrite --
+both exist, both pass the exact same perft suites
+(`PerftFast`/`PerftSlow` vs `BitBoardPerftFast`/`BitBoardPerftSlow`,
+sharing their expected-count data in `perft_cases.h`) checked against the
+same known-correct numbers, not just against each other. If `BitBoard` had
+a bug that happened to match a bug in `Board`, cross-checking them against
+each other wouldn't catch it; checking both against the CPW reference
+values would.
+
+`perft.h`'s `perft()`/`perftDivide()` are templates on the board type for
+exactly this reason: `perft_test.exe` runs the identical counting/timing
+code against both, so the nps comparison in `docs/LOG.md` isn't measuring
+two different benchmark harnesses that might weight things differently --
+it's the same loop, same clock calls, different `BoardT`.
+
 ## `char squares_[64]` and `Square = int`, not enums
 
 The roadmap's plan called for `enum Piece board[64]`, `enum Color`, and an
@@ -49,14 +84,11 @@ verified correct by perft to depth 6. `Color` is a real enum today because
 nothing needed it not to be; `Piece`/`Square` stayed loose because nothing
 has needed them typed yet.
 
-That changes at bitboards: a bitboard array is indexed as `bitboards[piece]`
-(12 of them, one per piece/color combination), so `Piece` and `Color` need
-to be real small integer types then, not just for style. `Square` can stay
-`int` even after that — it only earns its own enum once square/int mix-ups
-are worth the compiler catching, which isn't yet. The two representations
-will run side by side during the bitboard rewrite so perft can diff them
-against each other, the same way the incremental Zobrist hash is checked
-against a from-scratch recompute.
+That changed at bitboards: `BitBoard::pieces_` is indexed as
+`pieces_[piece]` (12 of them, one per piece/color combination), so `Piece`
+is now a real enum (`types.h`) built as `Color * 6 + PieceType`. `Square`
+stayed `int` even there — it only earns its own enum once square/int
+mix-ups are worth the compiler catching, which still isn't the case.
 
 ## `Move` packed into 16 bits
 

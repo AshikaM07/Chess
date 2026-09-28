@@ -30,7 +30,10 @@ Status: **in progress**. See `docs/LOG.md` for details.
 - 16-bit packed `Move`, precomputed knight/king attack tables
 - Rule-specific regression tests (castling rights lost by capture, en
   passant pin, castling through/into check) alongside perft
-- Still to do: bitboards + magic bitboards for sliding pieces
+- Bitboard board (`BitBoard`) alongside the mailbox one, verified against
+  the same perft counts, ~1.65x faster (no magic bitboards yet — sliders
+  still ray-walk)
+- Still to do: magic bitboards for sliding pieces
 
 ## Building
 
@@ -54,11 +57,12 @@ cd build
 ctest --output-on-failure -LE slow
 ```
 
-This runs all unit tests plus `PerftFast` (depth 1 and 3 on all 6 standard
-positions, each depth/position its own named test) — what CI runs on every
-push. `PerftSlow` has the Phase 1 acceptance depths (depth 6 start
-position, depth 5 on the rest, ~1 min) as its own binary so it can be
-labeled and skipped above; run it locally before a commit:
+This runs all unit tests plus `PerftFast`/`BitBoardPerftFast` (depth 1 and
+3 on all 6 standard positions, each depth/position/board its own named
+test) — what CI runs on every push. `PerftSlow`/`BitBoardPerftSlow` have
+the Phase 1 acceptance depths (depth 6 start position, depth 5 on the
+rest, ~1 min) as their own binary so they can be labeled and skipped
+above; run them locally before a commit:
 
 ```
 ctest --output-on-failure -L slow

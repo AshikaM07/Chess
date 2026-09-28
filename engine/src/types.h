@@ -14,6 +14,26 @@ enum PieceType { PAWN = 0, KNIGHT, BISHOP, ROOK, QUEEN, KING, PIECE_NONE };
 // Piece characters used in the mailbox board: uppercase = white, lowercase = black, '.' = empty
 constexpr char EMPTY_SQ = '.';
 
+// Color+type as one integer index -- used by the bitboard board to pick
+// which of its 12 uint64_t boards a piece lives on (bitboards[piece]).
+// The mailbox board doesn't need this; it indexes squares_[] by Square and
+// stores the piece as a FEN letter instead. See DESIGN.md.
+enum Piece {
+    WHITE_PAWN = 0, WHITE_KNIGHT, WHITE_BISHOP, WHITE_ROOK, WHITE_QUEEN, WHITE_KING,
+    BLACK_PAWN, BLACK_KNIGHT, BLACK_BISHOP, BLACK_ROOK, BLACK_QUEEN, BLACK_KING,
+    NO_PIECE
+};
+
+inline Piece makePiece(Color c, PieceType pt) { return static_cast<Piece>(c * 6 + pt); }
+inline PieceType typeOfPiece(Piece p) { return static_cast<PieceType>(p % 6); }
+inline Color colorOfPiece(Piece p) { return static_cast<Color>(p / 6); }
+
+// Castling rights bits, shared by both board representations.
+constexpr int WK_CASTLE = 1;
+constexpr int WQ_CASTLE = 2;
+constexpr int BK_CASTLE = 4;
+constexpr int BQ_CASTLE = 8;
+
 inline int fileOf(Square s) { return s % 8; }
 inline int rankOf(Square s) { return s / 8; }
 inline Square makeSquare(int file, int rank) { return rank * 8 + file; }
