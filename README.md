@@ -17,7 +17,8 @@ browser.
 
 ## Phase 1: board and move generation
 
-Status: **in progress**. See `docs/LOG.md` for details.
+Status: **code complete**, per the original checklist. See `docs/LOG.md`
+for details.
 
 - 8x8 mailbox board, FEN in/out
 - Full legal move generation: castling (+ rights loss), en passant,
@@ -31,9 +32,13 @@ Status: **in progress**. See `docs/LOG.md` for details.
 - Rule-specific regression tests (castling rights lost by capture, en
   passant pin, castling through/into check) alongside perft
 - Bitboard board (`BitBoard`) alongside the mailbox one, verified against
-  the same perft counts, ~1.65x faster (no magic bitboards yet — sliders
-  still ray-walk)
-- Still to do: magic bitboards for sliding pieces
+  the same perft counts
+- Magic bitboards for sliders (`Magic::rookAttacks`/`bishopAttacks`),
+  O(1) lookup replacing the ray walk — bitboard is now ~2.56x the mailbox
+  version's nps (~1.59x of that from magic bitboards alone); see
+  `docs/LOG.md`'s Week 7 entry
+- Everything above is Phase 1's original checklist except being able to
+  explain magic bitboards on a whiteboard — that one's not code
 
 ## Building
 
@@ -79,6 +84,15 @@ localize a movegen bug to one root move:
 ```
 ./engine/perft_test.exe --full
 ./engine/perft_divide.exe <depth> ["<fen>"]
+```
+
+`magic_finder.exe` is the offline tool that found the rook/bishop magic
+numbers in `engine/src/magic_numbers.h` (see `docs/DESIGN.md`); it's not
+run as part of a normal build and only needs rerunning if the attack-set
+definition it searches against ever changes:
+
+```
+./engine/magic_finder.exe > engine/src/magic_numbers.h
 ```
 
 ## CI

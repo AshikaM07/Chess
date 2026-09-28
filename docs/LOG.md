@@ -261,3 +261,48 @@ same machine:
 - Magic bitboards for sliding pieces, benchmarked against this ~19.2M nps
   ray-walking bitboard baseline (and the ~11.6M nps mailbox one).
 - Be able to explain magic bitboards on a whiteboard.
+
+## 2026-09-28 — Week 7: magic bitboards for sliders
+
+**What I built:** `Magic::rookAttacks`/`bishopAttacks` (`magic.h`/`.cpp`):
+a rook/bishop's attacks, for any occupancy, as one AND + one multiply +
+one shift + one array read, replacing `BitBoard::genSlidingMoves`'s ray
+walk and `isSquareAttacked`'s sliding checks. `tools/magic_finder.cpp`
+(committed, not a throwaway) finds the 128 magic numbers (64 squares x
+{rook, bishop}) by random search against a fixed seed -- reproducible,
+~0.5s total. `sliding_attacks.h` holds the mask/reference-attack
+computations shared between the finder and the runtime table builder, so
+they can't quietly disagree about what a magic is being checked against.
+The conceptual "why" is in DESIGN.md's new "Why magic bitboards work"
+entry, written before the code, per the plan.
+
+**Result:** All perft cases still pass -- both `BitBoardPerftFast`/`Slow`
+(GoogleTest, exact match to the CPW reference counts) and
+`perft_test.exe --full` (same 6 positions/depths as every previous
+benchmark run, same machine):
+
+| | Mailbox | Bitboard (ray-walk, Week 6) | Bitboard (magic, Week 7) |
+|---|---|---|---|
+| Avg nps | 11.9M | 19.2M | **30.6M** |
+| vs. mailbox | 1x | 1.65x | **2.56x** |
+| vs. Week 6 bitboard | | 1x | **1.59x** |
+
+**What I learned:**
+- The Week 6 entry predicted "expect a bigger jump once magic bitboards
+  replace the slider ray walk" -- confirmed: magic bitboards alone
+  (1.59x) outweighed the entire rest of the Week 6 bitboard rewrite
+  (1.65x) combined.
+- A magic number search doesn't need to be slow to be correct: 10M
+  attempts/square as a ceiling, ~0.5s wall time for all 128 squares,
+  because the sparse-random-candidate heuristic (AND of three random
+  64-bit numbers) usually finds a working one within a few hundred
+  attempts, not millions.
+- Sharing `sliding_attacks.h` between the offline finder and the runtime
+  builder wasn't just convenience -- it's what makes "the finder validated
+  this magic" and "the runtime is indexing with this magic" mean the same
+  computation. Two independent copies of the mask/ray-walk logic could
+  drift and no perft run would explain why a magic that passed the finder
+  still gave wrong answers at runtime.
+
+**Next steps (rest of Phase 1):**
+- Be able to explain magic bitboards on a whiteboard.

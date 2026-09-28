@@ -13,6 +13,7 @@ add_library(engine_core
     src/types.cpp
     src/board.cpp
     src/bitboard.cpp
+    src/magic.cpp
     src/perft.cpp
     src/zobrist.cpp
 )
@@ -20,6 +21,12 @@ target_include_directories(engine_core PUBLIC src)
 
 add_executable(perft_divide src/main.cpp)
 target_link_libraries(perft_divide PRIVATE engine_core)
+
+# Offline magic-number search (Week 7) -- not linked into engine_core, and
+# its output (engine/src/magic_numbers.h) is committed rather than
+# regenerated at build time, so the engine's magic numbers stay fixed
+# unless someone deliberately reruns this and pastes in new ones.
+add_executable(magic_finder tools/magic_finder.cpp src/types.cpp)
 
 # Benchmark/bisection tool, not a correctness test: prints nps per depth
 # (used for the mailbox-vs-bitboard comparison in DESIGN.md/LOG.md) and

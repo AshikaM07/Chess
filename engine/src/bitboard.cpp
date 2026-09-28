@@ -4,6 +4,7 @@
 #include <iostream>
 #include <sstream>
 #include <utility>
+#include "magic.h"
 
 namespace {
 constexpr uint64_t FILE_A = 0x0101010101010101ULL;
@@ -212,35 +213,10 @@ bool BitBoard::isSquareAttacked(Square s, Color bySide) const {
     if (knightAttacks()[s] & pieces_[makePiece(bySide, KNIGHT)]) return true;
     if (kingAttacks()[s] & pieces_[makePiece(bySide, KING)]) return true;
 
-    static const int diagDirs[4][2] = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
-    static const int straightDirs[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     uint64_t bishopsQueens = pieces_[makePiece(bySide, BISHOP)] | pieces_[makePiece(bySide, QUEEN)];
     uint64_t rooksQueens = pieces_[makePiece(bySide, ROOK)] | pieces_[makePiece(bySide, QUEEN)];
-
-    for (auto &d : diagDirs) {
-        int nf = file + d[0], nr = rank + d[1];
-        while (onBoard(nf, nr)) {
-            uint64_t bb = squareBB(makeSquare(nf, nr));
-            if (allOccupancy_ & bb) {
-                if (bishopsQueens & bb) return true;
-                break;
-            }
-            nf += d[0];
-            nr += d[1];
-        }
-    }
-    for (auto &d : straightDirs) {
-        int nf = file + d[0], nr = rank + d[1];
-        while (onBoard(nf, nr)) {
-            uint64_t bb = squareBB(makeSquare(nf, nr));
-            if (allOccupancy_ & bb) {
-                if (rooksQueens & bb) return true;
-                break;
-            }
-            nf += d[0];
-            nr += d[1];
-        }
-    }
+    if (Magic::bishopAttacks(s, allOccupancy_) & bishopsQueens) return true;
+    if (Magic::rookAttacks(s, allOccupancy_) & rooksQueens) return true;
     return false;
 }
 
@@ -329,37 +305,23 @@ void BitBoard::genKnightMoves(Color side, std::vector<Move> &out) const {
 }
 
 void BitBoard::genSlidingMoves(Color side, PieceType pt, std::vector<Move> &out) const {
-    static const int diagDirs[4][2] = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
-    static const int straightDirs[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-
     uint64_t bb = pieces_[makePiece(side, pt)];
     uint64_t own = occupancy_[side];
     uint64_t enemy = occupancy_[side == WHITE ? BLACK : WHITE];
 
     while (bb) {
         Square s = popLSB(bb);
-        int file = fileOf(s), rank = rankOf(s);
 
-        auto scan = [&](const int dirs[4][2]) {
-            for (int i = 0; i < 4; i++) {
-                int nf = file + dirs[i][0], nr = rank + dirs[i][1];
-                while (onBoard(nf, nr)) {
-                    Square to = makeSquare(nf, nr);
-                    uint64_t toBB = squareBB(to);
-                    if (own & toBB) break;
-                    if (enemy & toBB) {
-                        out.push_back({s, to, CAPTURE});
-                        break;
-                    }
-                    out.push_back({s, to, QUIET});
-                    nf += dirs[i][0];
-                    nr += dirs[i][1];
-                }
-            }
-        };
+        uint64_t attacks = 0;
+        if (pt == BISHOP || pt == QUEEN) attacks |= Magic::bishopAttacks(s, allOccupancy_);
+        if (pt == ROOK || pt == QUEEN) attacks |= Magic::rookAttacks(s, allOccupancy_);
+        attacks &= ~own;
 
-        if (pt == BISHOP || pt == QUEEN) scan(diagDirs);
-        if (pt == ROOK || pt == QUEEN) scan(straightDirs);
+        uint64_t targets = attacks;
+        while (targets) {
+            Square to = popLSB(targets);
+            out.push_back({s, to, (squareBB(to) & enemy) ? CAPTURE : QUIET});
+        }
     }
 }
 

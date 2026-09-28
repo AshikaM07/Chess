@@ -3,6 +3,48 @@
 Why things are built the way they are, not what they do — the code and
 `docs/LOG.md` cover the what. One entry per decision that wasn't obvious.
 
+## Why magic bitboards work
+
+The problem: a rook's attacks depend on which of the (up to 14) squares on
+its rank/file are occupied -- 2^14 possible occupancy patterns to worry
+about, in principle. Looking up "attacks for this exact occupancy" in a
+table naively would need a table indexed by the whole 64-bit occupied
+board, which is far too large. Two observations shrink that to something
+a table can actually hold:
+
+1. **Only squares between the rook and the edge matter.** A piece sitting
+   past where the rook's ray would already have stopped changes nothing.
+   That shrinks "which squares matter" from up to 64 bits down to at most
+   12 (rook) or 9 (bishop) relevant squares per origin square -- the
+   `mask` in `sliding_attacks.h`. 12 bits is 4096 possible patterns, small
+   enough to hold a table for.
+2. **Different occupancy patterns often produce the *same* attack set.**
+   If the nearest blocker in each direction is unchanged, the attack set
+   is unchanged, no matter what else on the board moved. So the table
+   doesn't need one entry per occupancy pattern -- it needs one entry per
+   *distinct attack set*, which is fewer.
+
+A magic number is a multiplier chosen so that `(relevant_occupancy *
+magic) >> shift` sends every occupancy pattern that shares an attack set
+to the same table slot, and different attack sets to different slots.
+Multiplying by a 64-bit constant scrambles the mask's bits across the
+whole 64-bit product; keeping only the top `bits = popcount(mask)` bits of
+that product (the `>> shift`) is what turns "some subset of up to 12
+scattered bits" into "a dense index from 0 to 2^bits - 1" that can index
+straight into an array. There's no closed-form way to pick a magic that
+does this correctly for a given mask, so `tools/magic_finder.cpp` finds
+one by trying random sparse 64-bit numbers and checking, for every subset
+of the mask, that its index never collides with a different attack set
+(same attack set landing on the same index -- a "benign collision" -- is
+fine and expected, since that's the whole compression). Once one is found
+for a square, it works for every occupancy of that square forever -- the
+table only has to be built once, at startup (`magic.cpp`), not per move.
+
+The result: `Magic::rookAttacks(s, occupied)` is `((occupied & mask) *
+magic) >> shift` followed by one array read -- O(1), replacing the O(square
+count along the ray) walk `BitBoard::genSlidingMoves` used before. See
+docs/LOG.md's Week 7 entry for what that's worth in practice.
+
 ## Mailbox board before bitboards
 
 Started with a flat 64-entry array indexed by square instead of bitboards.
@@ -37,23 +79,27 @@ via `gtest_discover_tests(... PROPERTIES LABELS slow ...)` -- there's no
 per-`TEST_P`-instance label within one discovered binary, so the fast/slow
 split needed a binary boundary to hang the label on.
 
-## Bitboards without magic bitboards yet
+## Bitboards (Week 6), then magic bitboards for sliders (Week 7)
 
-`BitBoard` (Week 6) replaces the mailbox's 64-entry array with 12
-`uint64_t`s (one per piece/color, indexed by the `Piece` enum below) plus
-occupancy boards. Knights and kings use precomputed per-square attack
-bitboards (same idea as the mailbox's attack tables, just a `uint64_t`
-instead of a `vector<Square>`), and pawns move in bulk via shifts (`<<8`
-for a push, `<<7`/`<<9` for diagonal captures, masked against `FILE_A`/
-`FILE_H` to stop wraparound at the board edge).
+`BitBoard` replaces the mailbox's 64-entry array with 12 `uint64_t`s (one
+per piece/color, indexed by the `Piece` enum below) plus occupancy boards.
+Knights and kings use precomputed per-square attack bitboards (same idea
+as the mailbox's attack tables, just a `uint64_t` instead of a
+`vector<Square>`), and pawns move in bulk via shifts (`<<8` for a push,
+`<<7`/`<<9` for diagonal captures, masked against `FILE_A`/`FILE_H` to
+stop wraparound at the board edge).
 
-Sliding pieces (bishop/rook/queen) still walk rays one square at a time,
-same algorithm as the mailbox version, just testing bits in the occupancy
-board instead of array entries. That's deliberately not magic bitboards
-yet -- the original plan defers those to "once the simple version works,"
-and it doesn't yet: this is the simple version. Comparing against the
-mailbox array (below) shows the win from bitboards alone, before magic
-bitboards add their own on top.
+Sliding pieces (bishop/rook/queen) originally walked rays one square at a
+time, same algorithm as the mailbox version, just testing bits in the
+occupancy board instead of array entries -- deliberately not magic
+bitboards yet, since the original plan deferred those to "once the simple
+version works." A week later, it did, so `Magic::rookAttacks`/
+`bishopAttacks` (see "Why magic bitboards work," above) replaced the ray
+walk in `genSlidingMoves` and in `isSquareAttacked`'s sliding checks.
+Comparing all three -- mailbox, bitboard-without-magic, bitboard-with-magic
+-- is exactly why the ray-walk version stayed in the git history rather
+than getting edited in place: docs/LOG.md's Week 6 and Week 7 entries
+each needed a real "before" to measure against.
 
 ## Array and bitboard versions run side by side, verified against each other
 
