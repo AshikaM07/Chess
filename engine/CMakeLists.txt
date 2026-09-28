@@ -44,6 +44,11 @@ add_executable(magic_finder tools/magic_finder.cpp src/types.cpp)
 add_executable(bench_position_finder tools/bench_position_finder.cpp)
 target_link_libraries(bench_position_finder PRIVATE engine_core)
 
+# Offline opening-book generator (see tools/openings.epd) -- run once,
+# paste the output in, same reasoning as the two tools above.
+add_executable(opening_book_generator tools/opening_book_generator.cpp)
+target_link_libraries(opening_book_generator PRIVATE engine_core)
+
 # Benchmark/bisection tool, not a correctness test: prints nps per depth
 # (used for the mailbox-vs-bitboard comparison in DESIGN.md/LOG.md) and
 # supports perft_divide for tracking a movegen bug down to one root move.

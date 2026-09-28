@@ -69,9 +69,13 @@ Status: **in progress**. See `docs/LOG.md` for details.
   (50 fixed positions — see `docs/LOG.md`'s Week 3 entry; the old
   unpruned-negamax depth-4 baseline, 82,139,873 nodes, stays in the log as
   a different algorithm's number, not overwritten)
-- `tools/sprt.sh` + fastchess: SPRT-validated that alpha-beta beats plain
-  negamax (0 losses / 40 wins / 114 draws over 154 games) — confirms the
-  testing pipeline works before trusting it on a real, small Elo change
+- `tools/sprt.sh` + fastchess + a 30-line opening book
+  (`tools/openings.epd`, generated from real theory — see
+  `docs/LOG.md`'s Weeks 3-4 follow-up entry): SPRT-validated at the
+  spec'd `10+0.1`, full concurrency, that alpha-beta beats plain negamax
+  (246 wins / 14 losses / 120 draws over 380 games, nElo +389 ± 35) —
+  confirms the testing pipeline works before trusting it on a real, small
+  Elo change
 - Known missing: threefold repetition and the 50-move rule aren't
   implemented yet
 - Still to do: quiescence search, better move ordering, and everything
@@ -156,12 +160,15 @@ and FEN.
 
 ## Measuring an Elo change
 
-`tools/sprt.sh <new_engine> <base_engine> [elo0] [elo1] [tc]` runs an SPRT
-between two UCI engine binaries via [fastchess](https://github.com/Disservin/fastchess)
-(`winget install Disservin.FastChess`, or your platform's equivalent).
-Build the "before" binary from whatever commit you're comparing against
-(a throwaway `git worktree add ../base-worktree <commit>` + build works
-well) and pass its path as `base_engine`.
+`tools/sprt.sh <new_engine> <base_engine> [elo0] [elo1] [tc] [book]` runs
+an SPRT between two UCI engine binaries via [fastchess](https://github.com/Disservin/fastchess)
+(`winget install Disservin.FastChess`, or your platform's equivalent),
+using `tools/openings.epd` (30 standard opening lines — regenerate with
+`opening_book_generator.exe > tools/openings.epd` if it ever needs
+extending) unless a different book is passed. Build the "before" binary
+from whatever commit you're comparing against (a throwaway
+`git worktree add ../base-worktree <commit>` + build works well) and pass
+its path as `base_engine`.
 
 ## CI
 
