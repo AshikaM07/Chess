@@ -7,11 +7,13 @@
 #include "../src/board.h"
 
 namespace {
-bool hasKingsideCastle(Board &board) {
+bool hasCastle(Board &board, MoveFlag side) {
     std::vector<Move> legal = board.generateLegalMoves();
     return std::any_of(legal.begin(), legal.end(),
-                        [](const Move &m) { return m.flag() == KING_CASTLE; });
+                        [side](const Move &m) { return m.flag() == side; });
 }
+bool hasKingsideCastle(Board &board) { return hasCastle(board, KING_CASTLE); }
+bool hasQueensideCastle(Board &board) { return hasCastle(board, QUEEN_CASTLE); }
 }  // namespace
 
 // Control case: nothing attacking e1/f1/g1, so White O-O must be legal. If
@@ -45,4 +47,17 @@ TEST(Castling, IllegalWhenLandingOnAttackedSquare) {
     ASSERT_TRUE(board.setFromFEN("4k3/6r1/8/8/8/8/8/4K2R w K - 0 1"));
     ASSERT_FALSE(board.inCheck(WHITE));
     EXPECT_FALSE(hasKingsideCastle(board));
+}
+
+// Queen-side only: b1 is on the *rook's* path (a1->d1), not the king's
+// (e1->c1), so only its emptiness matters, not whether it's attacked. Only
+// checking "is d1/c1 attacked" and forgetting b1 needs no attack check (or,
+// the opposite mistake, requiring b1 to be unattacked too) is a common bug
+// in queen-side castling specifically -- this pins the correct behavior.
+TEST(Castling, LegalWhenOnlyRooksPathSquareIsAttacked) {
+    Board board;
+    // Black rook b7: attacks b1 (rook's path, not king's), not a1/c1/d1/e1.
+    ASSERT_TRUE(board.setFromFEN("4k3/1r6/8/8/8/8/8/R3K3 w Q - 0 1"));
+    ASSERT_FALSE(board.inCheck(WHITE));
+    EXPECT_TRUE(hasQueensideCastle(board));
 }
