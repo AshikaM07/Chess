@@ -78,7 +78,44 @@ struct SearchContext {
     // it's the best available guess at "the move that was best here last
     // time" -- but only for nodes actually on that line.
     std::vector<Move> prevPv;
+    // Move-ordering diagnostics, reported by `bench`. Cheap enough (a few
+    // increments per cutoff) to leave on permanently.
+    CutoffStats stats;
 };
+
+// MVV-LVA: most valuable victim first, and among captures of the same
+// victim, least valuable attacker first -- winning a queen with a pawn
+// before winning it with a rook, and either before any quiet move. The
+// victim rank is scaled by 10 so it always dominates the attacker rank
+// (0-5). A queen promotion without a capture slots in just below capturing
+// a queen. Quiet moves score 0.
+int mvvLvaScore(const BitBoard &board, const Move &m) {
+    int score = 0;
+    if (m.isCapture()) {
+        PieceType victim =
+            m.flag() == EN_PASSANT ? PAWN : typeOfPiece(board.pieceAt(m.to()));
+        PieceType attacker = typeOfPiece(board.pieceAt(m.from()));
+        score = 1000 + (victim + 1) * 10 - attacker;
+    }
+    if (m.isPromotion() && m.promoType() == QUEEN) score += 1000 + 45;
+    return score;
+}
+
+// Reorders moves[first..] by descending MVV-LVA score. stable_sort, so
+// moves that tie (every quiet move, for now) keep their generation order
+// -- the search stays deterministic, and later steps (killers, history)
+// only change the order of the moves they actually score.
+void orderMoves(const BitBoard &board, std::vector<Move> &moves, size_t first) {
+    if (moves.size() - first < 2) return;
+    std::vector<std::pair<int, Move>> scored;
+    scored.reserve(moves.size() - first);
+    for (size_t i = first; i < moves.size(); i++) {
+        scored.emplace_back(mvvLvaScore(board, moves[i]), moves[i]);
+    }
+    std::stable_sort(scored.begin(), scored.end(),
+                     [](const auto &a, const auto &b) { return a.first > b.first; });
+    for (size_t i = 0; i < scored.size(); i++) moves[first + i] = scored[i].second;
+}
 
 // `onPv` is true only while every move from the root down to this node
 // matches prevPv; once the search steps off that line, prevPv[ply] says
@@ -107,6 +144,7 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
             pvMoveFound = true;
         }
     }
+    orderMoves(board, moves, pvMoveFound ? 1 : 0);
 
     int best = -INFINITY_SCORE;
     std::vector<Move> childPv;
@@ -127,7 +165,21 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
             pv.insert(pv.end(), childPv.begin(), childPv.end());
         }
         if (best > alpha) alpha = best;
-        if (alpha >= beta) break;  // beta cutoff: the rest of this node's siblings can't matter
+        if (alpha >= beta) {  // beta cutoff: the rest of this node's siblings can't matter
+            auto record = [&](CutoffCounts &c) {
+                c.cutoffs++;
+                if (i == 0) {
+                    c.firstMove++;
+                } else if (m.isCapture() || m.isPromotion()) {
+                    c.lateCapture++;
+                } else {
+                    c.lateQuiet++;
+                }
+            };
+            record(ctx.stats.all);
+            if (depth >= 2) record(ctx.stats.interior);
+            break;
+        }
     }
     return best;
 }
@@ -288,6 +340,7 @@ SearchResult iterativeDeepening(BitBoard board, int depth) {
         if (bestPv.empty()) break;
     }
     result.nodes = g_nodeCount;
+    result.stats = ctx.stats;
     result.hasMove = !bestPv.empty();
     if (result.hasMove) result.bestMove = bestPv.front();
     return result;

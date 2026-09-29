@@ -30,11 +30,49 @@ struct Limits {
 // the UCI command loop stays free to react to "stop" instantly.
 void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop);
 
+// How well move ordering is working. A beta cutoff on the first move
+// searched means ordering put the refutation first; a late cutoff means
+// it didn't, split by what the refuting move was (a capture/promotion, or
+// a quiet move). Well-ordered alpha-beta cuts on the first move in roughly
+// 85-90%+ of cutoff nodes.
+//
+// Reported twice: over all nodes, and over interior nodes only (2+ plies
+// left). With a material-only eval, nodes one ply above the leaves cut on
+// almost any first move that doesn't hang material, and they dominate the
+// count, so the all-nodes rate flatters the ordering. The interior rate is
+// the one that shows whether ordering is actually finding the refutation.
+struct CutoffCounts {
+    uint64_t cutoffs = 0;
+    uint64_t firstMove = 0;
+    uint64_t lateCapture = 0;
+    uint64_t lateQuiet = 0;
+
+    CutoffCounts &operator+=(const CutoffCounts &o) {
+        cutoffs += o.cutoffs;
+        firstMove += o.firstMove;
+        lateCapture += o.lateCapture;
+        lateQuiet += o.lateQuiet;
+        return *this;
+    }
+};
+
+struct CutoffStats {
+    CutoffCounts all;
+    CutoffCounts interior;  // nodes with depth >= 2 remaining
+
+    CutoffStats &operator+=(const CutoffStats &o) {
+        all += o.all;
+        interior += o.interior;
+        return *this;
+    }
+};
+
 struct SearchResult {
     int score = 0;
     Move bestMove;      // default (a1a1, quiet) if hasMove is false
     bool hasMove = false;
     uint64_t nodes = 0;
+    CutoffStats stats;  // filled in by alpha-beta searches only
 };
 
 // Full-width negamax, no pruning, no move ordering -- the trusted

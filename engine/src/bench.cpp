@@ -1,6 +1,7 @@
 #include "bench.h"
 #include <chrono>
 #include <cstdint>
+#include <iomanip>
 #include <iostream>
 #include "bench_positions.h"
 #include "bitboard.h"
@@ -11,6 +12,7 @@ namespace Bench {
 void run(int depth) {
     using Clock = std::chrono::steady_clock;
     uint64_t totalNodes = 0;
+    Search::CutoffStats stats;
     auto start = Clock::now();
 
     for (size_t i = 0; i < kBenchPositions.size(); i++) {
@@ -19,8 +21,10 @@ void run(int depth) {
             std::cout << "position " << (i + 1) << ": invalid FEN, skipped\n";
             continue;
         }
-        uint64_t nodes = Search::iterativeDeepening(board, depth).nodes;
+        Search::SearchResult result = Search::iterativeDeepening(board, depth);
+        uint64_t nodes = result.nodes;
         totalNodes += nodes;
+        stats += result.stats;
         std::cout << "position " << (i + 1) << "/" << kBenchPositions.size() << ": " << nodes
                   << " nodes\n"
                   << std::flush;
@@ -36,8 +40,18 @@ void run(int depth) {
     std::cout << "Positions       : " << kBenchPositions.size() << "\n";
     std::cout << "Total time (ms) : " << elapsedMs << "\n";
     std::cout << "Nodes searched  : " << totalNodes << "\n";
-    std::cout << "Nodes/second    : " << static_cast<uint64_t>(nps) << "\n"
-              << std::flush;
+    std::cout << "Nodes/second    : " << static_cast<uint64_t>(nps) << "\n";
+
+    std::cout << std::fixed << std::setprecision(1);
+    auto report = [](const char *label, const Search::CutoffCounts &c) {
+        auto pct = [&](uint64_t n) { return c.cutoffs ? 100.0 * n / c.cutoffs : 0.0; };
+        std::cout << label << c.cutoffs << " cutoffs: " << pct(c.firstMove) << "% on 1st move, "
+                  << pct(c.lateCapture) << "% later by a capture, " << pct(c.lateQuiet)
+                  << "% later by a quiet move\n";
+    };
+    report("Cutoffs (all)   : ", stats.all);
+    report("Cutoffs (depth 2+): ", stats.interior);
+    std::cout << std::flush;
 }
 
 }  // namespace Bench

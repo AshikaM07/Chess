@@ -808,3 +808,85 @@ bug came back" was really "the laptop went to sleep." Second, match the
 SPRT bounds to the question: a change that's expected to be small and is
 kept for structural reasons should be tested with "is it harmful?", not
 "is it clearly better?".
+
+## 2026-09-30 — Weeks 5-6, step 2: MVV-LVA capture ordering
+
+**Change:** after the PV move, order captures by MVV-LVA: most valuable
+victim first, and among captures of the same victim, least valuable
+attacker first. Queen promotions go just below capturing a queen. Quiet
+moves keep their generation order (`stable_sort`, so the search stays
+deterministic).
+
+Also added cutoff diagnostics to `bench`: of all beta cutoffs, how many
+happened on the first move searched, and for the rest, whether the
+refuting move was a capture or a quiet move. They're reported over all
+nodes and over interior nodes only (2+ plies left), because nodes just
+above the leaves cut on almost any first move with a material-only eval
+and would flatter the ordering.
+
+The differential test's best-move check changed too. With ordering at
+every node, alpha-beta can find a *different* move that ties for best.
+That isn't a bug, so the test now checks that alpha-beta's move achieves
+the reference score (by searching the resulting position with the
+reference), rather than requiring the reference's exact move. Scores
+still have to match exactly, as before.
+
+**Expected:** a large gain. With a material-only eval and no quiescence,
+nearly every score difference comes from a capture, and captures were
+previously scattered through generation order.
+
+**Result:**
+- Correctness: scores match the reference at every depth 1-4 on all 50
+  positions; 5 different-but-equal best moves, each verified.
+- Depth-4 pruning ratio (differential test): 50× → **325×**.
+- Bench, depth 5: 19,387,781 → **2,615,441** nodes (**−86.5%**).
+- **SPRT vs. step 1, `[0, 5]`, `10+0.1`: Elo +110 ± 18, H1 accepted
+  after 532 games (8 minutes). 0 time losses.**
+
+The 7.4× node drop looked high enough to suspect the harness. Two things
+say it's genuine. First, the differential test measures the same effect
+with a different harness (fixed depth, nothing carried between
+iterations): depth-4 alpha-beta nodes 1.64M (Week 3) → 252K, 6.5×.
+Second, the cutoff diagnostics show the mechanism directly:
+
+| | Step 1 | Step 2 |
+|---|---|---|
+| 1st-move cutoffs, all nodes | 26.3% | **98.1%** |
+| ...later, by a capture | 72.2% | 0.5% |
+| ...later, by a quiet move | 1.5% | 1.3% |
+| **1st-move cutoffs, depth 2+** | 39.5% | **94.7%** |
+| ...later, by a capture | 50.5% | 1.7% |
+| ...later, by a quiet move | 10.0% | 3.6% |
+
+Before MVV-LVA, 72% of cutoffs came only after searching past a
+non-refuting move before reaching the capture that refuted; MVV-LVA puts
+that capture first. **Reference point for steps 3-4:** interior
+first-move cutoffs are now 94.7%, and the remaining misses are quiet
+moves 2:1 over captures (3.6% vs. 1.7%). That's what killers and history
+target, but it's only ~5% of interior cutoffs, so expect much smaller
+node drops and Elo gains from them. A drop anywhere near step 2's would
+point at the harness, not the search.
+
+**Two measurement hiccups, both caught:**
+- The differential test took 120 s instead of 22 s. Timing each part
+  showed it was all in the unchanged reference search, running 5.6×
+  slower per node at depth 4 than at depth 3. Sustained perft confirmed
+  the machine was throttling (11M → 2M nodes/sec within seconds).
+  Switching the laptop's GPU/performance mode fixed it: sustained speed
+  is back to 8-12M on one core and a steady 4.6M per core with all 20
+  busy. The same test now takes 21.5 s.
+- My first attempt to measure step 1's cutoff rate (by temporarily
+  disabling MVV-LVA) didn't compile: it left `orderMoves` unused, which
+  `-Werror` rejects. The benchmark then silently ran the *old* step-2
+  binary and printed step 2's numbers. I only caught it because the
+  numbers were identical. Redone with a guard that stops if the build
+  fails, and confirmed by bench reproducing step 1's exact 19,387,781
+  nodes.
+
+**What I learned:** A single "percent of cutoffs on the first move"
+number can mislead in both directions. Over all nodes it's inflated by
+near-leaf nodes that cut on anything. The useful version is split by
+depth and by *what* caused the late cutoffs, because that says which
+heuristic comes next. And a benchmark that silently runs a stale binary
+after a failed build is worse than one that crashes: check that the
+build succeeded before trusting what it measured.
