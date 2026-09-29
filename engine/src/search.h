@@ -46,12 +46,14 @@ struct CutoffCounts {
     uint64_t firstMove = 0;
     uint64_t lateCapture = 0;
     uint64_t lateQuiet = 0;
+    uint64_t byKiller = 0;  // cutoffs where the refuting move was a killer (any position)
 
     CutoffCounts &operator+=(const CutoffCounts &o) {
         cutoffs += o.cutoffs;
         firstMove += o.firstMove;
         lateCapture += o.lateCapture;
         lateQuiet += o.lateQuiet;
+        byKiller += o.byKiller;
         return *this;
     }
 };

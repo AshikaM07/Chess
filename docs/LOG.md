@@ -890,3 +890,72 @@ depth and by *what* caused the late cutoffs, because that says which
 heuristic comes next. And a benchmark that silently runs a stale binary
 after a failed build is worse than one that crashes: check that the
 build succeeded before trusting what it measured.
+
+## 2026-09-30 — Weeks 5-6, step 3: killer moves
+
+**Change:** two killer slots per ply, holding the last two *quiet* moves
+that caused a beta cutoff at that ply. Ordering is now: PV move, captures
+and queen promotions (MVV-LVA), killer 1, killer 2, then other quiet
+moves. Only quiet moves become killers: a capture is already ordered by
+MVV-LVA, and storing one would push a real killer out of its slot. A
+killer only gets its bonus if it's quiet in the current position. Killers
+are cleared at the start of every search (each `go`) and kept across that
+search's own iterations, which all describe the same position. `bench`
+now also reports what share of cutoffs were made by a killer.
+
+**Expected:** the step-2 diagnostics said the remaining interior misses
+were quiet moves 2:1 over captures (3.6% vs. 1.7%). Killers target
+exactly that. It's only ~5% of interior cutoffs, so I expected a much
+smaller node drop and Elo gain than step 2.
+
+**Result:**
+- Correctness: scores match the reference at every depth 1-4; depth-4
+  pruning ratio 325× → 378×. Depth 2 is unchanged, as expected: a killer
+  only helps after a sibling at the same ply has already cut off.
+- Bench, depth 5: 2,615,441 → **2,258,274** nodes (**−13.7%**).
+- **SPRT vs. step 2, `[0, 5]`, `10+0.1`: Elo +21.8 ± 8.7, H1 accepted
+  after 2,094 games (34 minutes). 0 time losses.**
+
+The cutoff diagnostics show killers hit exactly the class they target,
+and nothing else:
+
+| Depth 2+ cutoffs | Step 2 | Step 3 |
+|---|---|---|
+| On 1st move | 94.7% | **96.7%** |
+| Later, by a quiet move | 3.6% | **1.6%** |
+| Later, by a capture | 1.7% | 1.7% (unchanged) |
+| Made by a killer | — | 5.6% |
+
+The node drop was modest (13.7%, not step 2's 86%), which is what the
+harness check asked for. The Elo gain (+22) was bigger than I expected;
+I'd warned it might be only a couple of Elo and run to the game cap. I
+think the reason is where the saved nodes are: killers act in the
+interior of the tree, so each node saved there prunes a whole subtree,
+and at a fixed time control that turns into extra depth.
+
+**Checked that killers can't leak between searches.** Structurally they
+can't: the killer table lives in a search context built fresh for every
+search. But a stale killer from an unrelated position wouldn't show up in
+the differential test, so I added a test rather than trusting the
+design. It checks the stronger property directly: searching position B
+after an unrelated position A must give exactly the same node count,
+score, best move and cutoff stats as searching B on its own. Node counts
+are deterministic, so any leaked state would change them. There's one
+test for iterative deepening and one for `think()` (the path `go` takes).
+
+Then I planted the bug to see whether the tests catch it: I made the
+killer table global so it persisted across searches. The
+iterative-deepening test failed (127,322 vs. 117,663 nodes). **The
+`think()` test passed**, which needed explaining. Run on its own, it
+failed as it should. In the combined run, earlier tests' searches had
+already polluted its "fresh" baseline, so there was no clean search to
+compare against. That can't happen under `ctest` (and so in CI), which
+runs each test in its own process. I confirmed that from `ctest`'s test
+commands and wrote the assumption into the test.
+
+**What I learned:** a test only means something if it can fail, and the
+way to know is to plant the bug it's for. Planting it here found a real
+blind spot: in-process test order. Separately, predicting the size of an
+Elo gain from a node-count change is unreliable in both directions: step
+1 was worth less than its 28% suggested, step 3 more than its 14%. The
+SPRT is the measurement; the node count is only a hint.

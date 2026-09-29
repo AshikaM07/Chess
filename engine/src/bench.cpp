@@ -47,7 +47,7 @@ void run(int depth) {
         auto pct = [&](uint64_t n) { return c.cutoffs ? 100.0 * n / c.cutoffs : 0.0; };
         std::cout << label << c.cutoffs << " cutoffs: " << pct(c.firstMove) << "% on 1st move, "
                   << pct(c.lateCapture) << "% later by a capture, " << pct(c.lateQuiet)
-                  << "% later by a quiet move\n";
+                  << "% later by a quiet move; " << pct(c.byKiller) << "% by a killer\n";
     };
     report("Cutoffs (all)   : ", stats.all);
     report("Cutoffs (depth 2+): ", stats.interior);

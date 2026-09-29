@@ -1,5 +1,6 @@
 #include "search.h"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <iostream>
 #include "eval.h"
@@ -78,10 +79,31 @@ struct SearchContext {
     // it's the best available guess at "the move that was best here last
     // time" -- but only for nodes actually on that line.
     std::vector<Move> prevPv;
+    // Killer moves: per ply, the last two *quiet* moves that caused a beta
+    // cutoff there. A move that refuted one position at a given ply often
+    // refutes its siblings too (the same threat, answered the same way).
+    // Captures never go in: MVV-LVA already orders them, and storing one
+    // would push a real quiet killer out of its slot. Cleared at the start
+    // of each search (a stale killer from an unrelated position is worse
+    // than none); kept across that search's own iterations, which all
+    // describe the same position. A default Move (a1a1) can never match a
+    // legal move, so empty slots are harmless.
+    static constexpr int kMaxPly = 128;
+    std::array<std::array<Move, 2>, kMaxPly> killers{};
     // Move-ordering diagnostics, reported by `bench`. Cheap enough (a few
     // increments per cutoff) to leave on permanently.
     CutoffStats stats;
 };
+
+bool isQuiet(const Move &m) { return !m.isCapture() && !m.isPromotion(); }
+
+void storeKiller(SearchContext &ctx, int ply, const Move &m) {
+    if (ply >= SearchContext::kMaxPly || !isQuiet(m)) return;
+    auto &slots = ctx.killers[ply];
+    if (slots[0] == m) return;  // already the newest; don't let it evict the other slot
+    slots[1] = slots[0];
+    slots[0] = m;
+}
 
 // MVV-LVA: most valuable victim first, and among captures of the same
 // victim, least valuable attacker first -- winning a queen with a pawn
@@ -101,16 +123,31 @@ int mvvLvaScore(const BitBoard &board, const Move &m) {
     return score;
 }
 
-// Reorders moves[first..] by descending MVV-LVA score. stable_sort, so
-// moves that tie (every quiet move, for now) keep their generation order
-// -- the search stays deterministic, and later steps (killers, history)
-// only change the order of the moves they actually score.
-void orderMoves(const BitBoard &board, std::vector<Move> &moves, size_t first) {
+// Ordering score for one move. Captures and queen promotions (1000+, by
+// MVV-LVA), then this ply's two killers (900, 800), then every other quiet
+// move (0). A killer only gets its bonus if it's quiet *here*: the same
+// from/to could be a capture in this position, and then MVV-LVA already
+// placed it.
+int orderingScore(const BitBoard &board, const SearchContext &ctx, int ply, const Move &m) {
+    int score = mvvLvaScore(board, m);
+    if (score == 0 && isQuiet(m) && ply < SearchContext::kMaxPly) {
+        if (m == ctx.killers[ply][0]) score = 900;
+        else if (m == ctx.killers[ply][1]) score = 800;
+    }
+    return score;
+}
+
+// Reorders moves[first..] by descending ordering score. stable_sort, so
+// moves that tie keep their generation order -- the search stays
+// deterministic, and each heuristic only changes the order of the moves it
+// actually scores.
+void orderMoves(const BitBoard &board, const SearchContext &ctx, int ply,
+                std::vector<Move> &moves, size_t first) {
     if (moves.size() - first < 2) return;
     std::vector<std::pair<int, Move>> scored;
     scored.reserve(moves.size() - first);
     for (size_t i = first; i < moves.size(); i++) {
-        scored.emplace_back(mvvLvaScore(board, moves[i]), moves[i]);
+        scored.emplace_back(orderingScore(board, ctx, ply, moves[i]), moves[i]);
     }
     std::stable_sort(scored.begin(), scored.end(),
                      [](const auto &a, const auto &b) { return a.first > b.first; });
@@ -144,7 +181,7 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
             pvMoveFound = true;
         }
     }
-    orderMoves(board, moves, pvMoveFound ? 1 : 0);
+    orderMoves(board, ctx, ply, moves, pvMoveFound ? 1 : 0);
 
     int best = -INFINITY_SCORE;
     std::vector<Move> childPv;
@@ -166,8 +203,11 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
         }
         if (best > alpha) alpha = best;
         if (alpha >= beta) {  // beta cutoff: the rest of this node's siblings can't matter
+            bool byKiller = ply < SearchContext::kMaxPly && isQuiet(m) &&
+                            (m == ctx.killers[ply][0] || m == ctx.killers[ply][1]);
             auto record = [&](CutoffCounts &c) {
                 c.cutoffs++;
+                if (byKiller) c.byKiller++;
                 if (i == 0) {
                     c.firstMove++;
                 } else if (m.isCapture() || m.isPromotion()) {
@@ -178,6 +218,7 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
             };
             record(ctx.stats.all);
             if (depth >= 2) record(ctx.stats.interior);
+            storeKiller(ctx, ply, m);
             break;
         }
     }
