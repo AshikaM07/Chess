@@ -19,7 +19,7 @@ void run(int depth) {
             std::cout << "position " << (i + 1) << ": invalid FEN, skipped\n";
             continue;
         }
-        uint64_t nodes = Search::alphaBeta(board, depth).nodes;
+        uint64_t nodes = Search::iterativeDeepening(board, depth).nodes;
         totalNodes += nodes;
         std::cout << "position " << (i + 1) << "/" << kBenchPositions.size() << ": " << nodes
                   << " nodes\n"

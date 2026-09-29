@@ -747,3 +747,64 @@ iteration, and whether to *start* one. The Weeks 1-2 code only handled
 the first. With a branching factor around 5-35, the second matters more.
 Starting an iteration you can't finish costs far more than stopping one a
 little late.
+
+## 2026-09-29 — Weeks 5-6, step 1: PV-line move ordering
+
+**Change:** Week 3 already put the previous iteration's best move first,
+but only at the root. Step 1 follows the whole previous principal
+variation: at every node still on that line, the PV move for that ply
+goes first. There's no hash table yet, so this is the stand-in for "hash
+move first" and takes the same slot in the ordering.
+
+Also changed `bench` to measure what the engine actually plays with:
+iterative deepening from depth 1 to 5, carrying ordering between
+iterations (the new `Search::iterativeDeepening`). The old bench ran one
+fixed-depth search with nothing carried over, so any ordering that pays
+off across iterations would have been invisible to it. **This is a
+deliberate re-baseline**, so the bench numbers below aren't comparable to
+the old 25,193,792.
+
+**Expected:** fewer nodes, and a small Elo gain at most. Root ordering
+already captured most of what "search last time's best move first" is
+worth.
+
+**Result:**
+- Bench, depth 5: **27,067,541** nodes with no ordering → **19,387,781**
+  with PV-line ordering (**−28%**).
+- SPRT vs. step 0 (root-only ordering), `[0, 5]`, `10+0.1`: **Elo +2.5
+  ± 7.2 after 2,478 of 4,000 games, LLR 0.24, stopped without a verdict.**
+
+PV-line ordering: inconclusive at `[0, 5]` bounds after 2,478/4,000
+games, LLR trending positive, not rejected. **Kept**, since it's
+structurally required for the hash-move slot (Weeks 7-8) and root ordering
+already captured the bulk of the gain. With `[0, 5]` the test was asking
+"is this clearly better?", and the honest answer to that for an effect
+this size is "can't tell." The question this change could actually answer
+was "is it at least not harmful?", i.e. `[-3, 1]`. `docs/DESIGN.md`'s new
+"Choosing SPRT bounds" entry says when to use which.
+
+**The time losses in this run were the machine sleeping, not the
+engine.** 154 of 2,498 games were lost on time (75 by step 1, 79 by step
+0), which looked at first like the time-management bug coming back. The
+PGN timestamps showed otherwise: the match started at 02:44 and its last
+game began at 21:02, about 55 minutes of games spread over 18 hours, with
+gaps between consecutive games of 11 minutes up to 10.5 hours. The time
+losses came in blocks of exactly 20, the concurrency: when the machine
+woke, the wall clock had jumped and every game in flight lost on time at
+once. They were split almost evenly between the engines, so they mostly
+cancel in the Elo estimate, but they're still noise, and they made this
+already-hard-to-resolve test harder.
+
+Fixed in `tools/sprt.sh`: on Windows it now runs `tools/keep_awake.ps1`
+for the whole match, which asks Windows not to sleep and drops that
+request when the match ends. It doesn't stop a closed lid or a manual
+Sleep. The script also counts time losses when the match finishes and
+prints a warning if there are any, so this can't sit unnoticed in a log
+again.
+
+**What I learned:** Two lessons. First, when a result looks like a
+regression, check what else changed before blaming the code; here "the
+bug came back" was really "the laptop went to sleep." Second, match the
+SPRT bounds to the question: a change that's expected to be small and is
+kept for structural reasons should be tested with "is it harmful?", not
+"is it clearly better?".

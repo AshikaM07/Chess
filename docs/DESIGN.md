@@ -3,6 +3,33 @@
 Why things are built the way they are, not what they do — the code and
 `docs/LOG.md` cover the what. One entry per decision that wasn't obvious.
 
+## Choosing SPRT bounds: "clearly better" vs. "not harmful"
+
+An SPRT answers a yes/no question, and the bounds pick which question.
+They are two different tests, not a looser and a stricter version of one.
+
+- **`[0, 5]`, "is this clearly better?"** Use it for a change that exists
+  to gain strength: a new heuristic, an eval term. Accepting means there's
+  good evidence it gains Elo; rejecting means there's good evidence it
+  doesn't.
+- **`[-3, 1]`, "is this at least not harmful?"** Use it for a change kept
+  for some other reason: a refactor, a speedup that shouldn't change
+  play, or groundwork a later feature needs. Accepting means it doesn't
+  lose more than a few Elo, which is all that was ever being claimed.
+
+Picking the wrong one wastes hours. A change whose real effect is under
+~5 Elo, tested at `[0, 5]`, will usually run to the game cap without a
+verdict. That isn't evidence either way; it's the test saying the effect
+is smaller than it can resolve. Running more games with the same bounds
+doesn't fix that. Asking the right question from the start does.
+
+An inconclusive result only means "keep it" when it leans positive, or
+at least not negative. If it trends toward a loss (negative Elo, LLR
+heading for the lower bound), drop the change, whether or not the result
+is significant. `docs/LOG.md`'s Weeks 5-6 step 1 is the worked example:
+PV-line ordering, tested at `[0, 5]` when `[-3, 1]` was the question it
+could actually answer.
+
 ## `negamaxReference` stays; `alphaBeta` is what actually plays
 
 Week 3 didn't turn negamax *into* alpha-beta by adding pruning to the same

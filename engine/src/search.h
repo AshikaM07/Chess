@@ -52,4 +52,11 @@ SearchResult negamaxReference(BitBoard board, int depth);
 // only ordering this phase does.
 SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering = nullptr);
 
+// Iterative deepening from depth 1 to `depth` with no clock -- the same
+// search think() plays with (including move ordering carried from one
+// iteration to the next), minus time management. What `bench` measures,
+// so an ordering change that only pays off across iterations still shows
+// up in the bench node count.
+SearchResult iterativeDeepening(BitBoard board, int depth);
+
 }  // namespace Search

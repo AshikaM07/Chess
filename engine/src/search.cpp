@@ -67,18 +67,29 @@ int negamaxReferenceRec(BitBoard &board, int depth, int ply, std::vector<Move> &
     return best;
 }
 
-// Same shape as negamaxReferenceRec, plus an alpha-beta window and (root
-// only) a move-ordering hint. `rootOrdering` is non-null only on the very
-// call from alphaBeta()/think() -- recursive calls always pass nullptr, so
-// reordering only ever happens at ply 0, never deeper.
+// Everything alphaBetaRec needs besides the position and window, in one
+// place so move-ordering state (and later killers/history) doesn't mean
+// threading yet another parameter through every recursive call.
+struct SearchContext {
+    std::atomic<bool> *stop = nullptr;
+    Clock::time_point start;
+    int budgetMs = 0;
+    // The previous iteration's principal variation. Without a hash table
+    // it's the best available guess at "the move that was best here last
+    // time" -- but only for nodes actually on that line.
+    std::vector<Move> prevPv;
+};
+
+// `onPv` is true only while every move from the root down to this node
+// matches prevPv; once the search steps off that line, prevPv[ply] says
+// nothing about this position and isn't used.
 int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::vector<Move> &pv,
-                  std::atomic<bool> &stop, Clock::time_point start, int budgetMs,
-                  const Move *rootOrdering) {
+                  SearchContext &ctx, bool onPv) {
     pv.clear();
 
     if ((++g_nodeCount & 0x3FF) == 0 &&
-        (stop.load(std::memory_order_relaxed) || timeUp(start, budgetMs))) {
-        stop.store(true, std::memory_order_relaxed);
+        (ctx.stop->load(std::memory_order_relaxed) || timeUp(ctx.start, ctx.budgetMs))) {
+        ctx.stop->store(true, std::memory_order_relaxed);
         return 0;
     }
 
@@ -88,20 +99,25 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
     }
     if (depth == 0) return Eval::evaluate(board);
 
-    if (rootOrdering) {
-        auto it = std::find(moves.begin(), moves.end(), *rootOrdering);
-        if (it != moves.end() && it != moves.begin()) std::rotate(moves.begin(), it, it + 1);
+    bool pvMoveFound = false;
+    if (onPv && ply < static_cast<int>(ctx.prevPv.size())) {
+        auto it = std::find(moves.begin(), moves.end(), ctx.prevPv[ply]);
+        if (it != moves.end()) {
+            std::rotate(moves.begin(), it, it + 1);
+            pvMoveFound = true;
+        }
     }
 
     int best = -INFINITY_SCORE;
     std::vector<Move> childPv;
-    for (const Move &m : moves) {
+    for (size_t i = 0; i < moves.size(); i++) {
+        const Move &m = moves[i];
+        bool childOnPv = pvMoveFound && i == 0;
         board.makeMove(m);
-        int score = -alphaBetaRec(board, depth - 1, ply + 1, -beta, -alpha, childPv, stop, start,
-                                   budgetMs, nullptr);
+        int score = -alphaBetaRec(board, depth - 1, ply + 1, -beta, -alpha, childPv, ctx, childOnPv);
         board.unmakeMove();
 
-        if (stop.load(std::memory_order_relaxed)) {
+        if (ctx.stop->load(std::memory_order_relaxed)) {
             return best == -INFINITY_SCORE ? 0 : best;
         }
         if (score > best) {
@@ -180,6 +196,11 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop) {
     std::vector<Move> bestPv;
     int bestScore = 0;
 
+    SearchContext ctx;
+    ctx.stop = &stop;
+    ctx.start = start;
+    ctx.budgetMs = budgetMs;
+
     for (int depth = 1; depth <= maxDepth; depth++) {
         if (stop.load(std::memory_order_relaxed)) break;
 
@@ -200,9 +221,8 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop) {
         }
 
         std::vector<Move> pv;
-        const Move *rootOrdering = bestPv.empty() ? nullptr : &bestPv.front();
-        int score = alphaBetaRec(board, depth, 0, -INFINITY_SCORE, INFINITY_SCORE, pv, stop,
-                                  start, budgetMs, rootOrdering);
+        ctx.prevPv = bestPv;
+        int score = alphaBetaRec(board, depth, 0, -INFINITY_SCORE, INFINITY_SCORE, pv, ctx, true);
 
         if (stop.load(std::memory_order_relaxed)) {
             // Aborted partway through this depth (time up, or an explicit
@@ -251,12 +271,37 @@ SearchResult negamaxReference(BitBoard board, int depth) {
     return result;
 }
 
+SearchResult iterativeDeepening(BitBoard board, int depth) {
+    g_nodeCount = 0;
+    std::atomic<bool> stop{false};
+    SearchContext ctx;
+    ctx.stop = &stop;
+    ctx.start = Clock::now();
+
+    SearchResult result;
+    std::vector<Move> bestPv;
+    for (int d = 1; d <= depth; d++) {
+        std::vector<Move> pv;
+        ctx.prevPv = bestPv;
+        result.score = alphaBetaRec(board, d, 0, -INFINITY_SCORE, INFINITY_SCORE, pv, ctx, true);
+        bestPv = pv;
+        if (bestPv.empty()) break;
+    }
+    result.nodes = g_nodeCount;
+    result.hasMove = !bestPv.empty();
+    if (result.hasMove) result.bestMove = bestPv.front();
+    return result;
+}
+
 SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering) {
     g_nodeCount = 0;
     std::atomic<bool> stop{false};
     std::vector<Move> pv;
-    int score = alphaBetaRec(board, depth, 0, -INFINITY_SCORE, INFINITY_SCORE, pv, stop,
-                              Clock::now(), 0, rootOrdering);
+    SearchContext ctx;
+    ctx.stop = &stop;
+    ctx.start = Clock::now();
+    if (rootOrdering) ctx.prevPv.push_back(*rootOrdering);
+    int score = alphaBetaRec(board, depth, 0, -INFINITY_SCORE, INFINITY_SCORE, pv, ctx, true);
 
     SearchResult result;
     result.score = score;
