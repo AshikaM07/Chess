@@ -83,6 +83,62 @@ the position recurs. When repetition detection arrives, that stops being
 true: the same position can be a draw on one path and not another. Then
 this needs revisiting.
 
+## Quiescence search: no TT inside it, and SEE as its own step
+
+Decided before writing the code (Weeks 7-8, step 2).
+
+**What it searches.** At depth 0 the search no longer returns the static
+eval. It keeps searching captures, and queen promotions: a pawn about to
+promote at the horizon is the same kind of blind spot as a hanging
+piece. Other moves are left out.
+- **Stand pat:** the side to move may take the static eval instead of
+  capturing. If that already reaches beta, the node returns at once.
+  Stand pat is what bounds the search: each capture has to *beat*
+  standing still.
+- **In check,** standing pat isn't an option (the eval of a position where
+  you're in check means nothing), so every legal move is searched. That's
+  also what lets quiescence see a mate at the horizon.
+- **Ply cap:** mutual checks can in principle keep this going, so the
+  node returns the static eval at the ply cap (128).
+- **Ordering:** captures are ordered by MVV-LVA, as in the main search.
+
+**The TT is not used in quiescence at all: no probe, no store.** The bug
+class to avoid is a quiescence score stored at "depth 0" and later reused
+as if it were a real search result. The main search's rule is "usable if
+stored depth >= remaining depth". So a depth-0 entry could be read by a
+depth-0 probe, or by nothing, depending on details that are easy to get
+wrong: the depth type, or an off-by-one in what "depth 0" means once
+quiescence has its own depth convention. Some engines store quiescence
+results with an explicit marker. Here, not storing them at all makes the
+bug impossible by construction: every entry in the table has depth >= 1
+and came from the main search.
+
+The cost is re-searching capture sequences quiescence has already
+resolved. Quiescence nodes are cheap and mostly short, so that cost is
+smaller than the risk. Storing them with a marker can be its own later
+experiment.
+
+The main search's own entries are consistent with this. A depth-d entry
+now means "d plies, then quiescence", and every search in the engine
+(and every search in a given test) uses the same rule, so an entry
+always means the same thing to whoever reads it. The exact-match argument
+in the TT entry still holds, since quiescence nodes never probe.
+
+**SEE is its own step, with its own SPRT.** SEE (static exchange
+evaluation) lets quiescence skip captures that lose material. The review
+suggested building it into quiescence from the start, because without
+it the capture search can blow up in tactical positions. It stays
+separate here so each gets its own measured Elo, as every feature so far
+has. The blow-up concern gets measured instead of assumed: quiescence node
+counts on bench and on tactical positions. If they explode, SEE moves
+forward.
+
+**Correctness check:** a reference quiescence (full width, no pruning,
+same stand-pat and in-check rules) is added for `negamaxReference` to use
+at its leaves, and alpha-beta with quiescence must match it exactly, as
+before. The old no-quiescence comparison stays too, through a switch
+that turns quiescence off.
+
 ## Move ordering also decides which move is played
 
 In theory, move ordering only affects speed: alpha-beta returns the same
@@ -206,7 +262,7 @@ that a defended pawn stays defended costs one more ply than seeing that an
 undefended one falls. `docs/LOG.md`'s Phase 2 Weeks 1-2 entry has a
 concrete example; quiescence search (extending the search at capture-heavy
 nodes until things go quiet) is the standard fix, and comes in a later
-phase.
+phase. (It came in Weeks 7-8; see the quiescence entry above.)
 
 ## `generateLegalMovesReference()` stays, even though nothing calls it in play
 
