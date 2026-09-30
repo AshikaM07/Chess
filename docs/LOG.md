@@ -959,3 +959,97 @@ blind spot: in-process test order. Separately, predicting the size of an
 Elo gain from a node-count change is unreliable in both directions: step
 1 was worth less than its 28% suggested, step 3 more than its 14%. The
 SPRT is the measurement; the node count is only a hint.
+
+## 2026-09-30 — Weeks 5-6, step 4: history heuristic (rejected)
+
+**Change:** `history[color][from][to] += depth²` on every quiet-move beta
+cutoff, with quiet moves after the killers sorted by that score. Values
+are capped (the whole table is halved once any entry passes 1,000,000,
+which keeps them below the killer tier). The table persists across moves
+within a game: the UCI loop owns it, clears it on `ucinewgame`, and
+halves it at the start of each search. Killers still reset every search,
+because they describe one position while history describes patterns. The
+code is on branch `experiment/history-heuristic` (`960c430`), **not
+`main`**.
+
+**Expected:** a small gain at best. After killers, only 1.6% of interior
+cutoffs still came late from a quiet move. The review's prediction, and
+mine: low single digits, quite possibly inconclusive at `[0, 5]`, and a
+harness check needed before accepting anything large.
+
+**Result:**
+- Correctness: scores match the reference at every depth 1-4.
+- Bench, depth 5: 2,258,274 → 2,250,731 nodes (−0.3%).
+- **SPRT vs. step 3, `[0, 5]`, `10+0.1`: Elo −20.7 ± 9.3, H0 accepted
+  (rejected) after 1,984 games (34 minutes). 0 time losses.** The
+  interval, −30 to −11, is entirely below zero, so this is a real loss,
+  not an inconclusive result.
+
+**Decision: not kept.** The data says history, as implemented, costs
+about 21 Elo. Under the rule for a clearly negative result, the next step
+was to look for a specific cost rather than retry.
+
+**Investigation.** First, the "late quiet cutoff" share didn't shrink
+(1.6% before and after), which looked like an implementation bug. It
+wasn't. A new diagnostic splits that bucket by what was searched before
+the cutting move. About 80% of it comes after a capture or a killer,
+which are ordered ahead of history by design. The only part history can
+fix is a cutoff after another plain quiet move, and history shrank that
+part by a quarter: 216 → 163 cutoffs (interior nodes, bench depth 5).
+
+Then the two costs the rule named:
+- **Per-node overhead:** real but small. Averaged over 3 runs of
+  `bench 6`, 2.81M vs. 2.90M nodes/sec (about 3% slower), with about 1%
+  fewer nodes, so time-to-depth is about 2% worse. A couple of Elo at
+  most, nowhere near 21.
+- **Tier separation** (captures > killers > history): correct in real
+  searches. A temporary check ran over 81.8 million ordered moves,
+  computing each move's tier from the move itself rather than from its
+  score, and found zero cases of a lower tier ahead of a higher one. The
+  largest history value seen was 15,838, far below both the cap and the
+  killer tier. The only "violations" were non-capture underpromotions
+  placed ahead of zero-history quiet moves, which both score 0 by design.
+
+**Cause: tie-breaking.** With a material-only eval, many moves score
+exactly the same (nearly every move in these games is evaluated at 0.00
+or ±1.00), and the engine plays whichever tied move it searched first.
+Without history, that's generation order, which lists pawn moves first.
+Reordering quiet moves changes which tied move wins. `tools/pgn_stats.py`
+on the 1,984 SPRT games:
+
+| Share of moves | Step 3 | Step 4 (history) |
+|---|---|---|
+| Pawn moves | 30.0% | **20.8%** |
+| King moves | 13.1% | **19.8%** |
+| Queen moves | 9.3% | 11.3% |
+| Moving a piece straight back | 5.6% | 4.7% |
+
+History made the engine push pawns much less and walk its king much more.
+For an engine whose eval only sees material, pushing pawns is the main way
+to make progress (toward promotion), and king moves that cause cheap
+cutoffs near the leaves pile up history. It isn't more back-and-forth
+shuffling; that actually fell.
+
+**On the persistence evidence** (the review's suggested callback): a table
+warmed by an unrelated position changed nothing in the next search, while
+one warmed by the same position did. That's consistent with history being
+a local signal, the premise for keeping it within a game. But it isn't
+confirmation: history's effect is small everywhere, and "keep across
+moves" vs. "reset every search" has never been directly tested.
+
+**Next experiment (not run yet):** apply history everywhere except the
+root, where quiet moves would keep generation order. That leaves which
+tied move gets played unchanged from step 3, while interior nodes still
+get history's (small) node savings. If tie-breaking is the cause, this
+should recover the lost Elo. It's a one-line change on the experiment
+branch.
+
+**Kept in `main` from this step:** the "late cutoff after another plain
+quiet move" diagnostic and exact counts in `bench`, plus
+`tools/pgn_stats.py`. Bench on `main` is unchanged at 2,258,274.
+
+**What I learned:** at this stage, move ordering doesn't only decide
+search speed. It also decides *which move is played* whenever several
+moves tie, and with a material-only eval, ties are the norm. An ordering
+change can make the search a bit faster and the play clearly worse. The
+node count can't see that; the SPRT and the games themselves can.

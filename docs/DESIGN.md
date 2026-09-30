@@ -3,6 +3,23 @@
 Why things are built the way they are, not what they do — the code and
 `docs/LOG.md` cover the what. One entry per decision that wasn't obvious.
 
+## Move ordering also decides which move is played
+
+In theory, move ordering only affects speed: alpha-beta returns the same
+score whatever order moves are searched in. In practice it also decides
+*which move is played* when several moves tie for the best score, because
+the search keeps the first one it finds. With a material-only eval, ties
+are the norm: most quiet moves score exactly the same.
+
+So until the eval can tell quiet moves apart, any change to how quiet
+moves are ordered is also a change to how the engine plays, and has to be
+judged by games (SPRT, plus `tools/pgn_stats.py` for what changed), not by
+node counts. Generation order, pawn moves first, happens to be a decent
+tie-break for a material-only engine: pushing pawns is its main way to
+make progress. The history heuristic lost 21 Elo largely by replacing it
+(see docs/LOG.md, Weeks 5-6 step 4). A positional evaluation should make
+this much less of an issue, since it breaks most of these ties on merit.
+
 ## Choosing SPRT bounds: "clearly better" vs. "not harmful"
 
 An SPRT answers a yes/no question, and the bounds pick which question.

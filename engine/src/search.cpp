@@ -183,8 +183,14 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
     }
     orderMoves(board, ctx, ply, moves, pvMoveFound ? 1 : 0);
 
+    auto isKillerHere = [&](const Move &mv) {
+        return ply < SearchContext::kMaxPly && isQuiet(mv) &&
+               (mv == ctx.killers[ply][0] || mv == ctx.killers[ply][1]);
+    };
+
     int best = -INFINITY_SCORE;
     std::vector<Move> childPv;
+    int plainQuietsSearched = 0;  // non-killer quiet moves searched so far at this node
     for (size_t i = 0; i < moves.size(); i++) {
         const Move &m = moves[i];
         bool childOnPv = pvMoveFound && i == 0;
@@ -203,8 +209,7 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
         }
         if (best > alpha) alpha = best;
         if (alpha >= beta) {  // beta cutoff: the rest of this node's siblings can't matter
-            bool byKiller = ply < SearchContext::kMaxPly && isQuiet(m) &&
-                            (m == ctx.killers[ply][0] || m == ctx.killers[ply][1]);
+            bool byKiller = isKillerHere(m);
             auto record = [&](CutoffCounts &c) {
                 c.cutoffs++;
                 if (byKiller) c.byKiller++;
@@ -214,6 +219,7 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
                     c.lateCapture++;
                 } else {
                     c.lateQuiet++;
+                    if (plainQuietsSearched > 0) c.lateQuietAfterQuiet++;
                 }
             };
             record(ctx.stats.all);
@@ -221,6 +227,7 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
             storeKiller(ctx, ply, m);
             break;
         }
+        if (isQuiet(m) && !isKillerHere(m)) plainQuietsSearched++;
     }
     return best;
 }

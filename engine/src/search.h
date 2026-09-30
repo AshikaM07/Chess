@@ -47,6 +47,12 @@ struct CutoffCounts {
     uint64_t lateCapture = 0;
     uint64_t lateQuiet = 0;
     uint64_t byKiller = 0;  // cutoffs where the refuting move was a killer (any position)
+    // Late quiet cutoffs where another non-killer quiet move was searched
+    // first: ordering among plain quiet moves got it wrong. The only part of
+    // lateQuiet that reordering quiet moves (e.g. a history heuristic) can
+    // fix -- the rest came after a capture or a killer, which are ordered
+    // ahead of plain quiet moves by design.
+    uint64_t lateQuietAfterQuiet = 0;
 
     CutoffCounts &operator+=(const CutoffCounts &o) {
         cutoffs += o.cutoffs;
@@ -54,6 +60,7 @@ struct CutoffCounts {
         lateCapture += o.lateCapture;
         lateQuiet += o.lateQuiet;
         byKiller += o.byKiller;
+        lateQuietAfterQuiet += o.lateQuietAfterQuiet;
         return *this;
     }
 };
