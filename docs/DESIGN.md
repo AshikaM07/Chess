@@ -3,6 +3,49 @@
 Why things are built the way they are, not what they do — the code and
 `docs/LOG.md` cover the what. One entry per decision that wasn't obvious.
 
+## Killers reset every search; history persists across a game
+
+Both heuristics remember quiet moves that caused cutoffs, but they're
+tied to different things, so they live for different lengths of time.
+
+**Killers** record "this move refuted a position at ply N." That's a claim
+about one specific position and its close siblings. After the engine
+moves, the positions at each ply are different, and an old killer is
+worse than no killer, since it pushes a real candidate down the list. So
+killers live inside one search (one `go`) and are shared only by that
+search's own iterations, which all describe the same position.
+
+**History** records "moving a piece from square X to square Y has tended
+to refute things," weighted by depth. That's a pattern, not a claim about
+one position, and patterns carry over from one move to the next in a
+game: a good rook lift or knight outpost usually stays good nearby. So
+history lives for a whole game: the UCI loop owns one table, clears it on
+`ucinewgame`, and halves it at the start of every search, so recent
+evidence outweighs old. The cap (halve everything once an entry passes
+1,000,000) prevents overflow and keeps history scores below the killer
+tier in move ordering.
+
+**The history table is owned outside the search.** `think()` takes it as
+a parameter instead of keeping it in a global. A search therefore never
+carries hidden state: the only thing that crosses from one search to the
+next is what its caller deliberately passes in. That keeps the Weeks 5-6
+"no state leaks between searches" tests meaningful (given a fresh table,
+B after A must equal B alone) while still allowing the intended memory.
+`bench` and the differential test pass a fresh table per search, so they
+stay deterministic and independent of position order.
+
+**Evidence so far, and its limits.** Writing the persistence test turned
+up something relevant: a table warmed by an *unrelated* position (A) left
+every node count in B unchanged at depth 5, while a table warmed by B
+itself changed the search. That's consistent with history being a local
+signal ("this from-to pair refutes things in positions like this one"),
+which is the premise for keeping it within a game but not beyond. It
+isn't proof. It's one pair of positions, and history's effect is small
+everywhere (bench −0.3%), so "no effect from A" is also what a weak
+heuristic would show. It also doesn't test the actual bet: that the
+*previous move's* position is close enough to help. The direct test is an
+SPRT of "keep across moves" vs. "reset every search," not yet run.
+
 ## Choosing SPRT bounds: "clearly better" vs. "not harmful"
 
 An SPRT answers a yes/no question, and the bounds pick which question.

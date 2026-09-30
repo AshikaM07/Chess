@@ -22,13 +22,41 @@ struct Limits {
     bool infinite = false;
 };
 
+// History heuristic table: history[color][from][to] scores quiet moves by
+// how often (and how deep) they caused beta cutoffs. Unlike killers, which
+// are tied to one position and live inside a single search, history
+// describes patterns that persist from move to move in a game, so it's
+// owned by the caller and passed into think(): the UCI loop keeps one per
+// game and clears it on "ucinewgame". Owning it outside the search keeps
+// that cross-move memory explicit -- a search never carries hidden state,
+// only what its caller deliberately hands it.
+class History {
+public:
+    // Kept below the killer ordering tier (see orderingScore), and small
+    // enough that depth*depth increments can't overflow an int.
+    static constexpr int kMax = 1'000'000;
+
+    void clear();
+    // Halves every entry. Called at the start of each search, so evidence
+    // from recent moves outweighs evidence from many moves ago.
+    void age();
+    // A quiet move by `side` caused a beta cutoff with `depth` plies left.
+    // Deep cutoffs prune bigger subtrees, hence depth*depth.
+    void reward(Color side, const Move &m, int depth);
+    int score(Color side, const Move &m) const { return table_[side][m.from()][m.to()]; }
+
+private:
+    int table_[2][64][64] = {};
+};
+
 // Runs iterative deepening alpha-beta on `board` (taken by value -- the
 // caller's board stays untouched and safe to mutate from another thread)
 // until `stop` is set or a depth/time limit is reached. Prints one UCI
 // "info depth ... score ... nodes ... time ... pv ..." line per completed
 // depth and a final "bestmove ..." line. Meant to run on its own thread so
-// the UCI command loop stays free to react to "stop" instantly.
-void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop);
+// the UCI command loop stays free to react to "stop" instantly. `history`
+// is read and updated in place (and aged once at the start).
+void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, History &history);
 
 // How well move ordering is working. A beta cutoff on the first move
 // searched means ordering put the refutation first; a late cutoff means
@@ -47,6 +75,11 @@ struct CutoffCounts {
     uint64_t lateCapture = 0;
     uint64_t lateQuiet = 0;
     uint64_t byKiller = 0;  // cutoffs where the refuting move was a killer (any position)
+    // Late quiet cutoffs where another non-killer quiet move was searched
+    // first: ordering among plain quiet moves got it wrong. The only part
+    // of lateQuiet the history heuristic can fix -- the rest came after a
+    // capture or a killer, which are ordered ahead of history by design.
+    uint64_t lateQuietAfterQuiet = 0;
 
     CutoffCounts &operator+=(const CutoffCounts &o) {
         cutoffs += o.cutoffs;
@@ -54,6 +87,7 @@ struct CutoffCounts {
         lateCapture += o.lateCapture;
         lateQuiet += o.lateQuiet;
         byKiller += o.byKiller;
+        lateQuietAfterQuiet += o.lateQuietAfterQuiet;
         return *this;
     }
 };

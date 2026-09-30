@@ -17,6 +17,10 @@ constexpr const char *kStartFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w
 BitBoard g_board;
 std::thread g_searchThread;
 std::atomic<bool> g_stop{false};
+// One history table per game (see Search::History). Only the search thread
+// touches it while a search runs; "ucinewgame" clears it only after
+// stopAndJoin(), so the two threads never access it at the same time.
+Search::History g_history;
 
 // Sets the stop flag and waits for a running search to notice and return
 // (it prints its own "bestmove" before exiting) -- what "stop" and "quit"
@@ -77,7 +81,8 @@ void handleGo(std::istringstream &iss) {
     stopAndJoin();  // in case a previous search is somehow still running
     Search::Limits limits = parseGo(iss);
     g_stop.store(false, std::memory_order_relaxed);
-    g_searchThread = std::thread(Search::think, g_board, limits, std::ref(g_stop));
+    g_searchThread =
+        std::thread(Search::think, g_board, limits, std::ref(g_stop), std::ref(g_history));
 }
 
 }  // namespace
@@ -99,6 +104,7 @@ void loop() {
         } else if (cmd == "ucinewgame") {
             stopAndJoin();
             g_board.setStartPos();
+            g_history.clear();
         } else if (cmd == "position") {
             handlePosition(iss);
         } else if (cmd == "go") {
