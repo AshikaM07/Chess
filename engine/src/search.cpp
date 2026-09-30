@@ -169,6 +169,12 @@ int orderingScore(const BitBoard &board, const SearchContext &ctx, int ply, cons
         if (m == ctx.killers[ply][0]) return kKiller1;
         if (m == ctx.killers[ply][1]) return kKiller2;
     }
+    // DIAGNOSTIC (root exclusion): at the root, quiet moves keep generation
+    // order. The root never cuts off, so it has no killers either; its move
+    // order is therefore identical to step 3's, and so is the move played
+    // at any fixed depth. Tests whether step 4's loss came from changing
+    // which tied root move gets played. See docs/LOG.md on main.
+    if (ply == 0) return 0;
     return ctx.history->score(board.sideToMove(), m);
 }
 
