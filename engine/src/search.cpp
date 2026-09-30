@@ -75,6 +75,7 @@ struct SearchContext {
     std::atomic<bool> *stop = nullptr;
     Clock::time_point start;
     int budgetMs = 0;
+    TranspositionTable *tt = nullptr;  // nullptr: search without one
     // The previous iteration's principal variation. Without a hash table
     // it's the best available guess at "the move that was best here last
     // time" -- but only for nodes actually on that line.
@@ -167,13 +168,34 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
         return 0;
     }
 
+    // Transposition table, before move generation so a usable hit skips
+    // it too. Leaves (depth 0) neither probe nor store: evaluating is
+    // cheaper than a probe that mostly misses. The root never returns
+    // early from a hit, so it always ends up with a move to play.
+    const int alphaOrig = alpha;
+    Move hashMove;
+    if (ctx.tt && depth > 0) {
+        TTEntry e;
+        if (ctx.tt->probe(board.hash(), ply, e)) {
+            if (ply > 0 && e.depth >= depth &&
+                (e.bound == Bound::EXACT || (e.bound == Bound::LOWER && e.score >= beta) ||
+                 (e.bound == Bound::UPPER && e.score <= alpha))) {
+                ctx.tt->stats.cutoffs++;
+                return e.score;
+            }
+            hashMove = e.move;
+        }
+    }
+
     std::vector<Move> moves = board.generateLegalMoves();
     if (moves.empty()) {
         return board.inCheck(board.sideToMove()) ? -(MATE_SCORE - ply) : 0;
     }
     if (depth == 0) return Eval::evaluate(board);
 
-    bool pvMoveFound = false;
+    // First move: the previous iteration's PV move while on the PV, else
+    // the hash move. At PV nodes these are nearly always the same move.
+    bool pvMoveFound = false, hashMoveFirst = false;
     if (onPv && ply < static_cast<int>(ctx.prevPv.size())) {
         auto it = std::find(moves.begin(), moves.end(), ctx.prevPv[ply]);
         if (it != moves.end()) {
@@ -181,7 +203,20 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
             pvMoveFound = true;
         }
     }
-    orderMoves(board, ctx, ply, moves, pvMoveFound ? 1 : 0);
+    if (!pvMoveFound && !(hashMove == Move{})) {
+        auto it = std::find(moves.begin(), moves.end(), hashMove);
+        if (it != moves.end()) {
+            std::rotate(moves.begin(), it, it + 1);
+            hashMoveFirst = true;
+        } else {
+            // With the full 64-bit key verified, the stored move is for this
+            // exact position, so it can only be illegal if the key misses
+            // part of the position (a Zobrist bug) or a genuine 64-bit
+            // collision happened. Counted, not trusted: it's never played.
+            ctx.tt->stats.hashMoveIllegal++;
+        }
+    }
+    orderMoves(board, ctx, ply, moves, (pvMoveFound || hashMoveFirst) ? 1 : 0);
 
     auto isKillerHere = [&](const Move &mv) {
         return ply < SearchContext::kMaxPly && isQuiet(mv) &&
@@ -213,8 +248,10 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
             auto record = [&](CutoffCounts &c) {
                 c.cutoffs++;
                 if (byKiller) c.byKiller++;
+                if (hashMoveFirst) c.hashMoveFirst++;
                 if (i == 0) {
                     c.firstMove++;
+                    if (hashMoveFirst) c.byHashMove++;
                 } else if (m.isCapture() || m.isPromotion()) {
                     c.lateCapture++;
                 } else {
@@ -228,6 +265,17 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
             break;
         }
         if (isQuiet(m) && !isKillerHere(m)) plainQuietsSearched++;
+    }
+
+    if (ctx.tt) {
+        // Fail-soft: `best` is the exact value if it landed inside the
+        // original window, otherwise a bound on it. A fail-low node's best
+        // move is just the least-bad bound, so none is stored.
+        Bound bound = best >= beta       ? Bound::LOWER
+                      : best > alphaOrig ? Bound::EXACT
+                                         : Bound::UPPER;
+        Move move = bound == Bound::UPPER ? Move{} : pv.front();
+        ctx.tt->store(board.hash(), depth, best, bound, move, ply);
     }
     return best;
 }
@@ -264,14 +312,6 @@ std::string pvToString(const std::vector<Move> &pv) {
     return out;
 }
 
-// A material-only eval never comes remotely close to MATE_SCORE (even an
-// absurd material imbalance is a few thousand, not 32000), so a wide
-// margin safely tells a genuine mate score (a small ply-count-to-mate)
-// apart from an ordinary one. Comparisons below are always against the raw
-// returned score, never shifted -- a mate score's ply-dependence is exactly
-// why alpha/beta themselves must never be adjusted by hand around it.
-constexpr int MATE_PLY_THRESHOLD = 1000;
-
 // UCI wants mate scores as "mate N" (moves to mate, signed: positive if
 // the side to move delivers it, negative if they're the one getting
 // mated) rather than the huge "cp" number they'd otherwise be -- some
@@ -287,7 +327,7 @@ std::string scoreToUCI(int score) {
 
 }  // namespace
 
-void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop) {
+void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, TranspositionTable &tt) {
     auto start = Clock::now();
     int budgetMs = timeBudgetMs(limits, board.sideToMove());
     int maxDepth = limits.depth > 0 ? limits.depth : 64;
@@ -300,6 +340,8 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop) {
     ctx.stop = &stop;
     ctx.start = start;
     ctx.budgetMs = budgetMs;
+    ctx.tt = &tt;
+    const TTStats ttBefore = tt.stats;
 
     for (int depth = 1; depth <= maxDepth; depth++) {
         if (stop.load(std::memory_order_relaxed)) break;
@@ -338,7 +380,8 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop) {
         auto elapsedMs =
             std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
         std::cout << "info depth " << depth << " score " << scoreToUCI(bestScore) << " nodes "
-                   << g_nodeCount << " time " << elapsedMs << " pv " << pvToString(bestPv) << "\n"
+                   << g_nodeCount << " time " << elapsedMs << " hashfull " << tt.hashfull()
+                   << " pv " << pvToString(bestPv) << "\n"
                    << std::flush;
 
         if (timeUp(start, budgetMs)) break;
@@ -351,6 +394,17 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop) {
         std::vector<Move> rootMoves = board.generateLegalMoves();
         if (!rootMoves.empty()) bestPv.push_back(rootMoves.front());
     }
+
+    // Not part of the protocol's structured output ("info string" is free
+    // text GUIs ignore); it's how the table's behavior in real games gets
+    // measured.
+    TTStats t = tt.stats;
+    std::cout << "info string tt probes " << t.probes - ttBefore.probes << " hits "
+              << t.hits - ttBefore.hits << " collisions " << t.collisions - ttBefore.collisions
+              << " cutoffs " << t.cutoffs - ttBefore.cutoffs << " stores "
+              << t.stores - ttBefore.stores << " evictions " << t.evictions - ttBefore.evictions
+              << " illegal " << t.hashMoveIllegal - ttBefore.hashMoveIllegal << " hashfull "
+              << tt.hashfull() << "\n";
 
     std::cout << "bestmove " << (bestPv.empty() ? "0000" : moveToUCI(bestPv.front())) << "\n"
               << std::flush;
@@ -371,12 +425,29 @@ SearchResult negamaxReference(BitBoard board, int depth) {
     return result;
 }
 
-SearchResult iterativeDeepening(BitBoard board, int depth) {
+// This search's share of the table's counters, so a caller reusing one
+// table across searches still gets per-search numbers.
+static TTStats ttStatsSince(const TranspositionTable *tt, const TTStats &before) {
+    if (!tt) return {};
+    TTStats d = tt->stats;
+    d.probes -= before.probes;
+    d.hits -= before.hits;
+    d.collisions -= before.collisions;
+    d.cutoffs -= before.cutoffs;
+    d.stores -= before.stores;
+    d.evictions -= before.evictions;
+    d.hashMoveIllegal -= before.hashMoveIllegal;
+    return d;
+}
+
+SearchResult iterativeDeepening(BitBoard board, int depth, TranspositionTable *tt) {
     g_nodeCount = 0;
     std::atomic<bool> stop{false};
     SearchContext ctx;
     ctx.stop = &stop;
     ctx.start = Clock::now();
+    ctx.tt = tt;
+    const TTStats ttBefore = tt ? tt->stats : TTStats{};
 
     SearchResult result;
     std::vector<Move> bestPv;
@@ -389,24 +460,30 @@ SearchResult iterativeDeepening(BitBoard board, int depth) {
     }
     result.nodes = g_nodeCount;
     result.stats = ctx.stats;
+    result.ttStats = ttStatsSince(tt, ttBefore);
     result.hasMove = !bestPv.empty();
     if (result.hasMove) result.bestMove = bestPv.front();
     return result;
 }
 
-SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering) {
+SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering,
+                       TranspositionTable *tt) {
     g_nodeCount = 0;
     std::atomic<bool> stop{false};
     std::vector<Move> pv;
     SearchContext ctx;
     ctx.stop = &stop;
     ctx.start = Clock::now();
+    ctx.tt = tt;
+    const TTStats ttBefore = tt ? tt->stats : TTStats{};
     if (rootOrdering) ctx.prevPv.push_back(*rootOrdering);
     int score = alphaBetaRec(board, depth, 0, -INFINITY_SCORE, INFINITY_SCORE, pv, ctx, true);
 
     SearchResult result;
     result.score = score;
     result.nodes = g_nodeCount;
+    result.stats = ctx.stats;
+    result.ttStats = ttStatsSince(tt, ttBefore);
     result.hasMove = !pv.empty();
     if (result.hasMove) result.bestMove = pv.front();
     return result;

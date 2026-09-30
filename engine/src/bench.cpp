@@ -13,7 +13,13 @@ void run(int depth) {
     using Clock = std::chrono::steady_clock;
     uint64_t totalNodes = 0;
     Search::CutoffStats stats;
-    auto start = Clock::now();
+    Search::TTStats ttStats;
+    // One table, cleared before each position: every position is searched
+    // as if first seen, so its node count doesn't depend on which positions
+    // came before it. Only the searches are timed: clearing 64 MB takes
+    // several ms, which would otherwise show up as lower nodes/second.
+    Search::TranspositionTable tt;
+    Clock::duration searchTime{};
 
     for (size_t i = 0; i < kBenchPositions.size(); i++) {
         BitBoard board;
@@ -21,7 +27,11 @@ void run(int depth) {
             std::cout << "position " << (i + 1) << ": invalid FEN, skipped\n";
             continue;
         }
-        Search::SearchResult result = Search::iterativeDeepening(board, depth);
+        tt.clear();
+        auto start = Clock::now();
+        Search::SearchResult result = Search::iterativeDeepening(board, depth, &tt);
+        searchTime += Clock::now() - start;
+        ttStats += result.ttStats;
         uint64_t nodes = result.nodes;
         totalNodes += nodes;
         stats += result.stats;
@@ -31,7 +41,7 @@ void run(int depth) {
     }
 
     auto elapsedMs =
-        std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
+        std::chrono::duration_cast<std::chrono::milliseconds>(searchTime).count();
     double seconds = elapsedMs / 1000.0;
     double nps = seconds > 0 ? totalNodes / seconds : 0;
 
@@ -48,13 +58,26 @@ void run(int depth) {
         std::cout << label << c.cutoffs << " cutoffs: " << pct(c.firstMove) << "% on 1st move, "
                   << pct(c.lateCapture) << "% later by a capture, " << pct(c.lateQuiet)
                   << "% later by a quiet move (" << pct(c.lateQuietAfterQuiet)
-                  << "% after another plain quiet); " << pct(c.byKiller) << "% by a killer\n"
+                  << "% after another plain quiet); " << pct(c.byKiller) << "% by a killer, "
+                  << pct(c.byHashMove) << "% by the hash move\n"
+                  << "                  hash move went first at " << pct(c.hashMoveFirst)
+                  << "% of cut nodes and was the cutting move at "
+                  << (c.hashMoveFirst ? 100.0 * c.byHashMove / c.hashMoveFirst : 0.0)
+                  << "% of those\n"
                   << "                  counts: late capture " << c.lateCapture
                   << ", late quiet " << c.lateQuiet << " (after plain quiet "
                   << c.lateQuietAfterQuiet << ")\n";
     };
     report("Cutoffs (all)   : ", stats.all);
     report("Cutoffs (depth 2+): ", stats.interior);
+    auto pctOf = [](uint64_t n, uint64_t d) { return d ? 100.0 * n / d : 0.0; };
+    std::cout << "TT              : " << ttStats.probes << " probes, "
+              << pctOf(ttStats.hits, ttStats.probes) << "% hit, "
+              << pctOf(ttStats.cutoffs, ttStats.probes) << "% cut the node off, "
+              << pctOf(ttStats.collisions, ttStats.probes) << "% slot held another position; "
+              << ttStats.stores << " stores, " << ttStats.evictions
+              << " evicted another position; illegal hash moves " << ttStats.hashMoveIllegal
+              << "\n";
     std::cout << std::flush;
 }
 

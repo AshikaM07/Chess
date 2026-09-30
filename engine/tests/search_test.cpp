@@ -5,6 +5,7 @@
 // parse the "bestmove"/"info" lines back out.
 #include <gtest/gtest.h>
 #include <atomic>
+#include <cstdlib>
 #include <iostream>
 #include <sstream>
 #include "../src/eval.h"
@@ -15,7 +16,9 @@ std::string captureThink(BitBoard board, const Search::Limits &limits) {
     std::ostringstream captured;
     std::streambuf *old = std::cout.rdbuf(captured.rdbuf());
     std::atomic<bool> stop{false};
-    Search::think(board, limits, stop);
+    // A fresh table per call: these tests are about one search at a time.
+    Search::TranspositionTable tt(1);
+    Search::think(board, limits, stop, tt);
     std::cout.rdbuf(old);
     return captured.str();
 }
@@ -92,6 +95,110 @@ TEST(Search, NoStateLeaksBetweenSearches_Think) {
     std::string afterA = withoutTimes(captureThink(b, limits));
 
     EXPECT_EQ(afterA, fresh);
+}
+
+namespace {
+Move uciMove(BitBoard &board, const std::string &uci) {
+    for (const Move &m : board.generateLegalMoves())
+        if (moveToUCI(m) == uci) return m;
+    ADD_FAILURE() << "no legal move " << uci;
+    return Move{};
+}
+}  // namespace
+
+// A mate score counts plies from the root, so the table stores it relative
+// to the node and converts it back for whoever probes it.
+TEST(TranspositionTable, MateScoresAreStoredRelativeToTheNode) {
+    using namespace Search;
+    // Found at ply 10, mating at ply 13: 3 plies from that node.
+    EXPECT_EQ(scoreToTT(MATE_SCORE - 13, 10), MATE_SCORE - 3);
+    // Probed from ply 4: mate at ply 7 on the prober's scale.
+    EXPECT_EQ(scoreFromTT(MATE_SCORE - 3, 4), MATE_SCORE - 7);
+    // Being mated: same, mirrored.
+    EXPECT_EQ(scoreToTT(-(MATE_SCORE - 13), 10), -(MATE_SCORE - 3));
+    EXPECT_EQ(scoreFromTT(-(MATE_SCORE - 3), 4), -(MATE_SCORE - 7));
+    // Ordinary scores don't depend on ply.
+    EXPECT_EQ(scoreToTT(-450, 10), -450);
+    EXPECT_EQ(scoreFromTT(900, 4), 900);
+}
+
+// Always-replace, except that a fail-low store (no move) keeps the move
+// already stored for the same position.
+TEST(TranspositionTable, AlwaysReplaceButFailLowKeepsTheMove) {
+    using namespace Search;
+    TranspositionTable tt(1);
+    const uint64_t a = 0x1234'5678'9ABC'DEF0ull;
+    const uint64_t b = a + tt.entryCount();  // same slot, different position
+    const Move m(12, 28, QUIET);             // e2e4
+
+    tt.store(a, 6, 50, Bound::EXACT, m, 0);
+    tt.store(a, 2, -20, Bound::UPPER, Move{}, 0);  // shallower, fail-low: still replaces
+    TTEntry e;
+    ASSERT_TRUE(tt.probe(a, 0, e));
+    EXPECT_EQ(e.depth, 2);
+    EXPECT_EQ(e.score, -20);
+    EXPECT_EQ(e.bound, Bound::UPPER);
+    EXPECT_TRUE(e.move == m) << "a fail-low store must not erase the stored move";
+
+    tt.store(b, 1, 0, Bound::LOWER, Move(1, 18, QUIET), 0);
+    EXPECT_FALSE(tt.probe(a, 0, e)) << "slot now holds b; a must read as a miss";
+    EXPECT_EQ(tt.stats.collisions, 1u);
+    EXPECT_EQ(tt.stats.evictions, 1u);
+    ASSERT_TRUE(tt.probe(b, 0, e));
+    EXPECT_TRUE(e.move == Move(1, 18, QUIET));
+}
+
+// The mate-distance test for the classic TT bug. Q is a mate in 3 (5 plies):
+// 1.Re7 Kc8 (forced) 2.Rd2 Kb8 3.Rd8#. Searching Q stores entries for
+// R (after 1.Re7, at ply 1) and P (after 1...Kc8, at ply 2). Then R and P
+// are searched as new roots with that same table -- as happens on the next
+// move of a game -- at depths 1-4. Whatever depth, any mate score must give
+// the true distance from the new root: P mates in 2 (3 plies), R is mated
+// in 2 (4 plies). Without the ply adjustment, P's stored mate reads as
+// 2 plies too far away, and R's as 1.
+TEST(Search, TTMateDistanceIsRightWhenReusedAtAnotherPly) {
+    using Search::MATE_SCORE;
+    BitBoard q, r, p;
+    ASSERT_TRUE(q.setFromFEN("3k4/8/8/8/4R3/1K6/4R3/8 w - - 0 1"));
+    Search::TranspositionTable tt(16);
+    Search::SearchResult qr = Search::iterativeDeepening(q, 6, &tt);
+    ASSERT_EQ(qr.score, MATE_SCORE - 5);
+    ASSERT_EQ(moveToUCI(qr.bestMove), "e4e7");
+
+    r = q;
+    r.makeMove(uciMove(r, "e4e7"));
+    p = r;
+    p.makeMove(uciMove(p, "d8c8"));
+
+    struct Case {
+        const char *name;
+        BitBoard board;
+        int trueScore;  // relative to that board as the root
+        int minDepthToSeeIt;
+    };
+    for (const Case &c : {Case{"P (mate in 2)", p, MATE_SCORE - 3, 3},
+                          Case{"R (mated in 2)", r, -(MATE_SCORE - 4), 4}}) {
+        SCOPED_TRACE(c.name);
+        // The test is only meaningful if Q's search actually left a mate
+        // score for this position in the table.
+        Search::TTEntry e;
+        ASSERT_TRUE(tt.probe(c.board.hash(), 0, e));
+        ASSERT_GT(std::abs(e.score), MATE_SCORE - Search::MATE_PLY_THRESHOLD);
+
+        for (int depth = 1; depth <= 4; depth++) {
+            Search::TranspositionTable warm = tt;  // same warmed table for every depth
+            Search::SearchResult res = Search::iterativeDeepening(c.board, depth, &warm);
+            bool isMate = std::abs(res.score) > MATE_SCORE - Search::MATE_PLY_THRESHOLD;
+            if (isMate || depth >= c.minDepthToSeeIt) {
+                EXPECT_EQ(res.score, c.trueScore) << "depth " << depth;
+            }
+            // Reference check: without a table, the same depth reports the
+            // same distance once it can see the mate at all.
+            if (depth >= c.minDepthToSeeIt) {
+                EXPECT_EQ(Search::negamaxReference(c.board, depth).score, c.trueScore);
+            }
+        }
+    }
 }
 
 TEST(Eval, StartPositionIsBalanced) {

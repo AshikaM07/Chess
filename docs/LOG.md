@@ -1129,3 +1129,122 @@ breaks ties (piece-square tables), where a quiet move's ordering no longer
 decides which move is played. `main` gains only `tools/compare_bestmoves.py`
 (with `--fens` for sampled positions). Bench on `main` is unchanged at
 2,258,274.
+
+## 2026-09-30 — Weeks 7-8, step 1: transposition table
+
+**Change:** a 64 MB transposition table (4,194,304 entries of 16 bytes:
+the full 64-bit key, move, score, depth and bound). The replacement policy,
+always-replace, was decided and committed to DESIGN.md before the code
+(`bea53f1`), along with the entry layout and the reasoning below.
+- Nodes at depth 1+ probe the table before generating moves. A hit with
+  enough depth and a usable bound ends the node (never at the root).
+  Otherwise the stored move is tried first.
+- Every completed node stores its result. Fail-low nodes store no move
+  and keep the old one.
+- Mate scores are stored relative to the node and converted back on load.
+- The table persists across moves, is cleared on `ucinewgame`, and is
+  sized with the UCI `Hash` option.
+- `info` lines report `hashfull`. One `info string tt ...` line per search
+  gives probe, hit, collision and eviction counts.
+
+**Expected:** one of the biggest single gains in a classical engine,
+hence SPRT bounds `[0, 10]`. The review also predicted a notably higher
+first-move cutoff rate from the hash move.
+
+**Correctness:**
+- **Differential test:** at depths 1-4, on all 50 bench positions, a
+  single search with a TT and iterative deepening with a TT both return
+  exactly the reference score, and the move they pick achieves it. There
+  were 0 illegal hash moves. DESIGN.md explains why a TT can't change the
+  score at those depths: reusing an entry at a *different* ply needs the
+  position to recur at least 4 plies apart.
+- **The mystery TT cutoff at depth 3.** A depth-3 search had one TT
+  cutoff. I had expected none, since the plies that probe (0-2) can't hold
+  a repeat. It was bench position 4, where 1.dxc8=Q/R/B/N Qxc8 all reach
+  the same position at ply 2. A recaptured promotion erases what it
+  promoted to. It's the same ply, so the same depth, and the score stays
+  exact.
+- **Mate distance across plies, the classic TT bug.** Q is a mate in 3,
+  `3k4/8/8/8/4R3/1K6/4R3/8 w`: 1.Re7 Kc8 (forced) 2.Rd2 Kb8 3.Rd8#.
+  Searching Q fills the table. Then the positions after 1.Re7 (stored at
+  ply 1) and after 1...Kc8 (stored at ply 2) are searched as new roots
+  with that table, at depths 1-4, as happens on the next move of a game.
+  Every mate score reported is the true distance: mate in 2 and mated in
+  2 respectively.
+  - **Planted bug** (no ply adjustment): the test fails at depths 2, 3 and
+    4. It reports mate in 3 instead of 2, exactly 2 plies too far, and
+    the mated side 1 ply off.
+  - Depth 1 can't catch it: leaves don't probe, so nothing from the table
+    reaches a depth-1 search.
+- A unit test pins down the store/probe conversions and always-replace,
+  including the rule that a fail-low store keeps the move.
+
+**Nodes:**
+
+| | Step 3 | With TT |
+|---|---|---|
+| Bench, depth 5 | 2,258,274 | **1,597,761 (−29%)** |
+| Bench, depth 6 | 8,240,976 | 5,028,276 (−39%) |
+| Bench, depth 7 | 67,448,044 | 28,137,641 (−58%) |
+| 400 real-game positions, depth 5 | 20,051,019 | 14,374,679 (−28%) |
+| 400 real-game positions, depth 6 | 82,804,622 | 49,899,386 (−40%) |
+
+Nodes per second are unchanged (about 3.3M, bench depth 5, search time
+only; bench now times just the searches, not the table clears).
+- The saving grows with depth, as it should: deeper trees have more
+  transpositions and deeper entries to reuse.
+- The TT changes the played move in only 4/400 real-game positions at
+  depth 5 (6/400 at depth 6). It doesn't reorder the root's quiet moves,
+  so unlike history it doesn't change tie-breaks. The few differences come
+  from deeper entries changing scores.
+
+**Cutoffs: the prediction didn't hold.** The interior (depth 2+)
+first-move cutoff rate didn't move: 96.7% → 96.7% at depth 5, 94.8% →
+95.1% at depth 6. A new counter shows why. The hash move goes first at
+84-92% of interior cut nodes, and is the refuting move at 96-97% of those,
+about the same rate the PV move, MVV-LVA and killers already reached. So
+the hash move is about as good as the existing ordering, not better. The
+node saving comes from probes that end the node outright: 17.4% of all
+probes at depth 5, 26.4% at depth 6.
+
+**Fill and collisions at 64 MB:** three of the longest step-4 games
+(157-163 plies) replayed with this engine playing White only, one table
+for the whole game, at about the 10+0.1 budget:
+- **Fill:** the table ends 31-51% full, so it never fills at this time
+  control.
+- **Slot held another position:** 9-13% of probes. With the full key
+  stored, these are detected and treated as misses. They're mostly stale
+  entries from earlier moves, which always-replace overwrites.
+- **Evictions:** 14-21% of stores overwrote another position.
+- **Illegal hash moves:** 0.
+
+Replace-if-deeper, the planned follow-up experiment, has little to work
+with while the table is at most half full. It matters more at longer time
+controls or a smaller table.
+
+**SPRT vs. step 3, `[0, 10]`, `10+0.1`: Elo +57.9 ± 20.5, H1 accepted
+after 442 games (7.5 minutes). 0 time losses.** LOS 100%, draw ratio 34%
+(58% in the root-exclusion match against the same base), pentanomial [3, 38, 75, 93, 12].
+
+**Harness check** (a gain this large gets one):
+- Both binaries were verified by bench: 1,597,761 new, 2,258,274 base.
+- All 444 games ended normally.
+- Both engines used the same time per move: 0.205s vs 0.207s on average.
+  The TT engine reached **5.45 plies on average vs. 5.04** (from the
+  `score/depth` comments in the PGN). So most of the gain is the
+  equivalent of about 0.4 extra plies, which fits the node counts.
+- Move style barely changed (pawn moves 29.7% vs. 30.2%). The TT engine
+  undoes its own previous move less often (4.3% vs. 6.3%), consistent with
+  entries remembering what was already refuted.
+
+**Decision: kept.** Committed to `main`.
+
+**Also:** `tools/compare_bestmoves.py` now sends `ucinewgame` before each
+position, so a TT can't carry entries between unrelated positions. It
+also reports total nodes per engine.
+
+**What I learned:** the prediction about *where* the gain would come from
+was wrong, even though the gain itself was right. The TT didn't improve
+ordering at cut nodes, which was already about 97% right. It skipped
+subtrees it had already seen. Measuring the mechanism, not just the
+outcome, is what showed that.

@@ -1,5 +1,7 @@
 #include "uci.h"
+#include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -17,6 +19,9 @@ constexpr const char *kStartFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w
 BitBoard g_board;
 std::thread g_searchThread;
 std::atomic<bool> g_stop{false};
+// One per game: kept across moves (the previous search's entries cover the
+// subtree the next one starts in), cleared on "ucinewgame". See DESIGN.md.
+Search::TranspositionTable g_tt;
 
 // Sets the stop flag and waits for a running search to notice and return
 // (it prints its own "bestmove" before exiting) -- what "stop" and "quit"
@@ -77,7 +82,8 @@ void handleGo(std::istringstream &iss) {
     stopAndJoin();  // in case a previous search is somehow still running
     Search::Limits limits = parseGo(iss);
     g_stop.store(false, std::memory_order_relaxed);
-    g_searchThread = std::thread(Search::think, g_board, limits, std::ref(g_stop));
+    g_searchThread =
+        std::thread(Search::think, g_board, limits, std::ref(g_stop), std::ref(g_tt));
 }
 
 }  // namespace
@@ -93,12 +99,26 @@ void loop() {
         if (cmd == "uci") {
             std::cout << "id name ChessEngine\n";
             std::cout << "id author Ashika Maje\n";
+            std::cout << "option name Hash type spin default "
+                      << Search::TranspositionTable::kDefaultMb << " min 1 max 1024\n";
             std::cout << "uciok\n" << std::flush;
         } else if (cmd == "isready") {
             std::cout << "readyok\n" << std::flush;
+        } else if (cmd == "setoption") {
+            // "setoption name Hash value N" is the only option so far.
+            std::string token, name, value;
+            while (iss >> token) {
+                if (token == "name") iss >> name;
+                else if (token == "value") iss >> value;
+            }
+            if (name == "Hash" && !value.empty()) {
+                stopAndJoin();
+                g_tt.resize(std::clamp(std::atoi(value.c_str()), 1, 1024));
+            }
         } else if (cmd == "ucinewgame") {
             stopAndJoin();
             g_board.setStartPos();
+            g_tt.clear();
         } else if (cmd == "position") {
             handlePosition(iss);
         } else if (cmd == "go") {

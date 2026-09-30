@@ -2,6 +2,7 @@
 #include <atomic>
 #include <cstdint>
 #include "bitboard.h"
+#include "tt.h"
 
 // Phase 2. Weeks 1-2: plain negamax, material-only eval, iterative
 // deepening for time management. Week 3: alpha-beta pruning alongside it
@@ -14,6 +15,10 @@ namespace Search {
 // search will reach.
 constexpr int MATE_SCORE = 32000;
 constexpr int INFINITY_SCORE = 32001;
+// Any |score| within this many plies of MATE_SCORE is a mate score. A
+// material-only eval never comes remotely close (even an absurd material
+// imbalance is a few thousand, not 31000), so the margin is safe.
+constexpr int MATE_PLY_THRESHOLD = 1000;
 
 struct Limits {
     int depth = 0;        // go depth N; 0 = not set
@@ -27,8 +32,10 @@ struct Limits {
 // until `stop` is set or a depth/time limit is reached. Prints one UCI
 // "info depth ... score ... nodes ... time ... pv ..." line per completed
 // depth and a final "bestmove ..." line. Meant to run on its own thread so
-// the UCI command loop stays free to react to "stop" instantly.
-void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop);
+// the UCI command loop stays free to react to "stop" instantly. `tt` is
+// the caller's transposition table: the UCI loop keeps one per game (see
+// DESIGN.md), a test can pass a fresh one.
+void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, TranspositionTable &tt);
 
 // How well move ordering is working. A beta cutoff on the first move
 // searched means ordering put the refutation first; a late cutoff means
@@ -53,6 +60,13 @@ struct CutoffCounts {
     // fix -- the rest came after a capture or a killer, which are ordered
     // ahead of plain quiet moves by design.
     uint64_t lateQuietAfterQuiet = 0;
+    // First-move cutoffs where that first move came from the TT (the hash
+    // move), rather than from the previous PV or plain ordering.
+    uint64_t byHashMove = 0;
+    // Cutoffs at nodes where the hash move went first, whichever move then
+    // cut: byHashMove / hashMoveFirst is how often the hash move, when
+    // there is one, is the refutation.
+    uint64_t hashMoveFirst = 0;
 
     CutoffCounts &operator+=(const CutoffCounts &o) {
         cutoffs += o.cutoffs;
@@ -61,6 +75,8 @@ struct CutoffCounts {
         lateQuiet += o.lateQuiet;
         byKiller += o.byKiller;
         lateQuietAfterQuiet += o.lateQuietAfterQuiet;
+        byHashMove += o.byHashMove;
+        hashMoveFirst += o.hashMoveFirst;
         return *this;
     }
 };
@@ -82,6 +98,7 @@ struct SearchResult {
     bool hasMove = false;
     uint64_t nodes = 0;
     CutoffStats stats;  // filled in by alpha-beta searches only
+    TTStats ttStats;    // this search's share of the table's counters
 };
 
 // Full-width negamax, no pruning, no move ordering -- the trusted
@@ -97,13 +114,19 @@ SearchResult negamaxReference(BitBoard board, int depth);
 // first among the root's legal moves (the previous iteration's best move,
 // during iterative deepening): the cheapest move-ordering gain, and the
 // only ordering this phase does.
-SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering = nullptr);
+//
+// `tt`, if given, is used (and filled) by the search; nullptr searches
+// without one. Either way the score must match the reference at depths
+// 1-4 -- see DESIGN.md for why a TT can't change it there.
+SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering = nullptr,
+                       TranspositionTable *tt = nullptr);
 
 // Iterative deepening from depth 1 to `depth` with no clock -- the same
 // search think() plays with (including move ordering carried from one
 // iteration to the next), minus time management. What `bench` measures,
 // so an ordering change that only pays off across iterations still shows
-// up in the bench node count.
-SearchResult iterativeDeepening(BitBoard board, int depth);
+// up in the bench node count. `tt` as for alphaBeta(); bench passes one,
+// cleared before each position.
+SearchResult iterativeDeepening(BitBoard board, int depth, TranspositionTable *tt = nullptr);
 
 }  // namespace Search

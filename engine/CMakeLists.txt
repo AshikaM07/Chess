@@ -19,6 +19,7 @@ add_library(engine_core
     src/zobrist.cpp
     src/eval.cpp
     src/search.cpp
+    src/tt.cpp
     src/uci.cpp
     src/bench.cpp
 )

@@ -14,7 +14,10 @@ many of the positions it plays a different move in. A fixed-depth search
 is deterministic, so this separates "changes which move is played" from
 "changes how fast it gets there", which an SPRT can't. Engines are driven
 interactively (wait for each bestmove before the next go), since a new
-"go" stops any search still running.
+"go" stops any search still running. Each position starts with
+"ucinewgame", so an engine with a transposition table can't carry entries
+from one unrelated position into the next. Also reports each engine's
+total nodes (from its last "info depth" line per position).
 """
 import re
 import subprocess
@@ -30,18 +33,23 @@ def bench_fens():
 
 def best_moves(engine, fens, depth):
     proc = subprocess.Popen([engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-    moves = []
+    moves, nodes = [], 0
     for fen in fens:
-        proc.stdin.write(f"position fen {fen}\ngo depth {depth}\n")
+        proc.stdin.write(f"ucinewgame\nposition fen {fen}\ngo depth {depth}\n")
         proc.stdin.flush()
+        last_nodes = 0
         for line in proc.stdout:
+            if line.startswith("info depth"):
+                fields = line.split()
+                last_nodes = int(fields[fields.index("nodes") + 1])
             if line.startswith("bestmove"):
                 moves.append(line.split()[1])
+                nodes += last_nodes
                 break
     proc.stdin.write("quit\n")
     proc.stdin.flush()
     proc.wait()
-    return moves
+    return moves, nodes
 
 
 def main():
@@ -56,8 +64,10 @@ def main():
     results = {e: best_moves(e, fens, depth) for e in engines}
     ref = engines[0]
     print(f"depth {depth}, {len(fens)} positions, reference: {Path(ref).name}")
+    for e in engines:
+        print(f"  {Path(e).name:20s} {results[e][1]:>12,} nodes")
     for e in engines[1:]:
-        diff = [i for i, (a, b) in enumerate(zip(results[ref], results[e])) if a != b]
+        diff = [i for i, (a, b) in enumerate(zip(results[ref][0], results[e][0])) if a != b]
         print(f"  {Path(e).name:20s} plays a different move in {len(diff):2d}/{len(fens)} positions"
               + (f"  (positions {diff})" if diff else ""))
 

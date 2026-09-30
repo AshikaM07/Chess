@@ -11,6 +11,11 @@
 //
 // Also logs the node ratio (reference / alpha-beta) per depth. It should
 // grow with depth; a flat or shrinking ratio points at a pruning bug.
+//
+// Weeks 7-8: the same checks with a transposition table, for a single
+// fixed-depth search and for iterative deepening (entries carried across
+// iterations), each with a fresh table. At depths 1-4 a TT can't change
+// the score at all (DESIGN.md explains why), so it must match exactly.
 #include <gtest/gtest.h>
 #include <chrono>
 #include <cstdio>
@@ -43,7 +48,9 @@ int referenceScoreOfMove(BitBoard board, const Move &move, int depth) {
 
 TEST(SearchDifferential, AlphaBetaMatchesReferenceAcrossBenchPositions) {
     for (int depth = 1; depth <= 4; depth++) {
-        uint64_t totalRefNodes = 0, totalAbNodes = 0;
+        uint64_t totalRefNodes = 0, totalAbNodes = 0, totalTTNodes = 0, ttCutoffs = 0;
+        double ttMs = 0;
+        Search::TranspositionTable tt(4);
         int sameMove = 0, tiedMove = 0;
         double refMs = 0, abMs = 0, checkMs = 0;
 
@@ -62,15 +69,26 @@ TEST(SearchDifferential, AlphaBetaMatchesReferenceAcrossBenchPositions) {
             refMs += msBetween(t0, t1);
             abMs += msBetween(t1, t2);
 
-            ASSERT_EQ(ab.score, ref.score);
-            ASSERT_EQ(ab.hasMove, ref.hasMove);
-            if (ref.hasMove) {
-                if (ab.bestMove == ref.bestMove) {
+            tt.clear();
+            auto t4 = Clock::now();
+            Search::SearchResult abTT = Search::alphaBeta(board, depth, nullptr, &tt);
+            ttMs += msBetween(t4, Clock::now());
+            tt.clear();
+            Search::SearchResult idTT = Search::iterativeDeepening(board, depth, &tt);
+
+            for (auto [label, res] : {std::pair{"alpha-beta", &ab}, std::pair{"alpha-beta+TT", &abTT},
+                                      std::pair{"iterative deepening+TT", &idTT}}) {
+                SCOPED_TRACE(label);
+                ASSERT_EQ(res->score, ref.score);
+                ASSERT_EQ(res->hasMove, ref.hasMove);
+                EXPECT_EQ(res->ttStats.hashMoveIllegal, 0u);
+                if (!ref.hasMove) continue;
+                if (res->bestMove == ref.bestMove) {
                     sameMove++;
                 } else {
                     auto t3 = Clock::now();
-                    EXPECT_EQ(referenceScoreOfMove(board, ab.bestMove, depth), ref.score)
-                        << "alpha-beta picked " << moveToUCI(ab.bestMove)
+                    EXPECT_EQ(referenceScoreOfMove(board, res->bestMove, depth), ref.score)
+                        << label << " picked " << moveToUCI(res->bestMove)
                         << ", which doesn't achieve the reference score (reference picked "
                         << moveToUCI(ref.bestMove) << ")";
                     checkMs += msBetween(t3, Clock::now());
@@ -80,15 +98,20 @@ TEST(SearchDifferential, AlphaBetaMatchesReferenceAcrossBenchPositions) {
 
             totalRefNodes += ref.nodes;
             totalAbNodes += ab.nodes;
+            totalTTNodes += abTT.nodes;
+            ttCutoffs += abTT.ttStats.cutoffs;
         }
 
         double ratio = totalAbNodes > 0 ? static_cast<double>(totalRefNodes) / totalAbNodes : 0.0;
         std::printf(
             "depth %d: reference=%llu nodes, alpha-beta=%llu nodes, ratio=%.2fx "
-            "(best move: %d identical, %d different-but-equal)\n"
-            "         time: reference %.0f ms, alpha-beta %.0f ms, tie checks %.0f ms\n",
+            "(best move over 3 searches: %d identical, %d different-but-equal)\n"
+            "         with TT: %llu nodes, %llu TT cutoffs\n"
+            "         time: reference %.0f ms, alpha-beta %.0f ms, alpha-beta+TT %.0f ms, "
+            "tie checks %.0f ms\n",
             depth, static_cast<unsigned long long>(totalRefNodes),
-            static_cast<unsigned long long>(totalAbNodes), ratio, sameMove, tiedMove, refMs, abMs,
-            checkMs);
+            static_cast<unsigned long long>(totalAbNodes), ratio, sameMove, tiedMove,
+            static_cast<unsigned long long>(totalTTNodes),
+            static_cast<unsigned long long>(ttCutoffs), refMs, abMs, ttMs, checkMs);
     }
 }
