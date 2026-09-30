@@ -1037,7 +1037,7 @@ a local signal, the premise for keeping it within a game. But it isn't
 confirmation: history's effect is small everywhere, and "keep across
 moves" vs. "reset every search" has never been directly tested.
 
-**Next experiment (not run yet):** apply history everywhere except the
+**Next experiment (run; see the diagnostic entry below):** apply history everywhere except the
 root, where quiet moves would keep generation order. That leaves which
 tied move gets played unchanged from step 3, while interior nodes still
 get history's (small) node savings. If tie-breaking is the cause, this
@@ -1053,3 +1053,79 @@ search speed. It also decides *which move is played* whenever several
 moves tie, and with a material-only eval, ties are the norm. An ordering
 change can make the search a bit faster and the play clearly worse. The
 node count can't see that; the SPRT and the games themselves can.
+
+## 2026-09-30 — Weeks 5-6, diagnostic: history with the root excluded
+
+**Framing: a confirmation test of the tie-breaking explanation, not a fix.**
+Nothing here is merged. The question was whether step 4's −21 Elo came
+from history changing *which tied root move is played*, rather than from
+anything history does inside the tree.
+
+**Change (branch `experiment/history-heuristic`, `f74f766`):** one line.
+At ply 0, quiet moves score 0 instead of their history value, so root
+moves tie-break in generation order exactly as in step 3. Every other ply
+still uses history. Bench, depth 5: 2,250,753 nodes (step 4: 2,250,731;
+`main`: 2,258,274).
+
+**Prediction if tie-breaking is the cause:** this variant plays the same
+moves as step 3, its games look like step 3's, and the Elo loss goes away.
+If the loss came from history inside the tree, it would persist.
+
+**Result 1: which move gets played (fixed depth 5, deterministic).**
+New tool `tools/compare_bestmoves.py` searches each position with every
+engine at a fixed depth and counts where the chosen move differs from the
+reference (step 3).
+
+| Positions | Step 4 differs | Step 4, root excluded, differs |
+|---|---|---|
+| 50 bench positions | 0/50 (1/50 at depth 6) | 0/50 (0/50 at depth 6) |
+| 400 positions from the step-4 SPRT games | **87/400 (22%)** | **0/400** |
+
+The bench positions almost missed the effect. Most of them are lopsided
+(44 come from a random-move game), so they rarely contain equal-score ties.
+Positions sampled from real games (plies 16/30/50/70, deduplicated) are
+full of ties, and there history changes the played move more than one time
+in five. Lesson: bench measures search effort, and it isn't a sample of the
+positions the engine actually plays.
+
+**Result 2: SPRT vs. step 3, `[-3, 1]` ("not harmful"), `10+0.1`.**
+- **Elo +3.65 ± 5.68 after 4,000 games (game cap, 65 minutes), LLR 1.05
+  (35.6%), inconclusive. 0 time losses.**
+- The interval is −2.0 to +9.3: the midpoint is above zero and the
+  interval leans positive. Pentanomial: [51, 340, 1168, 398, 43].
+- For comparison, step 4 was −20.7 ± 9.3 against the same base.
+
+**Result 3: what the games look like** (`tools/pgn_stats.py`, same 4,000
+games):
+
+| Share of moves | Step 3 | Step 4 | Step 4, root excluded |
+|---|---|---|---|
+| Pawn moves | 30.0% | 20.8% | **29.7%** |
+| King moves | 13.1% | 19.8% | **12.8%** |
+| Moving a piece straight back | 5.6% | 4.7% | 4.7% |
+
+(The step 3 column is from the step-4 match. Step 3's own figures in this
+match were 29.6% pawn and 13.2% king moves.)
+
+**Conclusion: confirmed.** Taking history away at the root alone brought
+the played moves back in line with step 3 (0/400 differ), brought the move
+style back, and removed the whole −21 Elo. So step 4's loss came from
+history deciding root tie-breaks, not from history's effect on the search
+itself.
+
+**Why this isn't adopted as the fix.** It works by *hiding* the problem.
+Step 3's root tie-breaking is also arbitrary; generation order just happens
+to favor pawn pushes, which suits a material-only eval. The +3.65 isn't
+evidence that history helps either. The root-excluded variant plays
+step 3's moves in fixed-depth searches, and its node saving (0.3%) is
+smaller than history's per-node cost (about 3%), so a real gain of that
+size has no mechanism behind it. Read it as "no harm", which is what
+`[-3, 1]` asked, not as a win. The real problem is that the eval can't tell
+tied moves apart. A root special-case would only mask it until the eval
+improves, and then history should be re-tested properly.
+
+**Decision:** stays on the branch. History will be re-tested once the eval
+breaks ties (piece-square tables), where a quiet move's ordering no longer
+decides which move is played. `main` gains only `tools/compare_bestmoves.py`
+(with `--fens` for sampled positions). Bench on `main` is unchanged at
+2,258,274.
