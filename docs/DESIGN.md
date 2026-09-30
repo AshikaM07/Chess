@@ -3,6 +3,86 @@
 Why things are built the way they are, not what they do — the code and
 `docs/LOG.md` cover the what. One entry per decision that wasn't obvious.
 
+## Transposition table: entry layout and replacement policy
+
+Decided before writing the code (Weeks 7-8).
+
+**Entry, 16 bytes:** the full 64-bit Zobrist key, the best move (16
+bits), the score (16 bits), the depth searched (8 bits), and the bound
+type (exact, lower or upper; 8 bits). A 16-byte entry holds the full key
+at no extra cost: the key, move, score, depth and bound come to 14 bytes,
+and alignment pads that to 16 anyway. Storing only part of the key saves
+space only when entries are packed into multi-entry buckets, which is its
+own later optimization. With the full key, a false hit needs two
+positions with identical 64-bit keys, about 1 in 2^64 per probe. So a
+"collision" in the stats means the slot held a *different* position,
+which is detected and treated as a miss.
+
+64 MB = 4,194,304 entries (a power of two, so the index is `key & mask`).
+
+**Replacement policy: always replace.** Every store overwrites whatever
+is in its slot. The alternative, replace only if the new entry is at
+least as deep (with an age field so stale deep entries eventually go), keeps
+valuable deep entries around longer. But it's more bookkeeping, and it
+answers a different question: *how* to manage the table, not whether a
+table helps at all. Always-replace is the simplest correct policy and
+favors recent positions, which are the ones the search is most likely to
+revisit. Its known weakness is evicting a deep entry for a shallow one.
+So replace-if-deeper will be SPRT-tested as its own experiment, against
+this baseline, rather than mixed into the question "does a TT help?"
+
+One refinement inside always-replace: a fail-low node (every move failed
+to raise alpha) has no meaningful best move, since in a fail-soft search
+its "best" is just the least-bad upper bound. Such a store saves no move,
+and if the slot already holds the *same* position, its old move is kept.
+Otherwise a fail-low re-search would wipe out a perfectly good hash
+move.
+
+**Use at a node** (depth 1 or more; leaves just evaluate):
+- A hit with stored depth >= remaining depth can end the node: an exact
+  score always, a lower bound if it is >= beta, an upper bound if it is
+  <= alpha. Never at the root, which always searches its moves so it
+  always has a move to play.
+- Otherwise the stored move is tried first. The previous iteration's PV
+  move, when on the PV, still goes first. At PV nodes the two are almost
+  always the same move.
+
+**Why exact-match differential testing still works (at depths 1-4).** A
+deeper entry reused at a shallower need gives a *different* (usually
+better-informed) score than a fixed-depth search. So in general, a TT
+search doesn't return exactly the fixed-depth score. That can only
+happen when the same position occurs at two different plies of one
+search (same ply means same remaining depth). Returning to a position requires both sides to move away and
+back, so the two plies are at least 4 apart. At root depth <= 4, the later
+occurrence is a leaf, which never probes. So at depths 1-4, every usable
+hit has exactly the depth needed, and the score must match
+`negamaxReference` exactly, just as without a TT. At depth 5+ it
+legitimately may not. The same argument covers iterative deepening:
+entries left by iteration d-1 are one ply too shallow to be reused at
+the same ply in iteration d.
+
+**Mate scores are stored relative to the node, not the root.** A search
+scores "mated at ply p" as `-(MATE_SCORE - p)`, counted from the root.
+The same position reached at a different ply, or searched later from a
+new root, is a different distance from *that* root. On store, a mate
+score is shifted by the node's ply so it means "mate k plies from this
+node". On load, it's shifted back by the probing node's ply. Non-mate
+scores don't depend on ply and pass through unchanged.
+
+**Lifetime:** the table persists across moves within a game (entries
+from the previous move's search are exactly the subtree the next search
+starts in) and is cleared on `ucinewgame`. Like the history table on the
+experiment branch, it is owned by the UCI loop and passed into `think()`.
+The search itself carries no hidden state from one call to the next, and
+a test can hand it a fresh table. Size is set with the UCI `Hash` option
+(default 64).
+
+**No repetition or fifty-move detection in search yet**, so no score
+depends on the path to a position, and a TT score can be reused wherever
+the position recurs. When repetition detection arrives, that stops being
+true: the same position can be a draw on one path and not another. Then
+this needs revisiting.
+
 ## Move ordering also decides which move is played
 
 In theory, move ordering only affects speed: alpha-beta returns the same
