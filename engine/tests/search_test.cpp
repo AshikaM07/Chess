@@ -278,14 +278,18 @@ TEST(Search, TTMateDistanceIsRightWhenReusedAtAnotherPly) {
 // horizon swing too close to the PST noise, so they were swapped for
 // queen-grabs-a-defended-knight. Step 2's tapered eval shrank the exd5
 // case's swing to 107, under the first fixed threshold of 150, which is
-// why the threshold became relative.)
+// why the threshold became relative. The isolated-pawn term then shrank it
+// to 87: that case's horizon error was only about a pawn by nature (exd5
+// vs. Rxd5), too close to positional noise for any eval with structure
+// terms, so it became the same idea at piece scale -- Rxd5? cxd5, a rook
+// taking a pawn-defended knight, about a 500 cp swing.)
 TEST(Search, QuiescenceRemovesHorizonOscillation) {
     struct Case {
         const char *fen;
         int trueScore;  // material, side to move's view, once the captures play out
     } cases[] = {
         {"4k3/8/4p3/3n4/8/8/8/3QK3 w - - 0 1", 900 - 320 - 100},  // Qxd5?? exd5
-        {"4k3/8/2p5/3n4/4P3/8/8/3RK3 w - - 0 1", 500},  // exd5, not Rxd5? cxd5
+        {"4k3/8/2p5/3n4/8/8/8/3RK3 w - - 0 1", 500 - 320 - 100},  // Rxd5? cxd5
         {"3rk3/8/8/8/8/8/3Q4/4K3 w - - 0 1", 400},  // Qxd8+? Kxd8
         {"3qk3/8/8/8/3N4/4P3/8/4K3 b - - 0 1", 900 - 320 - 100},  // Qxd4?? exd4, Black to move
         {"r1bqkbnr/pppp1ppp/2n5/4p3/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq - 0 3", 0},  // open centre

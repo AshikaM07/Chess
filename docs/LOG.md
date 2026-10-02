@@ -1867,3 +1867,64 @@ term that works exactly as designed can still lose, if what it
 discourages is often the right move. A static penalty can't see *why* a
 structure arose. The check that found this was the recapture-choice
 count, not the doubled-pawn count.
+
+## 2026-10-03 — Weeks 9-10, pawn structure 2: isolated pawns (kept, flat)
+
+**Change:** −10 middlegame / −20 endgame per pawn with no friendly pawn
+on either adjacent file, tapered. It lives in the pawn hash table, which
+comes to `main` with this term (verified with the doubled-pawn
+experiment; the doubled term itself stays on its branch).
+
+**Tests:**
+- **Pawn hash** (cached = from-scratch) passes again on 61,403 positions.
+- **Judgments:** two isolated pawns are worse than one, and one worse
+  than none; an isolated file with two pawns counts both; Black's
+  isolated pawns help White. In a pawn ending, the full eval prefers
+  c2+d2 to c2+e2, even though PeSTO's endgame table rates c2+e2 slightly
+  higher (21 vs. 18).
+- **Planted bug:** checking only the left-hand neighbour file is caught
+  by the judgments.
+- **Mirror symmetry** still holds exactly.
+- **Horizon test, one case replaced:** the isolated term shrank the exd5
+  case's swing without quiescence to 87 cp, under the 100 cp floor. Its
+  relative margin still held: 87 vs. 22 with quiescence, more than 3x.
+  That case's horizon error is only about a pawn by nature, so it keeps
+  colliding with every structural term. It became the same idea at piece
+  scale (Rxd5? cxd5, a rook taking a pawn-defended knight): 348 cp of
+  swing without quiescence vs. 34 with. The test comment keeps the
+  history of these changes.
+
+**Bench:** 3,145,320 → **3,258,829**, with nodes per second unchanged
+(2.27M).
+
+**SPRT vs. main, `[0, 5]`, `10+0.1`: Elo +2.0 ± 7.6 at the 4,000-game
+cap, inconclusive (LLR 0.06). 0 time losses.** Interval about −5.6 to
++9.6, LOS 70%, pentanomial [112, 503, 774, 472, 139]. All games ended
+normally, with equal depth and time (5.36 vs. 5.37 plies, 0.204s).
+
+**Decision: kept,** under the standing rule: the midpoint is above zero
+and the interval leans (slightly) non-negative. Practically it's flat:
+no harm, and it brings the verified pawn hash into `main` for passed
+pawns.
+
+**Mechanism:** a big structural effect for almost no Elo. Per engine,
+after its own moves:
+
+| | Main | Isolated term |
+|---|---|---|
+| Own isolated pawns | 1.32 | **0.44** |
+| Opponent's isolated pawns | 0.43 | **1.31** |
+
+The engine has a third as many isolated pawns, and its opponents three
+times as many. That's a large, real structural change, almost exactly
+paid for elsewhere: the doubled-pawn pattern again, but breaking even
+instead of losing. Most likely the weight is too large for what an
+isolated pawn costs on top of PeSTO's pawn tables, so the engine buys
+structure with something more valuable. That is precisely a weight
+question, and goes on the list for Week 15's Texel tuning, with doubled
+pawns.
+
+**Running tally for pawn structure:** doubled −13 (rejected), isolated
++2 (kept, flat). Both terms change behaviour strongly, and neither pays
+much at hand-picked weights. Passed pawns are next; their value is
+mostly in the endgame, which the tapered eval now handles.

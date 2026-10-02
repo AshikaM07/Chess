@@ -199,3 +199,83 @@ TEST(Eval, TaperedKingJudgmentFlipsSmoothlyWithPhase) {
     EXPECT_LT(first, -30) << "middlegame: the castled king should be clearly better";
     EXPECT_GT(last, 30) << "endgame: the central king should be clearly better";
 }
+
+// Pawn hash: cached must equal from-scratch -- the same check as
+// incremental Zobrist vs. a full recompute, for a different cache. Every
+// position in a depth-2 tree under each bench position, through a normal
+// table and through a 4-entry table that's overwritten constantly, against
+// the eval with the cache bypassed. The test also requires that both
+// tables were actually hit and the tiny one actually overwritten, so it
+// can't pass by never exercising the cache.
+TEST(Eval, PawnHashCachedEqualsFromScratch) {
+    Eval::PawnTable normal, tiny(2);
+    int positions = 0;
+    auto check = [&](const BitBoard &b) {
+        int scratch = Eval::evaluate(b, nullptr);
+        ASSERT_EQ(Eval::evaluate(b, &normal), scratch) << b.toFEN();
+        ASSERT_EQ(Eval::evaluate(b, &tiny), scratch) << b.toFEN();
+        positions++;
+    };
+    for (const std::string &fen : kBenchPositions) {
+        BitBoard b;
+        ASSERT_TRUE(b.setFromFEN(fen));
+        check(b);
+        for (const Move &m1 : b.generateLegalMoves()) {
+            b.makeMove(m1);
+            check(b);
+            for (const Move &m2 : b.generateLegalMoves()) {
+                b.makeMove(m2);
+                check(b);
+                b.unmakeMove();
+            }
+            b.unmakeMove();
+        }
+    }
+    std::printf("  %d positions: normal table %llu/%llu hits; 4-entry table %llu/%llu hits, "
+                "%llu overwrites\n",
+                positions, static_cast<unsigned long long>(normal.hits),
+                static_cast<unsigned long long>(normal.probes),
+                static_cast<unsigned long long>(tiny.hits),
+                static_cast<unsigned long long>(tiny.probes),
+                static_cast<unsigned long long>(tiny.overwrites));
+    EXPECT_GT(normal.hits, normal.probes / 2) << "pawn structure barely repeats? cache unused";
+    EXPECT_GT(tiny.hits, 0u);
+    EXPECT_GT(tiny.overwrites, 0u);
+}
+
+// A zeroed slot doubles as the entry for "no pawns" (score 0), so probing a
+// pawnless position on a fresh table is a hit, and a correct one.
+TEST(Eval, PawnHashEmptySlotIsThePawnlessEntry) {
+    Eval::PawnTable t;
+    Eval::PawnScore s = t.probe(0, 0);
+    EXPECT_EQ(s.mg, 0);
+    EXPECT_EQ(s.eg, 0);
+    EXPECT_EQ(t.hits, 1u);
+}
+
+// Isolated pawns. Pawn-only judgments use pawnStructure() directly; the
+// full-eval one compares c2+e2 (both isolated) with c2+d2 (connected) in a
+// pawn ending -- PeSTO's endgame table actually rates c2+e2 slightly
+// higher (21 vs 18), so the eval only prefers the connected pair if the
+// term is doing its job.
+TEST(Eval, IsolatedPawnJudgments) {
+    auto bb = [](std::initializer_list<const char *> squares) {
+        uint64_t b = 0;
+        for (const char *s : squares) b |= uint64_t{1} << strToSquare(s);
+        return b;
+    };
+    Eval::PawnScore twoIsolated = Eval::pawnStructure(bb({"c2", "e2"}), 0);
+    Eval::PawnScore connected = Eval::pawnStructure(bb({"c2", "d2"}), 0);
+    Eval::PawnScore oneIsolated = Eval::pawnStructure(bb({"a2", "c2", "d2"}), 0);
+    EXPECT_LT(twoIsolated.eg, oneIsolated.eg);
+    EXPECT_LT(oneIsolated.eg, connected.eg);
+    EXPECT_LT(twoIsolated.mg, connected.mg);
+    EXPECT_EQ(connected.mg, 0);  // no isolated pawn, no penalty
+    // An isolated queen pawn counts once per pawn on its file.
+    EXPECT_LT(Eval::pawnStructure(bb({"d4", "d3"}), 0).eg, Eval::pawnStructure(bb({"d4"}), 0).eg);
+    // Black's isolated pawns help White.
+    EXPECT_GT(Eval::pawnStructure(0, bb({"a7", "c7"})).eg, 0);
+
+    EXPECT_GT(evalOf("4k3/8/8/8/8/8/2PP4/4K3 w - - 0 1") - evalOf("4k3/8/8/8/8/8/2P1P3/4K3 w - - 0 1"),
+              10);
+}
