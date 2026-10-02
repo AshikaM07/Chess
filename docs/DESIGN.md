@@ -296,6 +296,12 @@ make progress. The history heuristic lost 21 Elo largely by replacing it
 (see docs/LOG.md, Weeks 5-6 step 4). A positional evaluation should make
 this much less of an issue, since it breaks most of these ties on merit.
 
+**Resolved in Weeks 9-10:** with PeSTO's tapered tables, the same history
+code changes the played move in 5 of 400 real-game positions instead of
+87 (history table carried between positions in both cases), and it went
+from −21 Elo to about +8 (kept). Quiet-move ordering is mostly a speed
+question again.
+
 ## Choosing SPRT bounds: "clearly better" vs. "not harmful"
 
 An SPRT answers a yes/no question, and the bounds pick which question.
