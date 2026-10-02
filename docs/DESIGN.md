@@ -3,6 +3,71 @@
 Why things are built the way they are, not what they do — the code and
 `docs/LOG.md` cover the what. One entry per decision that wasn't obvious.
 
+## Evaluation (Weeks 9-10): sources, order, and how an eval gets tested
+
+Decided before writing the code.
+
+**Piece-square tables come from PeSTO, copied, not hand-guessed or typed
+from memory.** These are Ronald Friederich's Texel-tuned tables from his
+engines RofChade and PeSTO. They were taken from the reference code on
+the Chess Programming Wiki page "PeSTO's Evaluation Function"
+(https://www.chessprogramming.org/PeSTO%27s_Evaluation_Function, itself
+from Pawel Koziol's port into TSCP). The page was downloaded on
+2026-10-02 and the tables extracted by script, not retyped: 768 numbers
+are too many to trust to transcription. `engine/src/pst_tables.h` says
+where they came from. Guessing values would mostly reinvent ones that
+Texel tuning (Week 15) will retune anyway.
+- **Orientation:** PeSTO's tables run from a8 (index 0) to h1. On this
+  board a1 = 0, so a white piece on square s reads entry s^56, and a black
+  piece on s reads entry s.
+
+**Material stays as it is** (100/320/330/500/900); only the PST *deltas*
+are added. PeSTO's own material values (82/337/365/477/1025 middlegame)
+were tuned together with its tables. Swapping them in now would bundle a
+material change into the PST step, so a result couldn't be attributed.
+Material gets retuned as a whole in Week 15.
+
+**Order, one SPRT each:**
+1. Middlegame PSTs alone, used at every stage of the game.
+2. Tapered eval: add the endgame tables and blend them by game phase,
+   using PeSTO's phase weights (minor 1, rook 2, queen 4; 24 = all
+   pieces on).
+3. Then pawn structure (with its pawn hash), king safety and mobility,
+   the bishop pair, and rooks on open files.
+
+Splitting 1 from 2 is what lets the blend itself be measured. Without
+it, the PST SPRT would really be testing "PSTs plus tapering".
+
+**Testing an eval: judgments, not an oracle.** Search features had a
+reference to match exactly, because they must not change the answer.
+An eval change exists *to* change the answer, so there's nothing to
+match. Two kinds of check replace it:
+1. **Colour-mirror symmetry, which is exact.** Mirror the board top to
+   bottom, swap the colours, and give the move to the other side. The
+   eval from the side to move's view must be *identical*, for every
+   position. This catches the classic PST bug of a table read from the
+   wrong side, and any term that treats the colours differently. It runs
+   on all bench positions and their mirrors, so any asymmetric term
+   added later fails at once.
+2. **Textbook judgments: sign and rough size, not exact values.** These
+   are positions with a known right answer:
+   - a knight in the centre is better than one in the corner;
+   - a pawn on the 7th is worth more than one on the 2nd;
+   - in the middlegame the king belongs on its back rank, in the
+     endgame in the centre;
+   - later: a bishop pair, an isolated pawn, a passed pawn on the 6th.
+
+   The tests assert direction and a sensible range, so retuning (Week
+   15) won't break them, while a sign error or a factor-of-ten mistake
+   will.
+
+**Tests that assumed material-only eval change, deliberately.** The
+step-2 horizon test asserts exact material scores (700, 400, ...). With
+PSTs, deeper searches find small positional differences, so it becomes:
+"with quiescence the score stays within a pawn of the material outcome
+at every depth; without it, it swings by at least a pawn". That is still
+the horizon effect it tests, at the resolution the new eval allows.
+
 ## Transposition table: entry layout and replacement policy
 
 Decided before writing the code (Weeks 7-8).
