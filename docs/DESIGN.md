@@ -125,6 +125,52 @@ terms its score is identically zero and there's nothing to cache yet.
 The judgment tests follow the PST pattern: sign and ordering, not exact
 values. Mirror symmetry covers every new term automatically.
 
+## Passed pawns: rank-based only, phase-scaled, verified before the SPRT
+
+Decided before writing the code (Weeks 9-10, pawn structure 3).
+
+**Definition:** a pawn is passed when no enemy pawn stands ahead of it on
+its own file or either adjacent file. Enemy pawns beside or behind it
+don't count.
+
+**Bonus:** by the pawn's rank counted from its own side (2nd through
+7th), growing steeply. Conventional starting values, untuned (Week 15):
+
+| Rank (own side) | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|
+| Middlegame | 5 | 10 | 15 | 25 | 40 | 60 |
+| Endgame | 10 | 20 | 35 | 60 | 100 | 150 |
+
+The endgame column is what matters: a passed pawn is often decisive with
+the pieces gone and nearly irrelevant in a crowded middlegame. So it's
+tapered like every other term, and this time the taper is the point.
+
+**Deliberate scope limit: no king distance.** Whether a passed pawn is
+actually dangerous depends a lot on whether the defending king can catch
+it ("the square of the pawn"), whether it's blocked by a piece, and
+whether it's supported. None of that is in this term. It's a rank bonus,
+nothing else, and it depends only on pawns, so it lives in the pawn hash.
+King-distance logic needs the kings' squares, so it would sit outside
+the pawn hash. It's a separate, later term, not an oversight here. The
+judgment tests are written so they don't need that reasoning: kings are
+placed where they don't decide anything.
+
+**Verify the phase scaling before trusting the SPRT.** A passed-pawn term
+whose phase scaling were broken would show the same signature as the
+isolated-pawn term (behaviour changes, Elo flat). Here that would be a
+bug, not a tuning question. So before the SPRT, an eval-level check like
+the king test: the same white passed pawn on e5, in otherwise symmetric
+positions from all pieces (phase 24) down to bare kings (phase 0).
+Compare "the pawn is passed" (a black pawn on h7) with "it isn't" (a
+black pawn on d7, ahead on an adjacent file); everything else is equal.
+The difference must rise steadily as material comes off, from about the
+middlegame bonus to about the endgame bonus.
+
+**Expectation:** by the pattern of the last two terms, a correct passed
+pawn term can still land flat at untuned weights. A flat result gets
+read mechanism-first (does the engine now push and value passers?),
+magnitude later, in Week 15.
+
 ## Transposition table: entry layout and replacement policy
 
 Decided before writing the code (Weeks 7-8).
