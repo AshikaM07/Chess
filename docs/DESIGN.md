@@ -149,6 +149,71 @@ The gap that's left, and it's logged: on sharp, crowded positions,
 link 2 only holds by inference. The old no-quiescence comparison stays
 too, through a switch that turns quiescence off.
 
+## SEE: what it prunes, and why pruned quiescence can't match the unpruned oracle
+
+Decided before writing the code (Weeks 7-8, step 3).
+
+**SEE (static exchange evaluation)** predicts the material result of a
+capture by playing out only the exchange on the target square, each
+side recapturing with its least valuable attacker, either side free to
+stop when continuing would lose more. It's the standard swap-list
+algorithm:
+- **X-rays:** as each attacker leaves the square, sliders lined up behind
+  it join in. Attackers are recomputed through the magic lookups with
+  that attacker removed from the occupancy.
+- **The king** may recapture only if the other side has nothing left
+  attacking the square.
+- **Pins** are ignored: SEE uses pseudo-legal attacks, as is usual,
+  since checking legality for every hypothetical recapture would cost
+  more than SEE saves. A pinned defender therefore counts as a defender.
+- **Promotions during the exchange** aren't modeled.
+
+**The pruning rule:** in quiescence, when not in check, a capture whose
+SEE is negative (it loses material on that square) is skipped. Equal
+trades (SEE 0) are still searched, and so are promotions (they aren't
+pruned at all). The main search is unchanged: SEE doesn't prune or
+reorder there in this step.
+
+**Pruned quiescence is not expected to return the same value as
+unpruned quiescence.** The review suggested holding SEE-pruned
+quiescence to the existing oracle's exact score, on the grounds that
+excluding a losing capture shouldn't change the evaluation. In general it
+does. SEE only sees one square, and a capture that loses on its square
+can still be the best move in the capture tree:
+- it gives check, and the in-check search finds a mate behind it;
+- it removes an overloaded defender, and the recapture leaves another
+  piece hanging, which the next capture takes.
+
+Pruning trades that accuracy for speed. That's the bet SEE makes, and
+the SPRT decides whether it pays. An exact-match test against the
+*unpruned* oracle would fail on correct code. Loosening it until it
+passes would test nothing.
+
+**So the check splits into three parts:**
+1. **SEE itself** against an exact one-square reference: a brute-force
+   minimax over *legal* captures on the target square only, by
+   make/unmake, where either side may stop. Where they differ, every
+   difference has to come from one of SEE's documented simplifications
+   (pins, promotions inside the exchange). Each difference is printed
+   and classified, not waved through.
+2. **Pruned quiescence** against the same textbook reference
+   quiescence, given the same pruning rule. This is the existing oracle
+   with a switch, not a new one. It checks that the engine implements
+   "skip negative-SEE captures" correctly, exactly as before. Bug
+   injection goes here too: planting a wrong threshold, or pruning while
+   in check, must fail.
+3. **What pruning changes,** measured and not asserted: how often the
+   pruned and unpruned quiescence values differ, on bench and on the 46
+   sharp real-game positions. That's the price of the speed, and it goes
+   into the log.
+
+**What's expected:** mostly a node-count story. The cost should fall
+most on the sharp positions that quiescence made expensive (up to 14x on
+bench), so those get measured on their own, not just in the bench
+average. The Elo effect could go either way: fewer nodes buy depth, and
+the occasional pruned sacrifice costs accuracy. A large Elo jump gets
+the harness checked before it's believed.
+
 ## Move ordering also decides which move is played
 
 In theory, move ordering only affects speed: alpha-beta returns the same
