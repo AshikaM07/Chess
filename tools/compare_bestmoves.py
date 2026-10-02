@@ -1,7 +1,7 @@
 """Compare the move two or more UCI engines play at a fixed depth, position
 by position, over the bench positions.
 
-Usage: python tools/compare_bestmoves.py [--fens FILE] DEPTH ENGINE1 ENGINE2 [...]
+Usage: python tools/compare_bestmoves.py [--no-newgame] [--fens FILE] DEPTH ENGINE1 ENGINE2 [...]
 
 Positions default to the 50 bench positions; --fens takes one FEN per
 line instead. That matters: the bench positions are mostly imbalanced
@@ -15,7 +15,8 @@ is deterministic, so this separates "changes which move is played" from
 "changes how fast it gets there", which an SPRT can't. Engines are driven
 interactively (wait for each bestmove before the next go), since a new
 "go" stops any search still running. Each position starts with
-"ucinewgame", so an engine with a transposition table can't carry entries
+"ucinewgame" (unless --no-newgame), so an engine with a transposition
+table or a history table can't carry state
 from one unrelated position into the next. Also reports each engine's
 total nodes (from its last "info depth" line per position).
 """
@@ -31,11 +32,12 @@ def bench_fens():
     return re.findall(r'^\s*"([^"]+)",\s*$', BENCH_HEADER.read_text(), re.M)
 
 
-def best_moves(engine, fens, depth):
+def best_moves(engine, fens, depth, newgame=True):
     proc = subprocess.Popen([engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     moves, nodes = [], 0
     for fen in fens:
-        proc.stdin.write(f"ucinewgame\nposition fen {fen}\ngo depth {depth}\n")
+        prefix = "ucinewgame\n" if newgame else ""
+        proc.stdin.write(f"{prefix}position fen {fen}\ngo depth {depth}\n")
         proc.stdin.flush()
         last_nodes = 0
         for line in proc.stdout:
@@ -55,13 +57,17 @@ def best_moves(engine, fens, depth):
 def main():
     args = sys.argv[1:]
     fens = None
+    newgame = True
+    if args[0] == "--no-newgame":
+        newgame = False
+        args = args[1:]
     if args[0] == "--fens":
         fens = [l.strip() for l in Path(args[1]).read_text().splitlines() if l.strip()]
         args = args[2:]
     depth = int(args[0])
     engines = args[1:]
     fens = fens or bench_fens()
-    results = {e: best_moves(e, fens, depth) for e in engines}
+    results = {e: best_moves(e, fens, depth, newgame) for e in engines}
     ref = engines[0]
     print(f"depth {depth}, {len(fens)} positions, reference: {Path(ref).name}")
     for e in engines:

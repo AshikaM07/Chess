@@ -210,9 +210,35 @@ struct SearchContext {
     // Move-ordering diagnostics, reported by `bench`. Cheap enough (a few
     // increments per cutoff) to leave on permanently.
     CutoffStats stats;
+    // Owned by the caller (see History in search.h): the UCI loop keeps one
+    // per game; bench and the tests pass a fresh one per search.
+    History *history = nullptr;
 };
 
 bool isQuiet(const Move &m) { return !m.isCapture() && !m.isPromotion(); }
+}  // namespace
+
+void History::clear() {
+    for (auto &side : table_)
+        for (auto &from : side)
+            for (int &v : from) v = 0;
+}
+
+void History::age() {
+    for (auto &side : table_)
+        for (auto &from : side)
+            for (int &v : from) v /= 2;
+}
+
+void History::reward(Color side, const Move &m, int depth) {
+    int &entry = table_[side][m.from()][m.to()];
+    entry += depth * depth;
+    // Halving everything (not just clamping this entry) keeps the relative
+    // order of all the other entries intact.
+    if (entry > kMax) age();
+}
+
+namespace {
 
 void storeKiller(SearchContext &ctx, int ply, const Move &m) {
     if (ply >= SearchContext::kMaxPly || !isQuiet(m)) return;
@@ -240,18 +266,27 @@ int mvvLvaScore(const BitBoard &board, const Move &m) {
     return score;
 }
 
-// Ordering score for one move. Captures and queen promotions (1000+, by
-// MVV-LVA), then this ply's two killers (900, 800), then every other quiet
-// move (0). A killer only gets its bonus if it's quiet *here*: the same
-// from/to could be a capture in this position, and then MVV-LVA already
-// placed it.
+// Ordering tiers, each strictly above the next: captures and queen
+// promotions (by MVV-LVA), then this ply's two killers, then every other
+// quiet move by history score (0 to History::kMax). Underpromotions that
+// aren't captures fall to 0: rarely the refutation, and not "quiet" for
+// killer/history purposes either.
+constexpr int kCaptureTier = 3'000'000;
+constexpr int kKiller1 = 2'000'001;
+constexpr int kKiller2 = 2'000'000;
+static_assert(History::kMax < kKiller2, "history must stay below the killer tier");
+
+// A killer only gets its bonus if it's quiet *here*: the same from/to could
+// be a capture in this position, and then MVV-LVA already placed it.
 int orderingScore(const BitBoard &board, const SearchContext &ctx, int ply, const Move &m) {
-    int score = mvvLvaScore(board, m);
-    if (score == 0 && isQuiet(m) && ply < SearchContext::kMaxPly) {
-        if (m == ctx.killers[ply][0]) score = 900;
-        else if (m == ctx.killers[ply][1]) score = 800;
+    int mvvLva = mvvLvaScore(board, m);
+    if (mvvLva > 0) return kCaptureTier + mvvLva;
+    if (!isQuiet(m)) return 0;
+    if (ply < SearchContext::kMaxPly) {
+        if (m == ctx.killers[ply][0]) return kKiller1;
+        if (m == ctx.killers[ply][1]) return kKiller2;
     }
-    return score;
+    return ctx.history->score(board.sideToMove(), m);
 }
 
 // Reorders moves[first..] by descending ordering score. stable_sort, so
@@ -425,7 +460,12 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
             };
             record(ctx.stats.all);
             if (depth >= 2) record(ctx.stats.interior);
-            storeKiller(ctx, ply, m);
+            if (isQuiet(m)) {
+                storeKiller(ctx, ply, m);
+                // board has been unmade, so sideToMove() is the side that
+                // played m.
+                ctx.history->reward(board.sideToMove(), m, depth);
+            }
             break;
         }
         if (isQuiet(m) && !isKillerHere(m)) plainQuietsSearched++;
@@ -491,7 +531,8 @@ std::string scoreToUCI(int score) {
 
 }  // namespace
 
-void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, TranspositionTable &tt) {
+void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, TranspositionTable &tt,
+           History &history) {
     auto start = Clock::now();
     int budgetMs = timeBudgetMs(limits, board.sideToMove());
     int maxDepth = limits.depth > 0 ? limits.depth : 64;
@@ -505,6 +546,8 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, Transp
     ctx.start = start;
     ctx.budgetMs = budgetMs;
     ctx.tt = &tt;
+    history.age();
+    ctx.history = &history;
     const TTStats ttBefore = tt.stats;
 
     for (int depth = 1; depth <= maxDepth; depth++) {
@@ -614,8 +657,10 @@ SearchResult iterativeDeepening(BitBoard board, int depth, TranspositionTable *t
     g_nodeCount = 0;
     std::atomic<bool> stop{false};
     SearchContext ctx;
+    History history;  // fresh per call, so bench is independent of position order
     ctx.stop = &stop;
     ctx.start = Clock::now();
+    ctx.history = &history;
     ctx.tt = tt;
     ctx.quiescence = quiescence;
     ctx.seePruning = seePruning;
@@ -645,8 +690,10 @@ SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering,
     std::atomic<bool> stop{false};
     std::vector<Move> pv;
     SearchContext ctx;
+    History history;  // fresh per call, so bench is independent of position order
     ctx.stop = &stop;
     ctx.start = Clock::now();
+    ctx.history = &history;
     ctx.tt = tt;
     ctx.quiescence = quiescence;
     ctx.seePruning = seePruning;

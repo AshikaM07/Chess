@@ -22,6 +22,8 @@ std::atomic<bool> g_stop{false};
 // One per game: kept across moves (the previous search's entries cover the
 // subtree the next one starts in), cleared on "ucinewgame". See DESIGN.md.
 Search::TranspositionTable g_tt;
+// History heuristic, also one per game (see Search::History).
+Search::History g_history;
 
 // Sets the stop flag and waits for a running search to notice and return
 // (it prints its own "bestmove" before exiting) -- what "stop" and "quit"
@@ -83,7 +85,8 @@ void handleGo(std::istringstream &iss) {
     Search::Limits limits = parseGo(iss);
     g_stop.store(false, std::memory_order_relaxed);
     g_searchThread =
-        std::thread(Search::think, g_board, limits, std::ref(g_stop), std::ref(g_tt));
+        std::thread(Search::think, g_board, limits, std::ref(g_stop), std::ref(g_tt),
+                                 std::ref(g_history));
 }
 
 }  // namespace
@@ -119,6 +122,7 @@ void loop() {
             stopAndJoin();
             g_board.setStartPos();
             g_tt.clear();
+            g_history.clear();
         } else if (cmd == "position") {
             handlePosition(iss);
         } else if (cmd == "go") {

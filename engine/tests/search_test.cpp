@@ -16,13 +16,17 @@
 #include "../src/search.h"
 
 namespace {
-std::string captureThink(BitBoard board, const Search::Limits &limits) {
+// A fresh history table unless the caller passes one: most tests want
+// each search fully independent; the history tests pass one explicitly.
+std::string captureThink(BitBoard board, const Search::Limits &limits,
+                          Search::History *history = nullptr) {
+    Search::History fresh;
     std::ostringstream captured;
     std::streambuf *old = std::cout.rdbuf(captured.rdbuf());
     std::atomic<bool> stop{false};
     // A fresh table per call: these tests are about one search at a time.
     Search::TranspositionTable tt(1);
-    Search::think(board, limits, stop, tt);
+    Search::think(board, limits, stop, tt, history ? *history : fresh);
     std::cout.rdbuf(old);
     return captured.str();
 }
@@ -84,6 +88,59 @@ TEST(Search, NoStateLeaksBetweenSearches_IterativeDeepening) {
     // Sanity: B's search really does use killers, so a leak would have
     // something to affect.
     EXPECT_GT(fresh.stats.all.byKiller, 0u);
+}
+
+TEST(History, RewardAgeAndClear) {
+    Search::History h;
+    Move m(strToSquare("g1"), strToSquare("f3"), QUIET);
+    EXPECT_EQ(h.score(WHITE, m), 0);
+
+    h.reward(WHITE, m, 3);
+    h.reward(WHITE, m, 4);
+    EXPECT_EQ(h.score(WHITE, m), 9 + 16);  // depth * depth, accumulated
+    EXPECT_EQ(h.score(BLACK, m), 0);        // per side
+
+    h.age();
+    EXPECT_EQ(h.score(WHITE, m), 12);  // halved
+
+    h.clear();
+    EXPECT_EQ(h.score(WHITE, m), 0);
+}
+
+// Crossing the cap halves the whole table, not just the entry that crossed
+// it, so every entry's relative order is preserved and nothing overflows.
+TEST(History, CapHalvesWholeTable) {
+    Search::History h;
+    Move hot(strToSquare("e2"), strToSquare("e4"), QUIET);
+    Move other(strToSquare("d2"), strToSquare("d4"), QUIET);
+    h.reward(WHITE, other, 10);  // 100
+    while (h.score(WHITE, hot) <= Search::History::kMax - 64 * 64) h.reward(WHITE, hot, 64);
+    int before = h.score(WHITE, hot);
+    h.reward(WHITE, hot, 64);
+    EXPECT_LE(h.score(WHITE, hot), Search::History::kMax);
+    EXPECT_EQ(h.score(WHITE, hot), (before + 64 * 64) / 2);
+    EXPECT_LT(h.score(WHITE, other), 100);  // halved too, at least once
+    EXPECT_GT(h.score(WHITE, hot), h.score(WHITE, other));
+}
+
+// History is the one piece of state meant to carry across searches, and
+// only when the caller passes the same table in. Searching B with a table
+// already warmed up by a search of B must differ from searching B with a
+// fresh table -- otherwise the table isn't actually influencing the
+// search.
+TEST(History, CarriesAcrossSearchesOnlyWhenPassedIn) {
+    BitBoard b;
+    ASSERT_TRUE(b.setFromFEN(kPositionB));
+    Search::Limits limits;
+    limits.depth = 5;
+
+    std::string fresh = withoutTimes(captureThink(b, limits));
+
+    Search::History shared;
+    captureThink(b, limits, &shared);
+    std::string warmed = withoutTimes(captureThink(b, limits, &shared));
+
+    EXPECT_NE(warmed, fresh);
 }
 
 // Same property through think(), the path every UCI "go" takes.

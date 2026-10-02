@@ -27,6 +27,37 @@ struct Limits {
     bool infinite = false;
 };
 
+// History heuristic table: history[color][from][to] scores quiet moves by
+// how often (and how deep) they caused beta cutoffs. Unlike killers, which
+// are tied to one position and live inside a single search, history
+// describes patterns that persist from move to move in a game, so it's
+// owned by the caller and passed into think(): the UCI loop keeps one per
+// game and clears it on "ucinewgame". Owning it outside the search keeps
+// that cross-move memory explicit -- a search never carries hidden state,
+// only what its caller deliberately hands it.
+//
+// Weeks 9-10 re-test: this is the Weeks 5-6 implementation (960c430),
+// ported unchanged, to test whether the eval's distinct quiet-move values
+// remove the tie-breaking problem that sank it (see docs/LOG.md).
+class History {
+public:
+    // Kept below the killer ordering tier (see orderingScore), and small
+    // enough that depth*depth increments can't overflow an int.
+    static constexpr int kMax = 1'000'000;
+
+    void clear();
+    // Halves every entry. Called at the start of each search, so evidence
+    // from recent moves outweighs evidence from many moves ago.
+    void age();
+    // A quiet move by `side` caused a beta cutoff with `depth` plies left.
+    // Deep cutoffs prune bigger subtrees, hence depth*depth.
+    void reward(Color side, const Move &m, int depth);
+    int score(Color side, const Move &m) const { return table_[side][m.from()][m.to()]; }
+
+private:
+    int table_[2][64][64] = {};
+};
+
 // Runs iterative deepening alpha-beta on `board` (taken by value -- the
 // caller's board stays untouched and safe to mutate from another thread)
 // until `stop` is set or a depth/time limit is reached. Prints one UCI
@@ -35,7 +66,8 @@ struct Limits {
 // the UCI command loop stays free to react to "stop" instantly. `tt` is
 // the caller's transposition table: the UCI loop keeps one per game (see
 // DESIGN.md), a test can pass a fresh one.
-void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, TranspositionTable &tt);
+void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, TranspositionTable &tt,
+           History &history);
 
 // How well move ordering is working. A beta cutoff on the first move
 // searched means ordering put the refutation first; a late cutoff means

@@ -1708,3 +1708,96 @@ gain is judgment, not depth.
 
 The PST and tapering gains together (+220, then +126) are about what
 PeSTO's tables are known to be worth to a material-only engine.
+
+## 2026-10-02 — Weeks 9-10: history heuristic re-test (the Weeks 5-6 thread)
+
+**Question:** in Weeks 5-6 the history heuristic lost 21 Elo, and the
+investigation pinned it on tie-breaking. With a material-only eval most
+quiet moves score the same, and history decided which of the tied moves
+was played. The root-exclusion diagnostic supported this (0/400 moves
+changed, the loss gone). The prediction was that once the eval gives
+quiet moves real, distinct values, the problem should mostly disappear.
+This is the first point in the project where that condition exists.
+
+**Change:** the Weeks 5-6 implementation (`960c430`), ported unchanged
+onto the tapered-eval engine, on branch `experiment/history-v2`:
+- `history[color][from][to] += depth²` on quiet beta cutoffs;
+- the whole table is halved past 1,000,000, and halved at the start of
+  each search;
+- the table persists within a game and is cleared on `ucinewgame`;
+- quiet moves are ordered after captures and killers.
+
+The original three history tests were ported too.
+
+**Move-change diagnostic.** Same 400 real-game positions, depth 5, same
+tool. **First, a correction to the Weeks 5-6 baseline.** The 87/400 was
+measured before `compare_bestmoves.py` sent `ucinewgame` between
+positions, so the history table carried over from one *unrelated*
+position to the next. With a fresh table per position (today's
+default), the Weeks 5-6 pair differs in only 10/400. So both pairs were
+measured both ways. The tool gained `--no-newgame` for the original
+protocol.
+
+| History table | Weeks 5-6 (material eval) | Weeks 9-10 (tapered PeSTO) |
+|---|---|---|
+| **Warm** (carried between positions, the original protocol) | **87 / 400** (reproduced exactly) | **5 / 400** |
+| Fresh (`ucinewgame` before each position) | 10 / 400 | 4 / 400 |
+
+**The tie-breaking theory is confirmed: 87 → 5 under the same protocol.**
+With real positional values there are hardly any ties left for history
+to break. The fresh-table numbers sharpen the original explanation:
+- What changed the played moves was mostly the *accumulated* table, full
+  of cutoffs from earlier positions, reordering tied moves. One search's
+  own history did much less (10/400).
+- In games, that warm table is exactly what history is: it persists
+  across the moves of a game.
+- So the Weeks 5-6 mechanism was "accumulated history overriding
+  generation order among tied moves", not just "history reorders root
+  moves". The root-exclusion fix worked because the root is where that
+  choice is made.
+
+**Nodes:** bench 3,266,009 → **3,145,320 (−3.7%)**, against −0.3% in
+Weeks 5-6. On the 400 real-game positions at depth 5: −8% with a fresh
+table, −10% warm. With distinct quiet-move values, history has more to
+order by.
+
+**SPRT vs. the tapered engine, `[0, 5]`, `10+0.1`: Elo +8.3 ± 7.0 at
+the 4,000-game cap, inconclusive (LLR 1.70, 58%). 0 time losses.**
+- The interval is about +1.3 to +15.2, entirely above zero; LOS 99%.
+  Pentanomial [83, 429, 912, 462, 114].
+- In Weeks 5-6, the same code was −20.7 ± 9.3 (H0 accepted).
+
+**Move shares against the tapered engine's own baseline** (both engines
+in the same match). The review's point was to compare against this
+baseline, not against the Weeks 5-6 numbers, which sit on a different
+eval:
+
+| | Tapered (base) | + history | Change | Weeks 5-6 change, for scale |
+|---|---|---|---|---|
+| Pawn moves | 21.7% | 21.0% | −0.7 | −9.2 |
+| King moves | 16.2% | 16.9% | +0.7 | +6.7 |
+| Undoing own last move | 4.05% | 4.30% | +0.25 | −0.9 |
+
+The drift is still there and in the same direction (slightly fewer pawn
+moves, slightly more king moves), but about a tenth of its Weeks 5-6
+size, consistent with 5/400 changed moves instead of 87/400. Searches
+are slightly deeper (5.63 vs. 5.55 plies at equal time, 0.202s), in line
+with the node saving.
+
+**Decision: kept, merged into `main`.** Under the standing rule, a capped
+result whose midpoint is above zero and whose interval leans positive is
+kept; here the whole interval is above zero. Bench is now 3,145,320.
+
+**Still open:** the small residual drift. "History everywhere except the
+root" was the Weeks 5-6 diagnostic. Re-testing it as an actual variant
+on top of this could show whether the last bit of root tie-breaking
+still costs anything. It's low priority: 5/400 leaves little to recover.
+
+**What I learned:**
+- A negative result can be conditional on the rest of the engine. The
+  same code went from −21 to about +8 because the eval changed
+  underneath it.
+- A diagnostic's protocol is part of its result. The 87/400 I had
+  quoted for a week turned out to depend on a tool detail
+  (`ucinewgame`). Re-running the old pair under both protocols is what
+  made the comparison fair.
