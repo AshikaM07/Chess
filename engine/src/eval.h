@@ -29,6 +29,14 @@ struct PawnScore {
     int mg = 0, eg = 0;
 };
 
+// Building blocks of the pawn terms, exposed so tests can check each
+// definition on its own. Isolated: no friendly pawn on an adjacent file.
+// Passed: no enemy pawn ahead on its own or an adjacent file. frontSpan is
+// that "ahead" region for a pawn of `side` on `sq`.
+uint64_t frontSpan(Color side, Square sq);
+uint64_t isolatedPawns(uint64_t own);
+uint64_t passedPawns(Color side, uint64_t own, uint64_t enemy);
+
 // The pawn-structure score computed from scratch. A pure function of the
 // two pawn bitboards -- the property that makes caching it safe.
 PawnScore pawnStructure(uint64_t whitePawns, uint64_t blackPawns);

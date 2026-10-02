@@ -253,29 +253,112 @@ TEST(Eval, PawnHashEmptySlotIsThePawnlessEntry) {
     EXPECT_EQ(t.hits, 1u);
 }
 
-// Isolated pawns. Pawn-only judgments use pawnStructure() directly; the
-// full-eval one compares c2+e2 (both isolated) with c2+d2 (connected) in a
-// pawn ending -- PeSTO's endgame table actually rates c2+e2 slightly
-// higher (21 vs 18), so the eval only prefers the connected pair if the
-// term is doing its job.
+namespace {
+uint64_t squares(std::initializer_list<const char *> list) {
+    uint64_t b = 0;
+    for (const char *s : list) b |= uint64_t{1} << strToSquare(s);
+    return b;
+}
+}  // namespace
+
+// Isolated pawns. The definition is checked on the set it produces; the
+// full-eval judgment compares c2+e2 (both isolated) with c2+d2 (connected)
+// in a pawn ending -- PeSTO's endgame table actually rates c2+e2 slightly
+// higher (21 vs 18), and both pairs are passed on the same rank, so the
+// eval only prefers the connected pair if the isolated term does its job.
 TEST(Eval, IsolatedPawnJudgments) {
-    auto bb = [](std::initializer_list<const char *> squares) {
-        uint64_t b = 0;
-        for (const char *s : squares) b |= uint64_t{1} << strToSquare(s);
-        return b;
-    };
-    Eval::PawnScore twoIsolated = Eval::pawnStructure(bb({"c2", "e2"}), 0);
-    Eval::PawnScore connected = Eval::pawnStructure(bb({"c2", "d2"}), 0);
-    Eval::PawnScore oneIsolated = Eval::pawnStructure(bb({"a2", "c2", "d2"}), 0);
-    EXPECT_LT(twoIsolated.eg, oneIsolated.eg);
-    EXPECT_LT(oneIsolated.eg, connected.eg);
-    EXPECT_LT(twoIsolated.mg, connected.mg);
-    EXPECT_EQ(connected.mg, 0);  // no isolated pawn, no penalty
-    // An isolated queen pawn counts once per pawn on its file.
-    EXPECT_LT(Eval::pawnStructure(bb({"d4", "d3"}), 0).eg, Eval::pawnStructure(bb({"d4"}), 0).eg);
-    // Black's isolated pawns help White.
-    EXPECT_GT(Eval::pawnStructure(0, bb({"a7", "c7"})).eg, 0);
+    EXPECT_EQ(Eval::isolatedPawns(squares({"c2", "e2"})), squares({"c2", "e2"}));
+    EXPECT_EQ(Eval::isolatedPawns(squares({"c2", "d2"})), 0u);
+    EXPECT_EQ(Eval::isolatedPawns(squares({"a2", "c2", "d2"})), squares({"a2"}));
+    EXPECT_EQ(Eval::isolatedPawns(squares({"d4", "d3"})), squares({"d4", "d3"}));  // both count
+    EXPECT_EQ(Eval::isolatedPawns(squares({"a2", "b5"})), 0u);  // any rank on the next file
+    EXPECT_EQ(Eval::isolatedPawns(squares({"h2"})), squares({"h2"}));  // edge file
 
     EXPECT_GT(evalOf("4k3/8/8/8/8/8/2PP4/4K3 w - - 0 1") - evalOf("4k3/8/8/8/8/8/2P1P3/4K3 w - - 0 1"),
               10);
+}
+
+// Passed pawns, definition: no enemy pawn ahead on its own or an adjacent
+// file. Enemy pawns beside or behind don't count; neither do any pawns of
+// its own side.
+TEST(Eval, PassedPawnDefinition) {
+    uint64_t e5 = squares({"e5"});
+    EXPECT_EQ(Eval::passedPawns(WHITE, e5, 0), e5);
+    EXPECT_EQ(Eval::passedPawns(WHITE, e5, squares({"e7"})), 0u);  // blocked on its file
+    EXPECT_EQ(Eval::passedPawns(WHITE, e5, squares({"d6"})), 0u);  // guarded from d6
+    EXPECT_EQ(Eval::passedPawns(WHITE, e5, squares({"f7"})), 0u);  // f-file ahead
+    EXPECT_EQ(Eval::passedPawns(WHITE, e5, squares({"d5"})), e5);  // beside: doesn't stop it
+    EXPECT_EQ(Eval::passedPawns(WHITE, e5, squares({"f4"})), e5);  // behind
+    EXPECT_EQ(Eval::passedPawns(WHITE, e5, squares({"c7", "g7"})), e5);  // two files away
+    // Black moves down the board.
+    uint64_t d4 = squares({"d4"});
+    EXPECT_EQ(Eval::passedPawns(BLACK, d4, squares({"c3"})), 0u);
+    EXPECT_EQ(Eval::passedPawns(BLACK, d4, squares({"c5"})), d4);
+    // Edge file: only one neighbour file.
+    EXPECT_EQ(Eval::passedPawns(WHITE, squares({"a5"}), squares({"c6"})), squares({"a5"}));
+    EXPECT_EQ(Eval::passedPawns(WHITE, squares({"a5"}), squares({"b6"})), 0u);
+}
+
+// Passed pawns, judgments (sign and ordering only). Kings stand where they
+// decide nothing: this term has no king-distance logic, by design, so no
+// judgment may depend on whether a king can catch the pawn.
+TEST(Eval, PassedPawnJudgments) {
+    // The further advanced, the more it's worth, steeply: a passer on the
+    // 6th is worth more than on the 3rd by more than the PST difference.
+    EXPECT_GT(evalOf("4k3/p7/4P3/8/8/8/8/4K3 w - - 0 1") - evalOf("4k3/p7/8/8/8/4P3/8/4K3 w - - 0 1"),
+              50);
+    // Passed beats the same pawn on the same square, not passed: a black
+    // pawn on h7 (not in the way) vs. d7 (ahead on an adjacent file).
+    EXPECT_GT(evalOf("4k3/7p/8/4P3/8/8/8/4K3 w - - 0 1") - evalOf("4k3/3p4/8/4P3/8/8/8/4K3 w - - 0 1"),
+              20);
+    // The review's example: connected passers on the 6th beat a lone
+    // isolated pawn on the 4th (and its extra pawn).
+    EXPECT_GT(evalOf("4k3/8/3PP3/8/8/8/8/4K3 w - - 0 1"),
+              evalOf("4k3/8/8/8/3P4/8/8/4K3 w - - 0 1") + 100);
+    // Black's passed pawns count for Black: colour-mirror of the first case.
+    EXPECT_GT(evalOf("4k3/8/8/8/8/4p3/P7/4K3 b - - 0 1") - evalOf("4k3/8/8/4p3/8/8/P7/4K3 b - - 0 1"),
+              50);
+}
+
+// The phase-scaling check, required before the passed-pawn SPRT is trusted:
+// the same white pawn on e5, passed (black pawn on h7) or not (black pawn on
+// d7), in otherwise identical positions with symmetric pairs of pieces
+// removed from all pieces (phase 24) to bare kings (phase 0). The
+// difference is the passed bonus plus a small, also tapered, PST difference
+// between h7 and d7. It must rise steadily as material comes off: small
+// in the middlegame, large in the endgame.
+TEST(Eval, PassedPawnBonusRisesAsMaterialComesOff) {
+    const std::string passed = "rnbqkbnr/7p/8/4P3/8/8/8/RNBQKBNR w - - 0 1";
+    const std::string notPassed = "rnbqkbnr/3p4/8/4P3/8/8/8/RNBQKBNR w - - 0 1";
+    const std::vector<std::pair<std::string, std::string>> removals = {
+        {"d1", "d8"}, {"a1", "a8"}, {"h1", "h8"}, {"c1", "c8"},
+        {"f1", "f8"}, {"b1", "b8"}, {"g1", "g8"},
+    };
+    std::vector<std::pair<std::string, char>> removed;
+    std::string line;
+    int previous = INT32_MIN, first = 0, last = 0;
+    for (size_t stage = 0; stage <= removals.size(); stage++) {
+        if (stage > 0) {
+            removed.push_back({removals[stage - 1].first, '.'});
+            removed.push_back({removals[stage - 1].second, '.'});
+        }
+        BitBoard board;
+        ASSERT_TRUE(board.setFromFEN(withSquares(passed, removed)));
+        int phase = Eval::gamePhase(board);
+        int diff = evalOf(withSquares(passed, removed)) - evalOf(withSquares(notPassed, removed));
+        line += " phase " + std::to_string(phase) + ": " + std::to_string(diff) + ";";
+        if (stage == 0) {
+            first = diff;
+            EXPECT_EQ(phase, 24);
+        }
+        if (stage == removals.size()) {
+            last = diff;
+            EXPECT_EQ(phase, 0);
+        }
+        EXPECT_GE(diff, previous) << "fell as material came off, at phase " << phase;
+        previous = diff;
+    }
+    std::printf("  passed minus not passed (e5):%s\n", line.c_str());
+    EXPECT_GT(first, 0);
+    EXPECT_GT(last, 2 * first) << "the endgame value should dominate";
 }

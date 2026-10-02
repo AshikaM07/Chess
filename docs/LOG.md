@@ -1928,3 +1928,103 @@ pawns.
 +2 (kept, flat). Both terms change behaviour strongly, and neither pays
 much at hand-picked weights. Passed pawns are next; their value is
 mostly in the endgame, which the tapered eval now handles.
+
+## 2026-10-03 — Weeks 9-10, pawn structure 3: passed pawns (kept, flat)
+
+**Change:** a pawn with no enemy pawn ahead on its own or an adjacent
+file gets a bonus by its rank from its own side:
+
+| Rank | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|
+| Middlegame | 5 | 10 | 15 | 25 | 40 | 60 |
+| Endgame | 10 | 20 | 35 | 60 | 100 | 150 |
+
+- It's tapered and lives in the pawn hash.
+- **Deliberate scope limit,** in the design note (`114f399`) before the
+  code: no king distance ("square of the pawn"), blockers or support.
+- The isolated and passed definitions are now exposed as functions
+  returning the *set* of such pawns (`isolatedPawns`, `passedPawns`,
+  `frontSpan`), so each definition is tested on its own.
+
+**Phase-scaling check, before the SPRT** (the review's requirement: a
+passed-pawn term with broken phase scaling would look exactly like a
+flat-Elo weight problem, but be a bug). Setup: the same white pawn on e5,
+passed (black pawn on h7) or not (black pawn on d7, ahead on an adjacent
+file), as symmetric pairs of pieces come off:
+
+| Phase | 24 | 16 | 12 | 8 | 6 | 4 | 2 | 0 |
+|---|---|---|---|---|---|---|---|---|
+| Passed minus not passed | **19** | 35 | 43 | 51 | 55 | 58 | 62 | **67** |
+
+- **Shape:** it rises steadily, about 3.5x from middlegame to endgame.
+- **Both ends match the values exactly**, after two small, understood
+  confounds: the h7 pawn is itself a minor black passer (5/10), and
+  PeSTO scores h7 and d7 differently (middlegame −1, endgame +17).
+  Middlegame: 25 − 5 − 1 = 19. Endgame: 60 − 10 + 17 = 67.
+- **Planted bugs,** both caught by this test: a flat bonus (endgame
+  values set equal to middlegame) and an inverted one (the two swapped).
+
+**Judgments** (no king-distance reasoning; kings stand where they decide
+nothing):
+- **Definition, on the set:**
+  - blocked on its own file, or with an enemy pawn ahead on an adjacent
+    file: not passed;
+  - an enemy pawn beside, behind, or two files away: still passed;
+  - Black's direction is reversed;
+  - edge files have one neighbour file.
+- **Rank:** a passer on the 6th beats one on the 3rd by more than 50.
+- **Passed vs. not:** passed beats the same pawn not passed by more than
+  20.
+- **Review's example:** connected passers on the 6th beat a lone isolated
+  pawn on the 4th by more than 100.
+- **Mirror:** the Black mirror holds.
+- **Test cleanup:** the isolated-pawn tests now check the isolated set
+  directly, since the passed term would otherwise leak into their score
+  comparisons.
+
+**Bench:** 3,258,829 → **3,113,520** (−4.5%), at about 2.16M
+nodes/second.
+
+**SPRT vs. main (isolated pawns), `[0, 5]`, `10+0.1`: Elo +1.1 ± 7.4 at
+the 4,000-game cap, inconclusive (LLR −0.14). 0 time losses.** Interval
+about −6.3 to +8.5, LOS 62%, pentanomial [110, 491, 791, 492, 116]. All
+games ended normally, with equal depth and time (6.19 vs. 6.17 plies,
+0.200s vs. 0.199s).
+
+**Decision: kept,** under the standing rule (midpoint above zero,
+interval leaning slightly non-negative). In practice it's flat.
+
+**Mechanism: strong, and specific to advancement** (`passed_stats.py`,
+per engine, after its own moves):
+
+| | Base | + passed pawns |
+|---|---|---|
+| Passers per move, phase 7-24 | 0.17 | **0.30** |
+| Passers per move, endgame (phase 0-6) | 0.61 | **0.79** |
+| Average passer rank (own side), endgame | 3.88 | **5.05** |
+| Moves that push a passer | 3.3% | **5.6%** |
+| ... of which to the 6th/7th | 1.92% | **3.53%** |
+| Promotions per game | 0.25 | **0.37** (+48%) |
+
+The engine makes more passers, pushes them more than a rank further, and
+promotes about half again as often, for no net Elo. The likeliest
+reason is the scope limit itself: with no king distance, an unstoppable
+passer and one the defending king will collect look the same, so it
+pushes both and sometimes pays for it elsewhere. Two follow-ups, in
+order:
+1. The weights, in Week 15's Texel tuning, with doubled and isolated.
+2. A king-distance / "square of the pawn" term outside the pawn hash, so
+   the bonus goes to passers that actually run.
+
+**Pawn structure, summary:**
+
+| Term | Elo | Decision | Behaviour change |
+|---|---|---|---|
+| Doubled | −13 | rejected | very strong (4x fewer doubled pawns) |
+| Isolated | +2 | kept, flat | very strong (own isolated 1.32 → 0.44) |
+| Passed | +1 | kept, flat | very strong (+48% promotions) |
+
+All three terms do what they say, measurably; none pays clearly at
+hand-picked weights on top of PeSTO's tuned tables. That's the
+"mechanism first, magnitude later" pattern the review predicted, and it
+makes Week 15's tuning the real test of this section.

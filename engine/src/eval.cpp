@@ -17,21 +17,65 @@ constexpr uint64_t kFileA = 0x0101010101010101ULL;
 // doubled-pawn penalty was tried first and rejected: docs/LOG.md.)
 // Isolated: per pawn with no friendly pawn on either adjacent file.
 constexpr int kIsolatedMg = -10, kIsolatedEg = -20;
+// Passed: no enemy pawn ahead on its own or an adjacent file. Bonus by rank
+// counted from its own side (index 1 = 2nd rank ... 6 = 7th), steep, and
+// mostly endgame. Rank only: no king distance, blockers or support -- a
+// deliberate scope limit (DESIGN.md).
+constexpr int kPassedMg[8] = {0, 5, 10, 15, 25, 40, 60, 0};
+constexpr int kPassedEg[8] = {0, 10, 20, 35, 60, 100, 150, 0};
 
-// One side's pawn-structure score (positive = good for that side).
-PawnScore sideStructure(uint64_t own) {
-    PawnScore s;
+}  // namespace
+
+// Squares strictly ahead of `sq` (from `side`'s point of view) on its own
+// file and both adjacent files.
+uint64_t frontSpan(Color side, Square sq) {
+    int file = fileOf(sq), rank = rankOf(sq);
+    uint64_t files = kFileA << file;
+    if (file > 0) files |= kFileA << (file - 1);
+    if (file < 7) files |= kFileA << (file + 1);
+    uint64_t ahead = 0;
+    if (side == WHITE) {
+        for (int r = rank + 1; r < 8; r++) ahead |= uint64_t{0xFF} << (8 * r);
+    } else {
+        for (int r = rank - 1; r >= 0; r--) ahead |= uint64_t{0xFF} << (8 * r);
+    }
+    return files & ahead;
+}
+
+uint64_t isolatedPawns(uint64_t own) {
+    uint64_t isolated = 0;
     for (int file = 0; file < 8; file++) {
         uint64_t onFile = own & (kFileA << file);
-        if (!onFile) continue;
         uint64_t neighbours = 0;
         if (file > 0) neighbours |= kFileA << (file - 1);
         if (file < 7) neighbours |= kFileA << (file + 1);
-        if (!(own & neighbours)) {
-            int isolated = std::popcount(onFile);
-            s.mg += isolated * kIsolatedMg;
-            s.eg += isolated * kIsolatedEg;
-        }
+        if (onFile && !(own & neighbours)) isolated |= onFile;
+    }
+    return isolated;
+}
+
+uint64_t passedPawns(Color side, uint64_t own, uint64_t enemy) {
+    uint64_t passed = 0;
+    for (uint64_t bb = own; bb; bb &= bb - 1) {
+        Square sq = std::countr_zero(bb);
+        if (!(enemy & frontSpan(side, sq))) passed |= uint64_t{1} << sq;
+    }
+    return passed;
+}
+
+namespace {
+
+// One side's pawn-structure score (positive = good for that side).
+PawnScore sideStructure(Color side, uint64_t own, uint64_t enemy) {
+    PawnScore s;
+    int isolated = std::popcount(isolatedPawns(own));
+    s.mg += isolated * kIsolatedMg;
+    s.eg += isolated * kIsolatedEg;
+    for (uint64_t bb = passedPawns(side, own, enemy); bb; bb &= bb - 1) {
+        Square sq = std::countr_zero(bb);
+        int relativeRank = side == WHITE ? rankOf(sq) : 7 - rankOf(sq);
+        s.mg += kPassedMg[relativeRank];
+        s.eg += kPassedEg[relativeRank];
     }
     return s;
 }
@@ -41,7 +85,8 @@ PawnTable g_pawnTable;  // the engine's own; the search is single-threaded
 }  // namespace
 
 PawnScore pawnStructure(uint64_t whitePawns, uint64_t blackPawns) {
-    PawnScore w = sideStructure(whitePawns), b = sideStructure(blackPawns);
+    PawnScore w = sideStructure(WHITE, whitePawns, blackPawns);
+    PawnScore b = sideStructure(BLACK, blackPawns, whitePawns);
     return {w.mg - b.mg, w.eg - b.eg};
 }
 
