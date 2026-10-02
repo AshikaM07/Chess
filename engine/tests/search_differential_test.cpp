@@ -25,6 +25,10 @@
 //     separately from the engine's. Depth 3 passes too, but its reference
 //     takes 36 minutes (1.3 billion nodes), far past the slow tier's
 //     5-minute test timeout; see docs/LOG.md.
+//     Weeks 7-8 step 3, SEE: a third run, the engine with SEE pruning
+//     against the same textbook oracle given the same pruning rule
+//     (depths 1-2). Pruned quiescence is *not* compared to the unpruned
+//     oracle: SEE pruning can legitimately change the value (DESIGN.md).
 //  2. That textbook quiescence against the literal definition, a
 //     full-width quiescence with no pruning, memoized per position.
 //     Even memoized, the sharpest positions can exceed its node limit;
@@ -60,9 +64,19 @@ int referenceScoreOfMove(BitBoard board, const Move &move, int depth, ReferenceL
     return -child;
 }
 
-void matchesReferenceAcrossBenchPositions(bool quiescence, int maxDepth) {
-    const ReferenceLeaves leaves =
-        quiescence ? ReferenceLeaves::QUIESCENCE : ReferenceLeaves::STATIC_EVAL;
+// The engine's leaves (quiescence on/off, SEE pruning on/off) and the
+// reference leaves that must give the same answer.
+enum class Mode { STATIC_LEAVES, QUIESCENCE, QUIESCENCE_SEE };
+
+void matchesReferenceAcrossBenchPositions(Mode mode, int maxDepth) {
+    const bool quiescence = mode != Mode::STATIC_LEAVES;
+    const bool seePruning = mode == Mode::QUIESCENCE_SEE;
+    const ReferenceLeaves leaves = mode == Mode::STATIC_LEAVES ? ReferenceLeaves::STATIC_EVAL
+                                   : seePruning               ? ReferenceLeaves::QUIESCENCE_SEE
+                                                              : ReferenceLeaves::QUIESCENCE;
+    const char *modeName = mode == Mode::STATIC_LEAVES ? "[static leaves]"
+                           : seePruning               ? "[quiescence+SEE]"
+                                                      : "[quiescence]";
     for (int depth = 1; depth <= maxDepth; depth++) {
         uint64_t totalRefNodes = 0, totalAbNodes = 0, totalTTNodes = 0, ttCutoffs = 0;
         double ttMs = 0;
@@ -80,17 +94,20 @@ void matchesReferenceAcrossBenchPositions(bool quiescence, int maxDepth) {
             auto t0 = Clock::now();
             Search::SearchResult ref = Search::negamaxReference(board, depth, leaves);
             auto t1 = Clock::now();
-            Search::SearchResult ab = Search::alphaBeta(board, depth, nullptr, nullptr, quiescence);
+            Search::SearchResult ab =
+                Search::alphaBeta(board, depth, nullptr, nullptr, quiescence, seePruning);
             auto t2 = Clock::now();
             refMs += msBetween(t0, t1);
             abMs += msBetween(t1, t2);
 
             tt.clear();
             auto t4 = Clock::now();
-            Search::SearchResult abTT = Search::alphaBeta(board, depth, nullptr, &tt, quiescence);
+            Search::SearchResult abTT =
+                Search::alphaBeta(board, depth, nullptr, &tt, quiescence, seePruning);
             ttMs += msBetween(t4, Clock::now());
             tt.clear();
-            Search::SearchResult idTT = Search::iterativeDeepening(board, depth, &tt, quiescence);
+            Search::SearchResult idTT =
+                Search::iterativeDeepening(board, depth, &tt, quiescence, seePruning);
 
             for (auto [label, res] : {std::pair{"alpha-beta", &ab}, std::pair{"alpha-beta+TT", &abTT},
                                       std::pair{"iterative deepening+TT", &idTT}}) {
@@ -125,7 +142,7 @@ void matchesReferenceAcrossBenchPositions(bool quiescence, int maxDepth) {
             "         with TT: %llu nodes, %llu TT cutoffs\n"
             "         time: reference %.0f ms, alpha-beta %.0f ms, alpha-beta+TT %.0f ms, "
             "tie checks %.0f ms\n",
-            quiescence ? "[quiescence]" : "[static leaves]", depth,
+            modeName, depth,
             static_cast<unsigned long long>(totalRefNodes),
             static_cast<unsigned long long>(totalAbNodes), ratio, sameMove, tiedMove,
             static_cast<unsigned long long>(totalTTNodes),
@@ -136,11 +153,15 @@ void matchesReferenceAcrossBenchPositions(bool quiescence, int maxDepth) {
 }  // namespace
 
 TEST(SearchDifferential, AlphaBetaMatchesReferenceAcrossBenchPositions) {
-    matchesReferenceAcrossBenchPositions(false, 4);
+    matchesReferenceAcrossBenchPositions(Mode::STATIC_LEAVES, 4);
 }
 
 TEST(SearchDifferential, QuiescenceMatchesReferenceQuiescenceAcrossBenchPositions) {
-    matchesReferenceAcrossBenchPositions(true, 2);
+    matchesReferenceAcrossBenchPositions(Mode::QUIESCENCE, 2);
+}
+
+TEST(SearchDifferential, SeePrunedQuiescenceMatchesSeePrunedReferenceAcrossBenchPositions) {
+    matchesReferenceAcrossBenchPositions(Mode::QUIESCENCE_SEE, 2);
 }
 
 // Link 2 of the chain: the textbook reference quiescence equals the
@@ -187,7 +208,9 @@ TEST(SearchDifferential, TextbookQuiescenceMatchesFullWidthDefinition) {
             // only runs on bench positions, which never put a stalemate or a
             // promotion inside quiescence; these positions do. (Depth 0 is
             // quiescence at the root.)
-            EXPECT_EQ(Search::alphaBeta(board, depth).score, full.score) << "engine";
+            EXPECT_EQ(Search::alphaBeta(board, depth, nullptr, nullptr, true, false).score,
+                      full.score)
+                << "engine (without SEE pruning)";
             verified++;
         };
         for (const char *fen : rulePositions) check(fen, true, 5'000'000);

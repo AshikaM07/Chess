@@ -260,6 +260,27 @@ bool BitBoard::isSquareAttacked(Square s, Color bySide) const {
     return false;
 }
 
+uint64_t BitBoard::attackersTo(Square s, uint64_t occupied) const {
+    int file = fileOf(s), rank = rankOf(s);
+    uint64_t attackers = 0;
+    // A white pawn attacks s from one rank below it, a black pawn from
+    // one rank above.
+    for (int df : {-1, 1}) {
+        if (onBoard(file + df, rank - 1))
+            attackers |= pieces_[WHITE_PAWN] & squareBB(makeSquare(file + df, rank - 1));
+        if (onBoard(file + df, rank + 1))
+            attackers |= pieces_[BLACK_PAWN] & squareBB(makeSquare(file + df, rank + 1));
+    }
+    attackers |= knightAttacks()[s] & (pieces_[WHITE_KNIGHT] | pieces_[BLACK_KNIGHT]);
+    attackers |= kingAttacks()[s] & (pieces_[WHITE_KING] | pieces_[BLACK_KING]);
+    uint64_t queens = pieces_[WHITE_QUEEN] | pieces_[BLACK_QUEEN];
+    attackers |= Magic::bishopAttacks(s, occupied) &
+                 (pieces_[WHITE_BISHOP] | pieces_[BLACK_BISHOP] | queens);
+    attackers |= Magic::rookAttacks(s, occupied) &
+                 (pieces_[WHITE_ROOK] | pieces_[BLACK_ROOK] | queens);
+    return attackers & occupied;
+}
+
 bool BitBoard::inCheck(Color side) const {
     Square k = kingSquare(side);
     if (k == NO_SQUARE) return false;

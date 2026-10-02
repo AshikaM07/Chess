@@ -4,6 +4,7 @@
 #include <chrono>
 #include <iostream>
 #include "eval.h"
+#include "see.h"
 
 namespace Search {
 namespace {
@@ -56,7 +57,9 @@ bool isQuiescenceMove(const Move &m) {
 uint64_t g_refNodeLimit = 0;  // 0 = no limit
 bool g_refAborted = false;
 
-int quiescenceTextbook(BitBoard &board, int ply, int alpha, int beta) {
+// `seePrune`: also skip captures with negative SEE when not in check -- the
+// engine's rule, restated here so pruned quiescence has an oracle too.
+int quiescenceTextbook(BitBoard &board, int ply, int alpha, int beta, bool seePrune) {
     ++g_nodeCount;
     std::vector<Move> moves = board.generateLegalMoves();
     bool inCheck = board.inCheck(board.sideToMove());
@@ -67,7 +70,11 @@ int quiescenceTextbook(BitBoard &board, int ply, int alpha, int beta) {
         int standPat = Eval::evaluate(board);
         if (standPat >= beta) return beta;
         if (standPat > alpha) alpha = standPat;
-        std::erase_if(moves, [](const Move &m) { return !isQuiescenceMove(m); });
+        std::erase_if(moves, [&](const Move &m) {
+            if (!isQuiescenceMove(m)) return true;
+            bool plainCapture = m.isCapture() && !m.isPromotion();
+            return seePrune && plainCapture && see(board, m) < 0;
+        });
     }
     // Biggest material gain first. Without any ordering, alpha-beta here is
     // barely better than full width (222M nodes for bench at depth 1).
@@ -86,7 +93,7 @@ int quiescenceTextbook(BitBoard &board, int ply, int alpha, int beta) {
                      [&](const Move &a, const Move &b) { return gain(a) > gain(b); });
     for (const Move &m : moves) {
         board.makeMove(m);
-        int score = -quiescenceTextbook(board, ply + 1, -beta, -alpha);
+        int score = -quiescenceTextbook(board, ply + 1, -beta, -alpha, seePrune);
         board.unmakeMove();
         if (score >= beta) return beta;
         if (score > alpha) alpha = score;
@@ -143,7 +150,9 @@ int negamaxReferenceRec(BitBoard &board, int depth, int ply, std::vector<Move> &
         switch (leaves) {
             case ReferenceLeaves::STATIC_EVAL: return Eval::evaluate(board);
             case ReferenceLeaves::QUIESCENCE:
-                return quiescenceTextbook(board, ply, -INFINITY_SCORE, INFINITY_SCORE);
+                return quiescenceTextbook(board, ply, -INFINITY_SCORE, INFINITY_SCORE, false);
+            case ReferenceLeaves::QUIESCENCE_SEE:
+                return quiescenceTextbook(board, ply, -INFINITY_SCORE, INFINITY_SCORE, true);
             case ReferenceLeaves::QUIESCENCE_FULL_WIDTH: return quiescenceFullWidth(board, ply);
         }
     }
@@ -179,6 +188,9 @@ struct SearchContext {
     TranspositionTable *tt = nullptr;  // nullptr: search without one
     // Off only in tests that need the old leaf behavior (static eval).
     bool quiescence = true;
+    // Skip negative-SEE captures in quiescence (Weeks 7-8 step 3). Off only
+    // in tests comparing against unpruned quiescence.
+    bool seePruning = true;
     uint64_t qnodes = 0;  // nodes searched by quiescence(), for bench
     // The previous iteration's principal variation. Without a hash table
     // it's the best available guess at "the move that was best here last
@@ -283,7 +295,13 @@ int quiescence(BitBoard &board, int ply, int alpha, int beta, SearchContext &ctx
         best = Eval::evaluate(board);  // stand pat
         if (best >= beta) return best;
         if (best > alpha) alpha = best;
-        std::erase_if(moves, [](const Move &m) { return !isQuiescenceMove(m); });
+        // Captures that lose material on their square (negative SEE) are
+        // skipped; promotions never are. See DESIGN.md's SEE entry for why
+        // this can change the result, not just the cost.
+        std::erase_if(moves, [&](const Move &m) {
+            return !isQuiescenceMove(m) || (ctx.seePruning && m.isCapture() &&
+                                            !m.isPromotion() && see(board, m) < 0);
+        });
     }
     orderMoves(board, ctx, ply, moves, 0);
 
@@ -592,7 +610,7 @@ static TTStats ttStatsSince(const TranspositionTable *tt, const TTStats &before)
 }
 
 SearchResult iterativeDeepening(BitBoard board, int depth, TranspositionTable *tt,
-                                bool quiescence) {
+                                bool quiescence, bool seePruning) {
     g_nodeCount = 0;
     std::atomic<bool> stop{false};
     SearchContext ctx;
@@ -600,6 +618,7 @@ SearchResult iterativeDeepening(BitBoard board, int depth, TranspositionTable *t
     ctx.start = Clock::now();
     ctx.tt = tt;
     ctx.quiescence = quiescence;
+    ctx.seePruning = seePruning;
     const TTStats ttBefore = tt ? tt->stats : TTStats{};
 
     SearchResult result;
@@ -621,7 +640,7 @@ SearchResult iterativeDeepening(BitBoard board, int depth, TranspositionTable *t
 }
 
 SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering,
-                       TranspositionTable *tt, bool quiescence) {
+                       TranspositionTable *tt, bool quiescence, bool seePruning) {
     g_nodeCount = 0;
     std::atomic<bool> stop{false};
     std::vector<Move> pv;
@@ -630,6 +649,7 @@ SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering,
     ctx.start = Clock::now();
     ctx.tt = tt;
     ctx.quiescence = quiescence;
+    ctx.seePruning = seePruning;
     const TTStats ttBefore = tt ? tt->stats : TTStats{};
     if (rootOrdering) ctx.prevPv.push_back(*rootOrdering);
     int score = alphaBetaRec(board, depth, 0, -INFINITY_SCORE, INFINITY_SCORE, pv, ctx, true);

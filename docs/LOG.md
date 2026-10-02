@@ -1401,3 +1401,133 @@ promotions or stalemates.
   actually testing the engine. The expensive one (the literal definition)
   can only test the cheap one, and only where positions are small. That's
   worth knowing about any oracle that is itself exponential.
+
+## 2026-10-02 — Weeks 7-8, step 3: SEE pruning in quiescence
+
+**Change:** static exchange evaluation (`engine/src/see.cpp`), using the
+standard swap-list algorithm.
+- **X-rays:** attackers are recomputed through the magic lookups as each
+  piece leaves the square.
+- **King:** it recaptures only when the square is then safe.
+- **Not modeled:** pins (SEE is pseudo-legal) and promotions inside the
+  exchange.
+
+Quiescence, when not in check, skips captures with negative SEE.
+Promotions are never pruned, and the main search is unchanged. The design
+note, committed before the code (`0c49fc7`), also records one disagreement
+with the review. It suggested holding SEE-pruned quiescence to the existing
+oracle's exact score. But pruning *can* change the value: a capture that
+loses on its square can still be best in the capture tree, through a
+check leading to mate or an overloaded defender. So an exact match against
+the *unpruned* oracle would fail on correct code. The check was split
+three ways instead.
+- **New:** `BitBoard::attackersTo(square, occupancy)`.
+
+**1. SEE against an exact one-square reference.** `seeReference` does a
+brute-force minimax over *legal* captures on the target square only,
+either side free to stop. Coverage: all 225 non-promotion captures in the
+bench positions (in the fast tier), plus the 400 real-game positions
+(964 captures, checked once).
+- **Bench:** exact on 219 of 225. The other 6 differ only through a pin:
+  a pseudo-legal reference, SEE's own model, agrees with SEE exactly on
+  every one of them. So the difference is legality, never SEE's
+  arithmetic, and the test asserts exactly that. 3 of the 6 flip the
+  prune decision.
+- **Real-game positions:** 8 of 964 differ, all pins, none unexplained.
+- **The first draft of SEE was badly wrong:** 800 of 964 captures
+  disagreed. The final backup loop `while (--d > 0)` stopped one step
+  short, so SEE never saw any recapture. The reference caught it at
+  once. That's what it's for.
+
+Hand-checked exchanges are in the fast tier too: an undefended pawn, a
+rook taking a defended pawn, a doubled-rook x-ray (500 with the x-ray, 0
+without it), a king recapture allowed, a king recapture blocked by a
+bishop, and en passant.
+
+**2. Pruned engine against the same textbook oracle given the same
+rule** (`ReferenceLeaves::QUIESCENCE_SEE`). This is the step-2 oracle with
+a switch, not a new one. Result: exact on all 50 bench positions at
+depths 1-2, for a single search, a search with the TT, and iterative
+deepening with the TT.
+- **Not affected:** the unpruned comparison (step 2) still runs. So
+  does the full-width rule-position check, which now explicitly uses
+  the engine with SEE pruning off, since pruning may change values.
+
+**Bug injection** (planted in SEE or the pruning rule, never in a
+reference; source checksums verified after each):
+
+| Planted bug | Fast SEE tests | Slow pruned-oracle test |
+|---|---|---|
+| SEE ignores x-rays | **fails** | passes |
+| SEE uses the most valuable attacker | **fails** | passes |
+| SEE lets the king recapture into attack | passes | passes |
+| Pruning equal trades too (<= 0) | passes | **fails** |
+| Pruning promotions too | passes | passes |
+| Pruning while in check | passes | **fails** |
+
+The split is as designed. SEE arithmetic bugs are caught by the SEE
+tests; the pruned-oracle test can't catch them, because engine and
+oracle share `see()`. Pruning-rule bugs are caught by the oracle test.
+The two survivors are **equivalent mutants**, which can't change any
+result:
+- **King recapture:** the king is valued at 20,000, so the backed-up
+  exchange always declines a king recapture into attack anyway. The
+  explicit rule is redundant, a safeguard.
+- **Pruning promotions:** a promotion capture's SEE is the victim minus a
+  pawn, never negative, so it's never pruned either way.
+
+**3. What pruning costs and saves,** measured, not asserted. Fixed
+depths 1-4, pruning off vs. on. "Sharp" means a capture tree of 1,200+
+textbook nodes, the step-2 threshold.
+
+| | Nodes saved | Positions whose score changes |
+|---|---|---|
+| 400 real-game positions | 30-55% | 1-3 |
+| The 46 sharp ones | **44-66%** | 0-1 |
+| Bench (50; 36 sharp) | 45-58% | 3 |
+
+With iterative deepening and the TT, at depth 5:
+
+| | Quiescence | + SEE |
+|---|---|---|
+| Bench | 3,865,515 | **2,604,151 (−33%)** |
+| 46 sharp real-game positions | 4,296,835 | 2,576,133 (−40%) |
+| All 400 real-game positions | 19,933,861 | 13,981,446 (−30%) |
+| Bench #40 and #15 (cost vs. pre-quiescence) | 14.1x, 13.8x | **6.6x, 6.6x** |
+
+SEE cuts most where quiescence cost most, as the review predicted. The
+played move changes in 10 of 400 real-game positions (5 of the 46 sharp
+ones).
+
+**SPRT vs. quiescence without SEE, `[0, 5]`, `10+0.1`: Elo +24.8 ± 8.6,
+H1 accepted after 1,572 games (26.5 minutes). 0 time losses.** Draw ratio
+57%, pentanomial [9, 106, 448, 210, 13].
+
+**Harness check.** The review expected modest-to-flat, so a +25 got a
+closer look:
+- Both binaries were verified by bench: 2,604,151 new, 3,865,515 base.
+  The tested binary is byte-identical to the one that passed all 71
+  tests.
+- All 1,575 games ended normally. Time per move was equal (0.211s each).
+- Average depth: 5.32 vs. 5.20 plies, only 0.12 deeper. That seemed
+  small for 25 Elo, so I separated speed from value changes with a
+  **fixed-depth match** (depth 5 each, 1,000 games, same book). Result:
+  **SEE −5.6 ± 10.8** (interval about −16 to +5). At equal depth,
+  pruning costs a little accuracy, as the design note predicted.
+- So the timed gain is entirely speed: reaching the same depth sooner,
+  plus deeper searches where SEE cuts most. The average depth hides that
+  this extra depth lands in the sharp positions, where it matters most.
+- Move style: king moves 12.3% → 9.9%, queen moves 6.9% → 8.4%.
+
+**Decision: kept.** Committed to `main`. Bench is now 2,604,151.
+
+**What I learned:**
+- The fixed-depth match is the right tool for "where does this gain come
+  from?" for any change that alters both speed and values. It took 11
+  minutes and answered the question cleanly. The average-depth figure
+  alone would have left it open.
+- The review's premise, that excluding a losing capture can't change the
+  value, was close enough to true in aggregate: the value changes in 1-3
+  of 400 positions. But it was wrong as a test assertion. Testing
+  "pruned engine == pruned oracle" and "SEE == exact exchange" separately
+  checks both halves exactly, without pretending pruning is free.

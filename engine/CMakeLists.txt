@@ -20,6 +20,7 @@ add_library(engine_core
     src/eval.cpp
     src/search.cpp
     src/tt.cpp
+    src/see.cpp
     src/uci.cpp
     src/bench.cpp
 )
@@ -77,6 +78,7 @@ add_executable(unit_tests
     tests/bitboard_perft_gtest.cpp
     tests/bitboard_special_rules_test.cpp
     tests/search_test.cpp
+    tests/see_test.cpp
 )
 target_link_libraries(unit_tests PRIVATE engine_core GTest::gtest_main)
 

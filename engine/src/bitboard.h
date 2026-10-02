@@ -55,6 +55,12 @@ public:
     void unmakeMove();
 
     bool isSquareAttacked(Square s, Color bySide) const;
+    // Every piece of either color attacking `s`, with sliders' rays
+    // computed through `occupied` instead of the real occupancy -- so SEE
+    // can remove pieces as they capture and see the x-ray attackers behind
+    // them. Pseudo-legal: pinned pieces still count.
+    uint64_t attackersTo(Square s, uint64_t occupied) const;
+    uint64_t occupied() const { return allOccupancy_; }
     bool inCheck(Color side) const;
     Square kingSquare(Color side) const;
 
