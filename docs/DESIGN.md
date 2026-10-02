@@ -68,6 +68,63 @@ PSTs, deeper searches find small positional differences, so it becomes:
 at every depth; without it, it swings by at least a pawn". That is still
 the horizon effect it tests, at the resolution the new eval allows.
 
+## Pawn structure and the pawn hash table (Weeks 9-10)
+
+Decided before writing the code.
+
+**Pawn hash: keyed on the pawns alone, and collision-free by
+construction.** A pawn-structure score depends only on where the pawns
+are, and pawns move far less often than everything else, so one score
+serves thousands of positions. Each entry stores **both pawn bitboards
+themselves** (white and black), plus the middlegame and endgame score.
+- **Probes:** the index is a hash of the two bitboards, but a probe hits
+  only on an *exact match of both*. Unlike the main TT, a wrong hit is
+  impossible, not just unlikely. That's 24 bytes per entry instead of
+  ~12; at 16,384 entries (384 KB) it doesn't matter.
+- **Empty slots:** a zero-initialized entry (both bitboards 0, score 0)
+  is itself correct: it's the entry for "no pawns at all", whose
+  structure score is 0. So empty slots need no flag.
+- **Lifetime:** always-replace, never cleared. Entries can't go stale,
+  because the score is a pure function of the key.
+- **Contents rule:** only terms that depend on nothing but the pawns go
+  in. Doubled, isolated and passed pawns qualify. A king-shelter term
+  (later) depends on the king's square, so it stays outside the table,
+  or the king squares become part of the key.
+- **Ownership:** one table, owned by the eval module. The search is
+  single-threaded. A multi-threaded search would need one per thread.
+
+**Correctness check:** cached must equal from-scratch. This is the same
+pattern as incremental Zobrist vs. a full recompute, applied to a
+different cache. The eval can run with the table bypassed. The test
+compares cached and uncached evals:
+- on every position in a depth-2 tree under each bench position, with a
+  realistic table and with a 4-entry table that forces constant
+  overwrites;
+- it also asserts that the table was actually hit, and actually
+  overwritten, so the test can't pass by never using the cache.
+
+**Every pawn term is tapered:** a middlegame and an endgame value,
+blended by the same phase as the PSTs. This matters most for passed
+pawns, which are often decisive in endgames and nearly irrelevant in a
+crowded middlegame. Their endgame value is much larger, so the phase
+does the scaling. A flat bonus would be a bug.
+
+**Starting values are conventional, not tuned:** penalties and bonuses
+of the size classic engines use (around 10-20 cp for doubled and
+isolated pawns; passed pawns growing with rank to well over 100 cp in
+the endgame). They are deliberately simple. Week 15's Texel tuning
+retunes them, along with everything else. Each term gets its own SPRT,
+and a failed one is logged, not tweaked until it passes. Overlap with
+the PSTs is expected: PeSTO's pawn tables already reward advanced pawns
+somewhat. Measuring the term on top of them is exactly what the SPRT is
+for.
+
+**Order:** pawn hash, then doubled, then isolated, then passed, each its
+own commit and SPRT. The hash ships with the first term, since with no
+terms its score is identically zero and there's nothing to cache yet.
+The judgment tests follow the PST pattern: sign and ordering, not exact
+values. Mirror symmetry covers every new term automatically.
+
 ## Transposition table: entry layout and replacement policy
 
 Decided before writing the code (Weeks 7-8).
