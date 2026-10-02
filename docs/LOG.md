@@ -1531,3 +1531,94 @@ closer look:
   of 400 positions. But it was wrong as a test assertion. Testing
   "pruned engine == pruned oracle" and "SEE == exact exchange" separately
   checks both halves exactly, without pretending pruning is free.
+
+# Weeks 9-10: Hand-written evaluation
+
+## 2026-10-02 — Weeks 9-10, step 1: piece-square tables (middlegame, untapered)
+
+**Change:** PeSTO's six middlegame piece-square tables are added to the
+material values, which are unchanged (100/320/330/500/900), at every
+stage of the game. The endgame tables and the phase blend are step 2.
+- **Source:** Ronald Friederich's Texel-tuned tables (RofChade/PeSTO),
+  from the reference code on the Chess Programming Wiki page "PeSTO's
+  Evaluation Function". The page was downloaded on 2026-10-02 and
+  `engine/src/pst_tables.h` was generated from it by script, so none of
+  the numbers was typed by hand. The header records the provenance.
+- **Orientation:** PeSTO's index 0 is a8, and this board's a1 = 0, so a
+  white piece on s reads [s^56] and a black piece reads [s].
+- **Design** (committed first, `5f03b0f`): the source, why material stays
+  as it is for now, the step order, and how an eval gets tested.
+
+**Testing an eval: judgments, not an oracle** (new in this phase).
+- **Colour-mirror symmetry, exact, on all 50 bench positions:** mirror
+  the board, swap the colours and the side to move, and the eval from the
+  side to move's view must be identical. A helper builds the mirrored FEN
+  and has its own round-trip test.
+- **Textbook judgments, sign and range only:**
+  - a centralized knight beats a cornered one by more than 50;
+  - a pawn on the 7th beats one on the 2nd by more than 30;
+  - an advanced centre pawn beats one left at home;
+  - a castled king beats a king on e4 in the middlegame by more than 30;
+  - a knight up, even badly placed, still scores more than 150.
+- **Planted orientation bugs,** each caught by the test aimed at it:
+  - Both colours reading the tables upside down: symmetry still passes
+    (the bug is symmetric), and the judgments fail.
+  - Black reading White's orientation: the symmetry test fails, and so
+    does "the start position scores 0".
+- **Tests that assumed material-only scores were adjusted, as planned in
+  the design note.** The horizon test asserted exact material values.
+  With PSTs, deeper searches find small positional differences, and the
+  pawn-grab cases now swung only about 95 cp without quiescence, the size
+  of the PST noise. So they became queen-takes-defended-knight cases. The
+  assertions became: with quiescence, a spread under 100 across depths
+  1-5 and within 110 of the material outcome; without quiescence, a
+  spread over 150. Measured: 270-500 cp without, 50-82 cp with. The "up a
+  queen" eval test now asserts a range plus exact negation for the other
+  side to move.
+
+**Nodes:**
+- **Bench:** 2,604,151 → 3,151,066 (+21%). Fewer moves tie on score, so
+  alpha-beta prunes less.
+- **Speed:** about 2.75M → 2.27M nodes/second. The eval now loops over
+  every piece instead of counting bitboards.
+- **Slow test tier:** 2.5 → 12 minutes. The slowest single test is now
+  131 s, still inside the 5-minute timeout, so no depths were lowered.
+
+**SPRT vs. the SEE engine, `[0, 5]`, `10+0.1`: Elo +220.5 ± 29.4, H1
+accepted after 392 games (6 minutes). 0 time losses.** W/L/D 241/21/130,
+pentanomial [0, 6, 38, 78, 74].
+
+**Plausibility check.** The review pointed out there's no node-count
+proxy here: PSTs change what the engine thinks, not how fast it thinks.
+The magnitude fits a known case: PeSTO's tables gave TSCP about +200, and
+TSCP also started from a weak, mostly material eval. The check that
+matters is whether the games show the intended behaviour
+(`positional_stats.py` on the 392 games, first 40 plies after each
+engine's own moves):
+
+| | Base (material only) | PST |
+|---|---|---|
+| Castled in the game | **0.3%** of games | **97.2%** |
+| King sheltered (back two ranks, off d/e) while queens are on | 10.0% | 72.2% |
+| King moves, share of all moves (whole game) | 23.1% | 3.5% |
+| Central pawns (d4/e4/d5/e5), average | 0.38 | 0.83 |
+| Knights on the a/h files | 4.7% | 2.6% |
+
+The material-only engine almost never castled and spent nearly a quarter
+of its moves walking its king around. With PSTs it castles, keeps the
+king home, takes the centre, and keeps knights off the rim. That's what
+the tables encode.
+
+**Harness checks:**
+- All 396 games ended normally, and time per move was equal (0.217s vs.
+  0.216s).
+- The PST engine searches *shallower* (4.87 vs. 5.52 plies, since it's
+  slower and searches more nodes), so none of the gain is depth. It's all
+  judgment.
+
+**Decision: kept.** Committed to `main`. Bench is now 3,151,066.
+
+**Note for the history-heuristic thread:** with PSTs, quiet moves have
+real, mostly distinct values, so the tie-breaking problem that sank
+history (Weeks 5-6) should mostly be gone. History gets re-tested once
+tapered eval is in.

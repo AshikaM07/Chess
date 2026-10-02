@@ -1,10 +1,11 @@
 #pragma once
 #include "bitboard.h"
 
-// Material-only evaluation (Phase 2, Weeks 1-2): no piece-square tables,
-// no king safety, nothing positional yet -- just piece counts times fixed
-// values. Returns the score from the side-to-move's perspective (positive
-// = better for whoever's about to move), which is what negamax expects.
+// Material (Phase 2, Weeks 1-2) plus piece-square tables (Weeks 9-10, step
+// 1: PeSTO's middlegame tables at every stage of the game; see DESIGN.md's
+// Evaluation entry and pst_tables.h for the source). Returns the score from
+// the side-to-move's perspective (positive = better for whoever's about to
+// move), which is what negamax expects.
 namespace Eval {
 
 constexpr int PAWN_VALUE = 100;

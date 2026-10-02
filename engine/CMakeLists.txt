@@ -79,6 +79,7 @@ add_executable(unit_tests
     tests/bitboard_special_rules_test.cpp
     tests/search_test.cpp
     tests/see_test.cpp
+    tests/eval_test.cpp
 )
 target_link_libraries(unit_tests PRIVATE engine_core GTest::gtest_main)
 

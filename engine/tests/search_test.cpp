@@ -4,7 +4,9 @@
 // these tests redirect std::cout the same way BoardPrint's tests do and
 // parse the "bestmove"/"info" lines back out.
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <atomic>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
@@ -205,20 +207,27 @@ TEST(Search, TTMateDistanceIsRightWhenReusedAtAnotherPly) {
 
 // The horizon effect, and quiescence fixing it. Each position has a
 // capture whose refutation lands one ply past the search depth (a queen
-// grabbing a defended pawn, trading itself for a rook). Without
+// grabbing a defended piece, trading itself for a rook). Without
 // quiescence, the score swings from depth to depth as the refutation
-// falls just inside or just outside the horizon. With it, the score is the
-// same at every depth, and it's the right one: the material that's really
-// there once the captures play out.
+// falls just inside or just outside the horizon. With it, the score stays
+// put, near the material that's really there once the captures play out.
+//
+// Since Weeks 9-10 the eval has piece-square tables, so deeper searches
+// legitimately find small positional differences: the check is "spread
+// across depths 1-5 at most 100 and within 110 of the material outcome"
+// with quiescence, against a spread of at least 150 without. (Before
+// PSTs it asserted exact equality; the pawn-grab cases it used then had a
+// horizon swing too close to the PST noise, so they were swapped for
+// queen-grabs-a-defended-knight.)
 TEST(Search, QuiescenceRemovesHorizonOscillation) {
     struct Case {
         const char *fen;
-        int trueScore;  // side to move's view, once the captures play out
+        int trueScore;  // material, side to move's view, once the captures play out
     } cases[] = {
-        {"4k3/8/4p3/3p4/8/8/8/3QK3 w - - 0 1", 700},  // Qxd5?? exd5
+        {"4k3/8/4p3/3n4/8/8/8/3QK3 w - - 0 1", 900 - 320 - 100},  // Qxd5?? exd5
         {"4k3/8/2p5/3n4/4P3/8/8/3RK3 w - - 0 1", 500},  // exd5, not Rxd5? cxd5
         {"3rk3/8/8/8/8/8/3Q4/4K3 w - - 0 1", 400},  // Qxd8+? Kxd8
-        {"3qk3/8/8/8/3P4/4P3/8/4K3 b - - 0 1", 700},  // Qxd4?? exd4, Black to move
+        {"3qk3/8/8/8/3N4/4P3/8/4K3 b - - 0 1", 900 - 320 - 100},  // Qxd4?? exd4, Black to move
         {"r1bqkbnr/pppp1ppp/2n5/4p3/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq - 0 3", 0},  // open centre
     };
     for (const Case &c : cases) {
@@ -226,21 +235,21 @@ TEST(Search, QuiescenceRemovesHorizonOscillation) {
         BitBoard board;
         ASSERT_TRUE(board.setFromFEN(c.fen));
         std::string without, with;
-        bool oscillatesWithout = false;
-        int first = 0;
+        int loQ = INT32_MAX, hiQ = INT32_MIN, loNoQ = INT32_MAX, hiNoQ = INT32_MIN;
         for (int depth = 1; depth <= 5; depth++) {
             int noQ = Search::alphaBeta(board, depth, nullptr, nullptr, false).score;
             int q = Search::alphaBeta(board, depth, nullptr, nullptr, true).score;
-            if (depth == 1) first = noQ;
-            if (noQ != first) oscillatesWithout = true;
+            loQ = std::min(loQ, q), hiQ = std::max(hiQ, q);
+            loNoQ = std::min(loNoQ, noQ), hiNoQ = std::max(hiNoQ, noQ);
             without += " " + std::to_string(noQ);
             with += " " + std::to_string(q);
-            EXPECT_EQ(q, c.trueScore) << "with quiescence, depth " << depth;
+            EXPECT_LE(std::abs(q - c.trueScore), 110) << "with quiescence, depth " << depth;
         }
+        EXPECT_LE(hiQ - loQ, 100) << "with quiescence the score still swings:" << with;
         // The position really is a horizon case: without quiescence its
-        // score does change with depth. Otherwise the check above proves
-        // nothing.
-        EXPECT_TRUE(oscillatesWithout) << "no oscillation without quiescence:" << without;
+        // score swings well beyond positional noise. Otherwise the checks
+        // above prove nothing.
+        EXPECT_GE(hiNoQ - loNoQ, 150) << "no real swing without quiescence:" << without;
         std::printf("  %-66s without:%s | with:%s\n", c.fen, without.c_str(), with.c_str());
     }
 }
@@ -252,16 +261,17 @@ TEST(Eval, StartPositionIsBalanced) {
 
 TEST(Eval, MaterialAdvantageFavorsTheSideThatHasIt) {
     BitBoard board;
-    // White is up a queen (900); side to move is White, so eval should
-    // report a positive score from White's perspective.
+    // White is up a queen (900, give or take piece-square adjustments);
+    // side to move is White, so the eval is clearly positive.
     ASSERT_TRUE(board.setFromFEN("4k3/8/8/8/8/8/8/Q3K3 w - - 0 1"));
-    EXPECT_EQ(Eval::evaluate(board), Eval::QUEEN_VALUE);
+    int whiteToMove = Eval::evaluate(board);
+    EXPECT_GT(whiteToMove, Eval::QUEEN_VALUE - 150);
+    EXPECT_LT(whiteToMove, Eval::QUEEN_VALUE + 150);
 
-    // Same material difference, but Black to move: eval is always from
-    // the side-to-move's perspective, so the down-a-queen side sees it as
-    // negative.
+    // Same position, Black to move: eval is always from the side-to-move's
+    // perspective, so it's exactly the negation.
     ASSERT_TRUE(board.setFromFEN("4k3/8/8/8/8/8/8/Q3K3 b - - 0 1"));
-    EXPECT_EQ(Eval::evaluate(board), -Eval::QUEEN_VALUE);
+    EXPECT_EQ(Eval::evaluate(board), -whiteToMove);
 }
 
 TEST(Search, FindsMateInOne) {
