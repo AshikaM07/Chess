@@ -11,7 +11,7 @@ namespace Bench {
 
 void run(int depth) {
     using Clock = std::chrono::steady_clock;
-    uint64_t totalNodes = 0;
+    uint64_t totalNodes = 0, totalQNodes = 0;
     Search::CutoffStats stats;
     Search::TTStats ttStats;
     // One table, cleared before each position: every position is searched
@@ -34,6 +34,7 @@ void run(int depth) {
         ttStats += result.ttStats;
         uint64_t nodes = result.nodes;
         totalNodes += nodes;
+        totalQNodes += result.qnodes;
         stats += result.stats;
         std::cout << "position " << (i + 1) << "/" << kBenchPositions.size() << ": " << nodes
                   << " nodes\n"
@@ -53,6 +54,8 @@ void run(int depth) {
     std::cout << "Nodes/second    : " << static_cast<uint64_t>(nps) << "\n";
 
     std::cout << std::fixed << std::setprecision(1);
+    std::cout << "Quiescence nodes: " << totalQNodes << " ("
+              << (totalNodes ? 100.0 * totalQNodes / totalNodes : 0.0) << "%)\n";
     auto report = [](const char *label, const Search::CutoffCounts &c) {
         auto pct = [&](uint64_t n) { return c.cutoffs ? 100.0 * n / c.cutoffs : 0.0; };
         std::cout << label << c.cutoffs << " cutoffs: " << pct(c.firstMove) << "% on 1st move, "

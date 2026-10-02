@@ -22,13 +22,107 @@ bool timeUp(Clock::time_point start, int budgetMs) {
     return elapsed >= budgetMs;
 }
 
-// Weeks 1-2's search, exactly as written then: full width, no pruning, no
-// move ordering. Left untouched on purpose -- it's the answer alphaBeta()
-// below gets checked against, so it needs to stay simple enough to trust
-// by inspection, the same reason Board (the mailbox array) never picked
-// up bitboard-style optimizations either.
+// Quiescence searches ply beyond this nowhere else to go but the static
+// eval (mutual checks could otherwise extend it indefinitely). Same value
+// as the killer table's size, so a quiescence node always has a slot.
+constexpr int kMaxPly = 128;
+
+// Moves quiescence searches when not in check: captures, and queen
+// promotions (a pawn about to queen at the horizon is as much a blind
+// spot as a hanging piece). See DESIGN.md's quiescence entry.
+bool isQuiescenceMove(const Move &m) {
+    return m.isCapture() || (m.isPromotion() && m.promoType() == QUEEN);
+}
+
+// Two reference quiescences, a chain of checks (see DESIGN.md's
+// quiescence entry):
+//
+// quiescenceFullWidth() is the definition, literally: in check, the best
+// of every legal move; otherwise the best of standing pat (the static
+// eval) and every quiescence move. No pruning, no ordering. It enumerates
+// every capture sequence to the end, which is exponential: on 37 of the
+// 50 bench positions even a depth-0 search passes 5M nodes. (Memoizing
+// each position's exact value was tried and finished just one more; the
+// trees really are that big, not just transposed.) So a caller can cap it
+// (negamaxReference's nodeLimit); past the cap it gives up, and the result
+// is marked incomplete rather than wrong.
+//
+// quiescenceTextbook() is the same definition with textbook fail-hard
+// alpha-beta: no fail-soft, and its own few lines of capture ordering,
+// written separately from quiescence() below. Called with a full window
+// it returns the exact value, cheaply enough to run on every bench
+// position. Production quiescence is checked against it, and it against
+// the full-width one wherever that finishes.
+uint64_t g_refNodeLimit = 0;  // 0 = no limit
+bool g_refAborted = false;
+
+int quiescenceTextbook(BitBoard &board, int ply, int alpha, int beta) {
+    ++g_nodeCount;
+    std::vector<Move> moves = board.generateLegalMoves();
+    bool inCheck = board.inCheck(board.sideToMove());
+    if (moves.empty()) return inCheck ? -(MATE_SCORE - ply) : 0;
+    if (ply >= kMaxPly) return Eval::evaluate(board);
+
+    if (!inCheck) {
+        int standPat = Eval::evaluate(board);
+        if (standPat >= beta) return beta;
+        if (standPat > alpha) alpha = standPat;
+        std::erase_if(moves, [](const Move &m) { return !isQuiescenceMove(m); });
+    }
+    // Biggest material gain first. Without any ordering, alpha-beta here is
+    // barely better than full width (222M nodes for bench at depth 1).
+    // Order can't change a full-window alpha-beta value, only its cost, and
+    // this is deliberately its own few lines rather than mvvLvaScore().
+    auto gain = [&](const Move &m) {
+        static constexpr int kValue[] = {Eval::PAWN_VALUE, Eval::KNIGHT_VALUE, Eval::BISHOP_VALUE,
+                                         Eval::ROOK_VALUE, Eval::QUEEN_VALUE, 0};
+        int g = 0;
+        if (m.flag() == EN_PASSANT) g += Eval::PAWN_VALUE;
+        else if (m.isCapture()) g += kValue[typeOfPiece(board.pieceAt(m.to()))];
+        if (m.isPromotion()) g += kValue[m.promoType()] - Eval::PAWN_VALUE;
+        return g * 8 - typeOfPiece(board.pieceAt(m.from()));
+    };
+    std::stable_sort(moves.begin(), moves.end(),
+                     [&](const Move &a, const Move &b) { return gain(a) > gain(b); });
+    for (const Move &m : moves) {
+        board.makeMove(m);
+        int score = -quiescenceTextbook(board, ply + 1, -beta, -alpha);
+        board.unmakeMove();
+        if (score >= beta) return beta;
+        if (score > alpha) alpha = score;
+    }
+    return alpha;
+}
+
+int quiescenceFullWidth(BitBoard &board, int ply) {
+    if (++g_nodeCount > g_refNodeLimit && g_refNodeLimit) {
+        g_refAborted = true;
+        return 0;
+    }
+    std::vector<Move> moves = board.generateLegalMoves();
+    bool inCheck = board.inCheck(board.sideToMove());
+    if (moves.empty()) return inCheck ? -(MATE_SCORE - ply) : 0;
+    if (ply >= kMaxPly) return Eval::evaluate(board);
+
+    int best = inCheck ? -INFINITY_SCORE : Eval::evaluate(board);
+    for (const Move &m : moves) {
+        if (!inCheck && !isQuiescenceMove(m)) continue;
+        board.makeMove(m);
+        best = std::max(best, -quiescenceFullWidth(board, ply + 1));
+        board.unmakeMove();
+    }
+    return best;
+}
+
+// Weeks 1-2's search, as written then: full width, no pruning, no move
+// ordering. It's the answer alphaBeta() below gets checked against, so it
+// needs to stay simple enough to trust by inspection, the same reason
+// Board (the mailbox array) never picked up bitboard-style optimizations
+// either. The one change since: `leaves` picks what its leaves do -- the
+// static eval as before, or one of the reference quiescences (Weeks 7-8).
 int negamaxReferenceRec(BitBoard &board, int depth, int ply, std::vector<Move> &pv,
-                         std::atomic<bool> &stop, Clock::time_point start, int budgetMs) {
+                         std::atomic<bool> &stop, Clock::time_point start, int budgetMs,
+                         ReferenceLeaves leaves) {
     pv.clear();
 
     if ((++g_nodeCount & 0x3FF) == 0 &&
@@ -45,14 +139,21 @@ int negamaxReferenceRec(BitBoard &board, int depth, int ply, std::vector<Move> &
         // immediate one) or stalemate (exactly a draw).
         return board.inCheck(board.sideToMove()) ? -(MATE_SCORE - ply) : 0;
     }
-    if (depth == 0) return Eval::evaluate(board);
+    if (depth == 0) {
+        switch (leaves) {
+            case ReferenceLeaves::STATIC_EVAL: return Eval::evaluate(board);
+            case ReferenceLeaves::QUIESCENCE:
+                return quiescenceTextbook(board, ply, -INFINITY_SCORE, INFINITY_SCORE);
+            case ReferenceLeaves::QUIESCENCE_FULL_WIDTH: return quiescenceFullWidth(board, ply);
+        }
+    }
 
     int best = -INFINITY_SCORE;
     std::vector<Move> childPv;
     for (const Move &m : moves) {
         board.makeMove(m);
-        int score =
-            -negamaxReferenceRec(board, depth - 1, ply + 1, childPv, stop, start, budgetMs);
+        int score = -negamaxReferenceRec(board, depth - 1, ply + 1, childPv, stop, start,
+                                         budgetMs, leaves);
         board.unmakeMove();
 
         if (stop.load(std::memory_order_relaxed)) {
@@ -76,6 +177,9 @@ struct SearchContext {
     Clock::time_point start;
     int budgetMs = 0;
     TranspositionTable *tt = nullptr;  // nullptr: search without one
+    // Off only in tests that need the old leaf behavior (static eval).
+    bool quiescence = true;
+    uint64_t qnodes = 0;  // nodes searched by quiescence(), for bench
     // The previous iteration's principal variation. Without a hash table
     // it's the best available guess at "the move that was best here last
     // time" -- but only for nodes actually on that line.
@@ -89,7 +193,7 @@ struct SearchContext {
     // than none); kept across that search's own iterations, which all
     // describe the same position. A default Move (a1a1) can never match a
     // legal move, so empty slots are harmless.
-    static constexpr int kMaxPly = 128;
+    static constexpr int kMaxPly = Search::kMaxPly;
     std::array<std::array<Move, 2>, kMaxPly> killers{};
     // Move-ordering diagnostics, reported by `bench`. Cheap enough (a few
     // increments per cutoff) to leave on permanently.
@@ -155,12 +259,54 @@ void orderMoves(const BitBoard &board, const SearchContext &ctx, int ply,
     for (size_t i = 0; i < scored.size(); i++) moves[first + i] = scored[i].second;
 }
 
+// Quiescence search: what the main search does at depth 0 instead of
+// trusting the static eval of a position with captures still pending
+// (the horizon effect). Stand pat bounds it: the side to move can always
+// decline to capture, so a capture only matters if it beats the static
+// eval. In check there's no standing pat, so every evasion is searched.
+// No TT here at all -- DESIGN.md explains why.
+int quiescence(BitBoard &board, int ply, int alpha, int beta, SearchContext &ctx) {
+    if ((++g_nodeCount & 0x3FF) == 0 &&
+        (ctx.stop->load(std::memory_order_relaxed) || timeUp(ctx.start, ctx.budgetMs))) {
+        ctx.stop->store(true, std::memory_order_relaxed);
+        return 0;
+    }
+    ctx.qnodes++;
+
+    std::vector<Move> moves = board.generateLegalMoves();
+    bool inCheck = board.inCheck(board.sideToMove());
+    if (moves.empty()) return inCheck ? -(MATE_SCORE - ply) : 0;
+    if (ply >= kMaxPly) return Eval::evaluate(board);
+
+    int best = -INFINITY_SCORE;
+    if (!inCheck) {
+        best = Eval::evaluate(board);  // stand pat
+        if (best >= beta) return best;
+        if (best > alpha) alpha = best;
+        std::erase_if(moves, [](const Move &m) { return !isQuiescenceMove(m); });
+    }
+    orderMoves(board, ctx, ply, moves, 0);
+
+    for (const Move &m : moves) {
+        board.makeMove(m);
+        int score = -quiescence(board, ply + 1, -beta, -alpha, ctx);
+        board.unmakeMove();
+
+        if (ctx.stop->load(std::memory_order_relaxed)) return 0;
+        if (score > best) best = score;
+        if (best > alpha) alpha = best;
+        if (alpha >= beta) break;
+    }
+    return best;
+}
+
 // `onPv` is true only while every move from the root down to this node
 // matches prevPv; once the search steps off that line, prevPv[ply] says
 // nothing about this position and isn't used.
 int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::vector<Move> &pv,
                   SearchContext &ctx, bool onPv) {
     pv.clear();
+    if (depth == 0 && ctx.quiescence) return quiescence(board, ply, alpha, beta, ctx);
 
     if ((++g_nodeCount & 0x3FF) == 0 &&
         (ctx.stop->load(std::memory_order_relaxed) || timeUp(ctx.start, ctx.budgetMs))) {
@@ -411,13 +557,18 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, Transp
     stop.store(true, std::memory_order_relaxed);
 }
 
-SearchResult negamaxReference(BitBoard board, int depth) {
+SearchResult negamaxReference(BitBoard board, int depth, ReferenceLeaves leaves,
+                              uint64_t nodeLimit) {
     g_nodeCount = 0;
+    g_refNodeLimit = nodeLimit;
+    g_refAborted = false;
     std::atomic<bool> stop{false};
     std::vector<Move> pv;
-    int score = negamaxReferenceRec(board, depth, 0, pv, stop, Clock::now(), 0);
+    int score = negamaxReferenceRec(board, depth, 0, pv, stop, Clock::now(), 0, leaves);
+    g_refNodeLimit = 0;
 
     SearchResult result;
+    result.completed = !g_refAborted;
     result.score = score;
     result.nodes = g_nodeCount;
     result.hasMove = !pv.empty();
@@ -440,13 +591,15 @@ static TTStats ttStatsSince(const TranspositionTable *tt, const TTStats &before)
     return d;
 }
 
-SearchResult iterativeDeepening(BitBoard board, int depth, TranspositionTable *tt) {
+SearchResult iterativeDeepening(BitBoard board, int depth, TranspositionTable *tt,
+                                bool quiescence) {
     g_nodeCount = 0;
     std::atomic<bool> stop{false};
     SearchContext ctx;
     ctx.stop = &stop;
     ctx.start = Clock::now();
     ctx.tt = tt;
+    ctx.quiescence = quiescence;
     const TTStats ttBefore = tt ? tt->stats : TTStats{};
 
     SearchResult result;
@@ -459,6 +612,7 @@ SearchResult iterativeDeepening(BitBoard board, int depth, TranspositionTable *t
         if (bestPv.empty()) break;
     }
     result.nodes = g_nodeCount;
+    result.qnodes = ctx.qnodes;
     result.stats = ctx.stats;
     result.ttStats = ttStatsSince(tt, ttBefore);
     result.hasMove = !bestPv.empty();
@@ -467,7 +621,7 @@ SearchResult iterativeDeepening(BitBoard board, int depth, TranspositionTable *t
 }
 
 SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering,
-                       TranspositionTable *tt) {
+                       TranspositionTable *tt, bool quiescence) {
     g_nodeCount = 0;
     std::atomic<bool> stop{false};
     std::vector<Move> pv;
@@ -475,6 +629,7 @@ SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering,
     ctx.stop = &stop;
     ctx.start = Clock::now();
     ctx.tt = tt;
+    ctx.quiescence = quiescence;
     const TTStats ttBefore = tt ? tt->stats : TTStats{};
     if (rootOrdering) ctx.prevPv.push_back(*rootOrdering);
     int score = alphaBetaRec(board, depth, 0, -INFINITY_SCORE, INFINITY_SCORE, pv, ctx, true);
@@ -482,6 +637,7 @@ SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering,
     SearchResult result;
     result.score = score;
     result.nodes = g_nodeCount;
+    result.qnodes = ctx.qnodes;
     result.stats = ctx.stats;
     result.ttStats = ttStatsSince(tt, ttBefore);
     result.hasMove = !pv.empty();

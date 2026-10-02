@@ -133,11 +133,21 @@ has. The blow-up concern gets measured instead of assumed: quiescence node
 counts on bench and on tactical positions. If they explode, SEE moves
 forward.
 
-**Correctness check:** a reference quiescence (full width, no pruning,
-same stand-pat and in-check rules) is added for `negamaxReference` to use
-at its leaves, and alpha-beta with quiescence must match it exactly, as
-before. The old no-quiescence comparison stays too, through a switch
-that turns quiescence off.
+**Correctness check (revised once implemented):** the plan was a
+full-width reference quiescence for `negamaxReference`'s leaves, matched
+exactly as before. Full width turned out to be exponential on crowded
+positions: most bench positions don't finish even at depth 0. So it
+became a chain of two links:
+1. The engine against a *textbook* reference quiescence: fail-hard
+   alpha-beta with its own capture ordering, written separately. It's
+   exact with a full window and cheap enough for every bench position.
+2. The textbook reference, and the engine itself, against the full-width
+   definition, wherever that finishes. That's always on 8 small positions
+   built to exercise every rule, and on whichever bench positions finish.
+
+The gap that's left, and it's logged: on sharp, crowded positions,
+link 2 only holds by inference. The old no-quiescence comparison stays
+too, through a switch that turns quiescence off.
 
 ## Move ordering also decides which move is played
 

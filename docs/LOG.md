@@ -1248,3 +1248,156 @@ was wrong, even though the gain itself was right. The TT didn't improve
 ordering at cut nodes, which was already about 97% right. It skipped
 subtrees it had already seen. Measuring the mechanism, not just the
 outcome, is what showed that.
+
+## 2026-10-02 — Weeks 7-8, step 2: quiescence search
+
+**Change:** at depth 0 the search no longer returns the static eval; it
+keeps searching captures and queen promotions.
+- **Stand pat** bounds it: the side to move may take the static eval
+  instead of capturing.
+- **In check,** every legal move is searched, with no standing pat.
+- **Ply cap:** at ply 128 it returns the static eval.
+- **Ordering:** captures by MVV-LVA.
+- **TT:** quiescence never probes or stores. That was decided and
+  committed to DESIGN.md before the code (`19b9ce2`): every table entry
+  has depth >= 1 and comes from the main search, so a quiescence score
+  can't be reused as a full-depth result.
+- **SEE** is deliberately left for its own step and its own SPRT.
+
+**Expected:** the horizon effect largely gone, with more nodes rather
+than fewer (the first feature where that's the expected direction).
+Bounds `[0, 10]`.
+
+**Horizon-effect stability test** (`Search.QuiescenceRemovesHorizonOscillation`).
+Five positions, each with a capture whose refutation lands one ply past
+the search depth. The test asserts that the score is identical at
+depths 1-5 with quiescence, equals the material really there, and *does*
+change with depth without quiescence (so each position is a real horizon
+case):
+
+| Position | Without quiescence, depths 1-5 | With |
+|---|---|---|
+| Queen grabs a pawn defended by a pawn | 800 700 800 700 800 | 700 at every depth |
+| exd5 wins a knight; Rxd5? loses the exchange | 500 400 500 500 500 | 500 at every depth |
+| Qxd8+? Kxd8 trades queen for rook | 900 400 400 400 900 | 400 at every depth |
+| Same as the first, Black to move | 800 700 800 700 800 | 700 at every depth |
+| Open centre from an opening | 100 0 100 0 200 | 0 at every depth |
+
+Two first drafts of the Q-vs-R position were wrong: the extra white rook
+made Qxd8+ genuinely winning, then 1.Rh8+ won the rook. Both were caught
+by printing scores before asserting anything.
+
+**Correctness: a chain of two links** (DESIGN.md, quiescence entry). The
+plan was a full-width reference quiescence (no pruning) for the
+differential test. That doesn't work on bench: enumerating every capture
+sequence is exponential, and even depth 1 ran for minutes per position.
+- **Link 1: the engine against a textbook reference quiescence.**
+  Fail-hard alpha-beta, separately written, with its own capture
+  ordering. Unordered, it needed 222M nodes for depth 1; ordered, 688K.
+  The engine matches it exactly on all 50 bench positions, for a single
+  search, a search with the TT, and iterative deepening with the TT, at
+  depths 1, 2 and 3. Depth 3 took 36 minutes (1.3 billion reference
+  nodes), so the committed slow test runs depths 1-2 (14 s).
+- **Link 2: the textbook reference and the engine against the
+  full-width definition.** It covers 8 small positions that must
+  finish, at depths 0-2. Four are the horizon positions (captures,
+  recaptures, stand pat), plus one each for:
+  - a capture that mates (a quiescence node in check with no evasion),
+  - a queen promotion,
+  - a capture whose only option stalemates,
+  - being in check at the quiescence root.
+
+  Bench positions add coverage wherever full width finishes under a 1M
+  node cap.
+
+**Skipped-position breakdown** (the review's question: are the
+positions the full width can't finish clustered?). **Yes, completely.**
+- Ordered by capture-tree size (textbook nodes at depth 1), every bench
+  position up to 1,177 nodes finished. Every position above that was
+  skipped: 37 of 50 at depth 0, 39 of 50 at depth 1.
+- Of 46 sharp real-game positions (capture tree >= 1,200), the full width
+  finished on 1.
+- Memoizing the full-width search's exact values, to collapse capture
+  orders that transpose, finished just one more bench position. The
+  trees really are that big, so the memo was removed again to keep the
+  reference simple.
+
+So link 2 only covers quiet positions plus the 8 rule positions.
+**Known coverage gap:** on sharp, crowded positions, the engine is
+verified against the textbook reference, but the textbook reference's
+agreement with the definition there is inferred, not tested. The rule
+positions narrow this, since every rule of the definition is exercised
+somewhere it can be checked. What's still not tested directly is how the
+rules interact in big capture trees.
+
+**Bug injection**, planted in the engine's quiescence only (never the
+references):
+
+| Planted bug | Fast horizon test | Slow differential tests |
+|---|---|---|
+| Stand pat even when in check | passes | **fails** |
+| Queen promotions dropped (captures only) | passes | **fails** |
+| Stalemate scored as the static eval | passes | **fails** (after the fix below) |
+
+The stalemate bug first went undetected, for two reasons:
+- My stalemate position didn't discriminate. Kxc7 won the rook anyway,
+  so mis-scoring the stalemating Qxc7 changed nothing. I had checked that
+  the stalemate branch *ran*, not that the result *depended* on it.
+- Worse, link 1 only ever ran on bench positions, which never put a
+  stalemate inside quiescence.
+
+Fixed with a position where the only capture stalemates, and by
+checking the engine itself against the definition on all 8 rule
+positions. Then all three bugs were caught. The fast horizon test
+catches none of them, which is expected: its positions have no checks,
+promotions or stalemates.
+
+**Nodes** (bench is now 3,865,515):
+
+| | TT (step 1) | + quiescence |
+|---|---|---|
+| Bench, depth 5 | 1,597,761 | 3,865,515 (2.4x; 94.5% quiescence nodes) |
+| 400 real-game positions, depth 5 | 14,374,679 | 19,933,861 (+39%) |
+| Nodes/second | about 3.3M | about 2.7-2.8M |
+
+- **Bench:** the worst two positions grew about 14x.
+- **Real games:** the cost is moderate, with no general blow-up, so SEE
+  stays its own step.
+- **Speed:** nodes per second drop because each quiescence node generates
+  all legal moves and then filters them.
+- **Played move:** quiescence changes it in 210 of 400 real-game
+  positions. That's expected, since it changes what the leaves are worth.
+
+**SPRT vs. the TT engine, `[0, 10]`, `10+0.1`.**
+- **First run: invalid.** 410 games took 23 hours, and 99 were lost on
+  time (45 base, 54 new). All of them came in games 1-127, in runs of
+  about 20 (the concurrency): the machine slept or was suspended. It
+  nominally read +74.0 ± 24.2 (H1), but it doesn't count, and it's kept
+  only as a record.
+- **Rerun: Elo +142.4 ± 29.9, H1 accepted after 242 games (4.5 minutes),
+  0 time losses.** W/L/D 107/13/122, pentanomial [0, 8, 33, 58, 22].
+
+**Harness check** (the largest gain so far):
+- Both binaries were verified by bench: 3,865,515 new, 1,597,761 base.
+- All 243 games ended normally: 121 by mate, 113 by repetition,
+  9 by insufficient material or the fifty-move rule.
+- Time per move was equal: 0.197s vs. 0.198s.
+- The quiescence engine searches slightly *shallower* (6.62 plies vs.
+  6.80), so the gain isn't depth. It comes from correct leaf values. The
+  engine without quiescence keeps walking into captures just past its
+  horizon (13 wins to 107), and the winner converts by mate.
+- Average depths are higher for both engines than in the step-1 match
+  (5.45). Depth averages depend on the mix of game phases, and these
+  games simplify faster, so they aren't comparable across matches.
+- Move style: pawn moves 24.2% → 32.8%, queen moves 10.7% → 7.2%.
+
+**Decision: kept.** Committed to `main`.
+
+**What I learned:**
+- A test can exercise a branch without its result depending on it. The
+  stalemate position "covered" the stalemate rule and would never have
+  caught a bug in it.
+- Of the two references, the cheap one (textbook alpha-beta) is the one
+  actually testing the engine. The expensive one (the literal definition)
+  can only test the cheap one, and only where positions are small. That's
+  worth knowing about any oracle that is itself exponential.

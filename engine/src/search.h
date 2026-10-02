@@ -97,6 +97,10 @@ struct SearchResult {
     Move bestMove;      // default (a1a1, quiet) if hasMove is false
     bool hasMove = false;
     uint64_t nodes = 0;
+    uint64_t qnodes = 0;  // of which quiescence nodes
+    // False only for a negamaxReference() that hit its node limit: then
+    // score and move mean nothing.
+    bool completed = true;
     CutoffStats stats;  // filled in by alpha-beta searches only
     TTStats ttStats;    // this search's share of the table's counters
 };
@@ -104,7 +108,18 @@ struct SearchResult {
 // Full-width negamax, no pruning, no move ordering -- the trusted
 // reference implementation alphaBeta() is checked against at every depth.
 // Deliberately left exactly as Weeks 1-2 wrote it (see DESIGN.md).
-SearchResult negamaxReference(BitBoard board, int depth);
+// `quiescence` (Weeks 7-8) makes the leaves run a full-width reference
+// quiescence instead of returning the static eval.
+// What the reference does at depth 0 (Weeks 7-8): the static eval, as
+// before quiescence; a textbook alpha-beta quiescence; or the full-width
+// quiescence that is its literal definition. See search.cpp.
+enum class ReferenceLeaves { STATIC_EVAL, QUIESCENCE, QUIESCENCE_FULL_WIDTH };
+
+// `nodeLimit` (0 = none) caps the full-width quiescence, which can take
+// exponential time in tactical positions; see `completed`.
+SearchResult negamaxReference(BitBoard board, int depth,
+                              ReferenceLeaves leaves = ReferenceLeaves::QUIESCENCE,
+                              uint64_t nodeLimit = 0);
 
 // Negamax with alpha-beta pruning at a fixed (-INFINITY_SCORE,
 // INFINITY_SCORE) window from the root. Returns the exact same score and
@@ -118,8 +133,10 @@ SearchResult negamaxReference(BitBoard board, int depth);
 // `tt`, if given, is used (and filled) by the search; nullptr searches
 // without one. Either way the score must match the reference at depths
 // 1-4 -- see DESIGN.md for why a TT can't change it there.
+// `quiescence` false returns the static eval at depth 0, as before Weeks
+// 7-8 -- for tests only; play always uses quiescence.
 SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering = nullptr,
-                       TranspositionTable *tt = nullptr);
+                       TranspositionTable *tt = nullptr, bool quiescence = true);
 
 // Iterative deepening from depth 1 to `depth` with no clock -- the same
 // search think() plays with (including move ordering carried from one
@@ -127,6 +144,7 @@ SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering = nul
 // so an ordering change that only pays off across iterations still shows
 // up in the bench node count. `tt` as for alphaBeta(); bench passes one,
 // cleared before each position.
-SearchResult iterativeDeepening(BitBoard board, int depth, TranspositionTable *tt = nullptr);
+SearchResult iterativeDeepening(BitBoard board, int depth, TranspositionTable *tt = nullptr,
+                                bool quiescence = true);
 
 }  // namespace Search

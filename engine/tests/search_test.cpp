@@ -5,9 +5,11 @@
 // parse the "bestmove"/"info" lines back out.
 #include <gtest/gtest.h>
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <sstream>
+#include <string>
 #include "../src/eval.h"
 #include "../src/search.h"
 
@@ -198,6 +200,48 @@ TEST(Search, TTMateDistanceIsRightWhenReusedAtAnotherPly) {
                 EXPECT_EQ(Search::negamaxReference(c.board, depth).score, c.trueScore);
             }
         }
+    }
+}
+
+// The horizon effect, and quiescence fixing it. Each position has a
+// capture whose refutation lands one ply past the search depth (a queen
+// grabbing a defended pawn, trading itself for a rook). Without
+// quiescence, the score swings from depth to depth as the refutation
+// falls just inside or just outside the horizon. With it, the score is the
+// same at every depth, and it's the right one: the material that's really
+// there once the captures play out.
+TEST(Search, QuiescenceRemovesHorizonOscillation) {
+    struct Case {
+        const char *fen;
+        int trueScore;  // side to move's view, once the captures play out
+    } cases[] = {
+        {"4k3/8/4p3/3p4/8/8/8/3QK3 w - - 0 1", 700},  // Qxd5?? exd5
+        {"4k3/8/2p5/3n4/4P3/8/8/3RK3 w - - 0 1", 500},  // exd5, not Rxd5? cxd5
+        {"3rk3/8/8/8/8/8/3Q4/4K3 w - - 0 1", 400},  // Qxd8+? Kxd8
+        {"3qk3/8/8/8/3P4/4P3/8/4K3 b - - 0 1", 700},  // Qxd4?? exd4, Black to move
+        {"r1bqkbnr/pppp1ppp/2n5/4p3/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq - 0 3", 0},  // open centre
+    };
+    for (const Case &c : cases) {
+        SCOPED_TRACE(c.fen);
+        BitBoard board;
+        ASSERT_TRUE(board.setFromFEN(c.fen));
+        std::string without, with;
+        bool oscillatesWithout = false;
+        int first = 0;
+        for (int depth = 1; depth <= 5; depth++) {
+            int noQ = Search::alphaBeta(board, depth, nullptr, nullptr, false).score;
+            int q = Search::alphaBeta(board, depth, nullptr, nullptr, true).score;
+            if (depth == 1) first = noQ;
+            if (noQ != first) oscillatesWithout = true;
+            without += " " + std::to_string(noQ);
+            with += " " + std::to_string(q);
+            EXPECT_EQ(q, c.trueScore) << "with quiescence, depth " << depth;
+        }
+        // The position really is a horizon case: without quiescence its
+        // score does change with depth. Otherwise the check above proves
+        // nothing.
+        EXPECT_TRUE(oscillatesWithout) << "no oscillation without quiescence:" << without;
+        std::printf("  %-66s without:%s | with:%s\n", c.fen, without.c_str(), with.c_str());
     }
 }
 
