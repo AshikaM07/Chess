@@ -4,8 +4,12 @@
 // that assert a sign and a sensible range, not exact values.
 #include <gtest/gtest.h>
 #include <cctype>
+#include <climits>
+#include <cstdio>
 #include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 #include "../src/bench_positions.h"
 #include "../src/bitboard.h"
 #include "../src/eval.h"
@@ -46,6 +50,39 @@ std::string mirrorFen(const std::string &fen) {
            halfmove + ' ' + fullmove;
 }
 
+// `fen` with the given squares changed: '.' empties a square, any piece
+// letter puts that piece there. Lets a test move one piece, or strip pairs
+// of pieces, without hand-writing a FEN per variation.
+std::string withSquares(const std::string &fen,
+                        const std::vector<std::pair<std::string, char>> &changes) {
+    std::string placement = fen.substr(0, fen.find(' '));
+    std::vector<std::string> ranks;  // ranks[0] = rank 8, expanded to 8 chars
+    std::stringstream ps(placement);
+    for (std::string r; std::getline(ps, r, '/');) {
+        std::string expanded;
+        for (char c : r)
+            expanded += std::isdigit(static_cast<unsigned char>(c)) ? std::string(c - '0', '.')
+                                                                    : std::string(1, c);
+        ranks.push_back(expanded);
+    }
+    for (const auto &[sq, piece] : changes) ranks[7 - (sq[1] - '1')][sq[0] - 'a'] = piece;
+    std::string out;
+    for (size_t i = 0; i < ranks.size(); i++) {
+        if (i) out += '/';
+        int empty = 0;
+        for (char c : ranks[i]) {
+            if (c == '.') {
+                empty++;
+                continue;
+            }
+            if (empty) out += static_cast<char>('0' + empty), empty = 0;
+            out += c;
+        }
+        if (empty) out += static_cast<char>('0' + empty);
+    }
+    return out + fen.substr(fen.find(' '));
+}
+
 int evalOf(const std::string &fen) {
     BitBoard board;
     EXPECT_TRUE(board.setFromFEN(fen)) << fen;
@@ -80,13 +117,85 @@ TEST(Eval, PieceSquareJudgments) {
     // A pawn on the 7th is worth more than one on its starting square.
     EXPECT_GT(evalOf("4k3/4P3/8/8/8/8/8/4K3 w - - 0 1") - evalOf("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"),
               30);
-    // A centre pawn advanced two squares beats one left at home.
-    EXPECT_GT(evalOf("4k3/8/8/8/3P4/8/8/4K3 w - - 0 1") - evalOf("4k3/8/8/8/8/8/3P4/4K3 w - - 0 1"),
+    // In the opening, a centre pawn advanced two squares beats one left at
+    // home. (A middlegame judgment: tested in the start position, phase
+    // 24. In a bare kings-and-pawns ending, PeSTO's endgame table doesn't
+    // rank d4 above d2 -- endgame pawn value is about being passed, which
+    // is a later term.)
+    EXPECT_GT(evalOf("rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 1") -
+                  evalOf("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"),
               0);
-    // In the middlegame, a castled king (g1) beats a king walking in the
-    // centre (e4). (The endgame reversal comes with tapered eval.)
-    EXPECT_GT(evalOf("4k3/8/8/8/8/8/8/6K1 w - - 0 1") - evalOf("4k3/8/8/8/4K3/8/8/8 w - - 0 1"), 30);
+    // (King placement depends on the game phase since step 2: see
+    // TaperedKingJudgmentFlipsSmoothlyWithPhase.)
     // Material still dominates: a knight up, however badly placed, is
     // clearly better, and no square is worth anything like a piece.
     EXPECT_GT(evalOf("4k3/8/8/8/8/8/8/N3K3 w - - 0 1"), 150);
+}
+
+TEST(Eval, GamePhase) {
+    auto phaseOf = [](const char *fen) {
+        BitBoard board;
+        EXPECT_TRUE(board.setFromFEN(fen));
+        return Eval::gamePhase(board);
+    };
+    EXPECT_EQ(phaseOf("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"), 24);
+    EXPECT_EQ(phaseOf("4k3/pppp4/8/8/8/8/PPPP4/4K3 w - - 0 1"), 0);  // kings and pawns
+    EXPECT_EQ(phaseOf("4k3/8/8/8/8/8/8/Q3K3 w - - 0 1"), 4);
+    EXPECT_EQ(phaseOf("4k3/8/8/8/8/8/8/RN2K3 w - - 0 1"), 3);
+    // Three extra white queens from promotions: capped, not 36.
+    EXPECT_EQ(phaseOf("rnbqkbnr/pppppppp/8/8/8/QQQ5/8/RNBQKBNR w KQkq - 0 1"), 24);
+}
+
+// The tapered-eval sanity check: one position, the white king on g1
+// (castled) vs. e3 (central), with symmetric pairs of pieces removed step
+// by step so the phase falls from 24 to 0 while the material stays level.
+// Only the king's square differs within each pair, so the difference must
+// favour g1 clearly in the middlegame, e3 clearly in the endgame, and move
+// steadily (never back) in between -- a blend, not a switch.
+TEST(Eval, TaperedKingJudgmentFlipsSmoothlyWithPhase) {
+    const std::string castled =
+        "r1bq1rk1/pppp1ppp/2n2n2/2b1p3/2B1P3/2N2N2/PPPP1PPP/R1BQ1RK1 w - - 0 1";
+    // Removed in this order, one white and one black piece at a time.
+    const std::vector<std::pair<std::string, std::string>> removals = {
+        {"d1", "d8"},  // queens
+        {"a1", "a8"},  // rooks
+        {"f1", "f8"},  // rooks
+        {"c1", "c8"},  // bishops
+        {"c4", "c5"},  // bishops
+        {"c3", "c6"},  // knights
+        {"f3", "f6"},  // knights
+    };
+    std::vector<std::pair<std::string, char>> removed;
+    std::string line;
+    int previous = INT32_MIN, first = 0, last = 0;
+    for (size_t stage = 0; stage <= removals.size(); stage++) {
+        if (stage > 0) {
+            removed.push_back({removals[stage - 1].first, '.'});
+            removed.push_back({removals[stage - 1].second, '.'});
+        }
+        std::string atG1 = withSquares(castled, removed);
+        auto centralChanges = removed;
+        centralChanges.push_back({"g1", '.'});
+        centralChanges.push_back({"e3", 'K'});
+        std::string atE3 = withSquares(castled, centralChanges);
+
+        BitBoard board;
+        ASSERT_TRUE(board.setFromFEN(atG1));
+        int phase = Eval::gamePhase(board);
+        int centralMinusCastled = evalOf(atE3) - evalOf(atG1);
+        line += " phase " + std::to_string(phase) + ": " + std::to_string(centralMinusCastled) + ";";
+        if (stage == 0) {
+            EXPECT_EQ(phase, 24);
+            first = centralMinusCastled;
+        }
+        if (stage == removals.size()) {
+            EXPECT_EQ(phase, 0);
+            last = centralMinusCastled;
+        }
+        EXPECT_GE(centralMinusCastled, previous) << "moved backwards at phase " << phase;
+        previous = centralMinusCastled;
+    }
+    std::printf("  king e3 minus king g1:%s\n", line.c_str());
+    EXPECT_LT(first, -30) << "middlegame: the castled king should be clearly better";
+    EXPECT_GT(last, 30) << "endgame: the central king should be clearly better";
 }

@@ -213,12 +213,15 @@ TEST(Search, TTMateDistanceIsRightWhenReusedAtAnotherPly) {
 // put, near the material that's really there once the captures play out.
 //
 // Since Weeks 9-10 the eval has piece-square tables, so deeper searches
-// legitimately find small positional differences: the check is "spread
-// across depths 1-5 at most 100 and within 110 of the material outcome"
-// with quiescence, against a spread of at least 150 without. (Before
+// legitimately find small positional differences. The check is: with
+// quiescence, the spread across depths 1-5 is at most 100 and within 110
+// of the material outcome; without it, the spread is at least 100 and at
+// least 3x the spread with it -- "well beyond positional noise". (Before
 // PSTs it asserted exact equality; the pawn-grab cases it used then had a
 // horizon swing too close to the PST noise, so they were swapped for
-// queen-grabs-a-defended-knight.)
+// queen-grabs-a-defended-knight. Step 2's tapered eval shrank the exd5
+// case's swing to 107, under the first fixed threshold of 150, which is
+// why the threshold became relative.)
 TEST(Search, QuiescenceRemovesHorizonOscillation) {
     struct Case {
         const char *fen;
@@ -249,7 +252,10 @@ TEST(Search, QuiescenceRemovesHorizonOscillation) {
         // The position really is a horizon case: without quiescence its
         // score swings well beyond positional noise. Otherwise the checks
         // above prove nothing.
-        EXPECT_GE(hiNoQ - loNoQ, 150) << "no real swing without quiescence:" << without;
+        EXPECT_GE(hiNoQ - loNoQ, 100) << "no real swing without quiescence:" << without;
+        EXPECT_GE(hiNoQ - loNoQ, 3 * (hiQ - loQ))
+            << "without quiescence the swing isn't clearly beyond positional noise:" << without
+            << " vs" << with;
         std::printf("  %-66s without:%s | with:%s\n", c.fen, without.c_str(), with.c_str());
     }
 }
