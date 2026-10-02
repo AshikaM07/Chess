@@ -1801,3 +1801,69 @@ still costs anything. It's low priority: 5/400 leaves little to recover.
   quoted for a week turned out to depend on a tool detail
   (`ucinewgame`). Re-running the old pair under both protocols is what
   made the comparison fair.
+
+## 2026-10-02 — Weeks 9-10, pawn structure 1: pawn hash + doubled pawns (rejected)
+
+**Change** (branch `experiment/doubled-pawns`, not `main`):
+- **Pawn hash table:** each entry stores both pawn bitboards, so probes
+  hit only on an exact match, and a wrong hit is impossible. A zeroed
+  slot is the correct entry for "no pawns". Always-replace, 16,384
+  entries.
+- **Doubled pawns:** −10 middlegame / −20 endgame per pawn beyond the
+  first on a file, tapered by the usual phase.
+
+Design committed first (`39ebf99`).
+
+**Pawn hash correctness** (cached must equal from-scratch, as with
+incremental Zobrist):
+- On all 61,403 positions in depth-2 trees under the bench positions,
+  the cached eval equals the eval with the cache bypassed. That holds for
+  a normal table (79% hits) and for a 4-entry table (70% hits, 18,355
+  overwrites). The test asserts that hits and overwrites happen, so it
+  can't pass by never using the cache.
+- **Planted bug:** a probe that checks only the white pawns is caught on
+  the first wrong hit.
+- A separate test confirms that the empty slot is a correct hit for the
+  pawnless position.
+
+**Judgments** (sign only): doubled is worse than apart, tripled worse
+than doubled, and Black's doubled pawns help White. In a pawn ending,
+where PeSTO rates d3 and e3 equally, d4+e3 beats d4+d3. Mirror symmetry
+still holds exactly.
+
+**Bench:** 3,145,320 → 3,140,895, with the same nodes per second: the
+cache makes the term nearly free.
+
+**SPRT vs. main, `[0, 5]`, `10+0.1`: Elo −13.0 ± 8.0, H0 accepted after
+3,228 games. 0 time losses.** The interval is about −21 to −5 (LOS
+0.07%): a real loss, not an inconclusive result.
+
+**Investigation** (the rule for a clearly negative result: find the
+specific cost). It isn't speed: depth and time were equal (5.96 vs. 5.99
+plies, 0.200s each). The games show the term doing exactly what it says,
+too much:
+
+| Per engine | Main | Doubled-pawn penalty |
+|---|---|---|
+| Own doubled pawns, average after its moves | 0.32 | **0.08** (4x fewer) |
+| Recaptures where a pawn recapture would double: pawn chosen | 33.6% | **12.0%** |
+| Same: piece chosen | 61.9% | **85.2%** |
+
+The engine avoided doubled pawns almost at any price, mostly by
+recapturing with a piece where the pawn recapture was the natural move.
+The pawn recapture often opens a file, strengthens the centre, and keeps
+the pieces where they belong. A flat penalty on top of PeSTO's
+Texel-tuned pawn tables is too blunt. Those tables already reflect when
+doubled pawns actually hurt, so this double-counts and then some.
+
+**Decision: not kept.** The code stays on its branch. Following the
+standing rule, the penalty isn't tweaked until it passes; its weight
+goes into Week 15's Texel tuning, where the data can push it toward zero
+if that's right. **The pawn hash is kept**, and carries the next term.
+It's correct and costs nothing, and the failure wasn't in it.
+
+**What I learned:** the history lesson again, from the other side: a
+term that works exactly as designed can still lose, if what it
+discourages is often the right move. A static penalty can't see *why* a
+structure arose. The check that found this was the recapture-choice
+count, not the doubled-pawn count.
