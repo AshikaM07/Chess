@@ -125,6 +125,68 @@ terms its score is identically zero and there's nothing to cache yet.
 The judgment tests follow the PST pattern: sign and ordering, not exact
 values. Mirror symmetry covers every new term automatically.
 
+## King safety: two terms, shield first; no cache
+
+Decided before writing the code (Weeks 9-10).
+
+**Two terms, two SPRTs.** The static part and the dynamic part are
+different levels of complexity, so they're split, like doubled /
+isolated / passed were:
+1. **Pawn shield (structure only).**
+   - **Files:** the king's file and the two adjacent ones (one at the
+     edge).
+   - **Pawns:** the side's own pawns one or two squares in front of the
+     *king* (relative to the king's square, so it still means something
+     if the king has left the back rank).
+   - **Penalty per file:** none for a pawn one square ahead, −10 if it's
+     two squares ahead (pushed), −25 if neither (missing).
+2. **Attackers on the king zone (dynamic, later).** The zone is the
+   king's square and its neighbours. Each enemy piece attacking the zone
+   adds weight by type (knight 2, bishop 2, rook 3, queen 5; pawns not
+   yet). The penalty grows *non-linearly* with total weight: one attacker
+   costs little, several together a lot.
+
+**Both are middlegame-only (endgame value 0)**, so the tapered blend
+turns them off as material comes off. This deliberately avoids a fight.
+In the endgame the king PST rewards a centralized king, and a shield term
+active there would reward the opposite at exactly the phases where
+tapering should be doing clean work. Two real effects cancelling each
+other would look just like "no effect" in an SPRT.
+
+**No cache, and a number that would change that.** Neither term can go
+in the pawn hash: the shield depends on the king's square, and the
+attacker term on every piece. A cache keyed on pawns plus king squares
+isn't worth it either. Kings move often, so the key wouldn't repeat
+enough; a cache only pays when its key is stable. Both terms are cheap
+without one:
+- the shield is a few bit operations per side;
+- the attacker term is about one magic lookup per enemy piece.
+
+**Revisit trigger:** if a term costs more than 3% of bench nodes/second,
+this decision gets reopened before its SPRT.
+
+**Testing:**
+- **Definitions** are tested directly on exposed functions (like
+  `passedPawns`): intact vs. pushed vs. missing, edge files, Black's
+  direction, a king off its back rank.
+- **Eval-level judgments** use position pairs where everything else is
+  held constant, or where the leftover PST/pawn differences are computed
+  and stated in the test, as in the passed-pawn phase check.
+- **Phase check:** each term fades to zero as material comes off.
+- **Curve shape** (attacker term): it's the first term whose *shape*
+  matters, not just sign and size. So it gets a table across attacker
+  count (1, 2, 3, 4 attackers of mixed types) asserting that the penalty
+  *accelerates*.
+- **Mirror symmetry** as always.
+
+**Expectation:** anywhere from flat to substantial. Unlike the pawn
+terms, this is understanding the eval doesn't have at all yet. PSTs
+reward castling but know nothing about an exposed king about to be
+attacked. The mechanism check decides the story:
+- how often each engine's middlegame shield is damaged;
+- how often it pushes its own shield pawns;
+- how often it gets mated, and at what phase.
+
 ## Passed pawns: rank-based only, phase-scaled, verified before the SPRT
 
 Decided before writing the code (Weeks 9-10, pawn structure 3).
