@@ -108,6 +108,29 @@ PawnScore PawnTable::probe(uint64_t whitePawns, uint64_t blackPawns) {
     return s;
 }
 
+// King safety 1: the pawn shield (DESIGN.md, "King safety"). Middlegame
+// only. For a king on a wing, each of its file and the adjacent ones costs
+// nothing with an own pawn one square in front of the king, kShieldPushed
+// with one two squares in front, kShieldMissing with neither. A king in
+// the centre (files d/e) gets no shield score: whether it should castle
+// is the king PST's job.
+constexpr int kShieldPushed = -10, kShieldMissing = -25;
+
+int kingShield(Color side, Square king, uint64_t ownPawns) {
+    int file = fileOf(king), rank = rankOf(king);
+    if (file == 3 || file == 4) return 0;
+    int dir = side == WHITE ? 1 : -1;
+    int penalty = 0;
+    for (int f = std::max(file - 1, 0); f <= std::min(file + 1, 7); f++) {
+        auto ownPawnAt = [&](int r) {
+            return r >= 0 && r < 8 && (ownPawns & (uint64_t{1} << makeSquare(f, r)));
+        };
+        if (ownPawnAt(rank + dir)) continue;
+        penalty += ownPawnAt(rank + 2 * dir) ? kShieldPushed : kShieldMissing;
+    }
+    return penalty;
+}
+
 int gamePhase(const BitBoard &board) {
     int phase = 0;
     for (int pt = KNIGHT; pt <= QUEEN; pt++) {
@@ -140,6 +163,9 @@ int evaluate(const BitBoard &board, PawnTable *pawnTable) {
     PawnScore pawns = pawnTable ? pawnTable->probe(wp, bp) : pawnStructure(wp, bp);
     mg += pawns.mg;
     eg += pawns.eg;
+
+    // Outside the pawn hash: depends on the king squares too.
+    mg += kingShield(WHITE, board.kingSquare(WHITE), wp) - kingShield(BLACK, board.kingSquare(BLACK), bp);
 
     // Tapered: all pieces on (phase 24) is pure middlegame, bare kings and
     // pawns (0) pure endgame, linear in between. Computed from White's side

@@ -362,3 +362,72 @@ TEST(Eval, PassedPawnBonusRisesAsMaterialComesOff) {
     EXPECT_GT(first, 0);
     EXPECT_GT(last, 2 * first) << "the endgame value should dominate";
 }
+
+// King safety 1, pawn shield: the definition, on kingShield() directly.
+TEST(Eval, KingShieldDefinition) {
+    auto sq = [](const char *s) { return strToSquare(s); };
+    EXPECT_EQ(Eval::kingShield(WHITE, sq("g1"), squares({"f2", "g2", "h2"})), 0);
+    EXPECT_EQ(Eval::kingShield(WHITE, sq("g1"), squares({"f2", "g3", "h2"})), -10);  // pushed
+    EXPECT_EQ(Eval::kingShield(WHITE, sq("g1"), squares({"f2", "h2"})), -25);        // missing
+    EXPECT_EQ(Eval::kingShield(WHITE, sq("g1"), squares({"f2", "g4", "h2"})), -25);  // too far up
+    EXPECT_EQ(Eval::kingShield(WHITE, sq("g1"), 0), -75);
+    EXPECT_EQ(Eval::kingShield(WHITE, sq("g1"), squares({"a2", "b2", "c2"})), -75);  // wrong wing
+    // Edge king: only two files count.
+    EXPECT_EQ(Eval::kingShield(WHITE, sq("h1"), squares({"g2", "h2"})), 0);
+    EXPECT_EQ(Eval::kingShield(WHITE, sq("h1"), 0), -50);
+    // Queenside castled king.
+    EXPECT_EQ(Eval::kingShield(WHITE, sq("c1"), squares({"b2", "c2", "d2"})), 0);
+    // A king in the centre gets no shield score at all (DESIGN.md).
+    EXPECT_EQ(Eval::kingShield(WHITE, sq("e1"), 0), 0);
+    EXPECT_EQ(Eval::kingShield(WHITE, sq("d1"), 0), 0);
+    // Relative to the king, not the back rank.
+    EXPECT_EQ(Eval::kingShield(WHITE, sq("g3"), squares({"f4", "g4", "h4"})), 0);
+    EXPECT_EQ(Eval::kingShield(WHITE, sq("g3"), squares({"f2", "g2", "h2"})), -75);  // behind it
+    // Black: in front means down the board.
+    EXPECT_EQ(Eval::kingShield(BLACK, sq("g8"), squares({"f7", "g7", "h7"})), 0);
+    EXPECT_EQ(Eval::kingShield(BLACK, sq("g8"), squares({"f7", "g6", "h7"})), -10);
+    EXPECT_EQ(Eval::kingShield(BLACK, sq("g8"), squares({"f2", "g2", "h2"})), -75);
+}
+
+// The shield judgment at eval level, and its phase fade, in one table:
+// White's castled king behind f2/g2/h2 (intact) vs. f2/g3/h2 (g-pawn
+// pushed), everything else identical and symmetric, as pairs of pieces
+// come off. In pure middlegame terms the difference is the shield's 10
+// plus PeSTO's own preference for g2 over g3 (38 vs 33): 15, which at this
+// position's starting phase of 20 blends to (15*20 + 3*4)/24 = 13. In the
+// bare ending the shield term is off, leaving PeSTO's endgame difference
+// (2 vs -1): 3. It must shrink steadily in between.
+TEST(Eval, KingShieldJudgmentFadesWithPhase) {
+    const std::string intact = "rnbq1rk1/5ppp/8/8/8/8/5PPP/RNBQ1RK1 w - - 0 1";
+    const std::string pushed = "rnbq1rk1/5ppp/8/8/8/6P1/5P1P/RNBQ1RK1 w - - 0 1";
+    const std::vector<std::pair<std::string, std::string>> removals = {
+        {"d1", "d8"}, {"a1", "a8"}, {"f1", "f8"}, {"c1", "c8"}, {"b1", "b8"},
+    };
+    std::vector<std::pair<std::string, char>> removed;
+    std::string line;
+    int previous = INT32_MAX, first = 0, last = 0;
+    for (size_t stage = 0; stage <= removals.size(); stage++) {
+        if (stage > 0) {
+            removed.push_back({removals[stage - 1].first, '.'});
+            removed.push_back({removals[stage - 1].second, '.'});
+        }
+        BitBoard board;
+        ASSERT_TRUE(board.setFromFEN(withSquares(intact, removed)));
+        int phase = Eval::gamePhase(board);
+        int diff = evalOf(withSquares(intact, removed)) - evalOf(withSquares(pushed, removed));
+        line += " phase " + std::to_string(phase) + ": " + std::to_string(diff) + ";";
+        if (stage == 0) {
+            first = diff;
+            EXPECT_EQ(phase, 20);  // all but the h-file pieces and kingside bishops
+        }
+        if (stage == removals.size()) {
+            last = diff;
+            EXPECT_EQ(phase, 0);
+        }
+        EXPECT_LE(diff, previous) << "grew as material came off, at phase " << phase;
+        previous = diff;
+    }
+    std::printf("  intact minus pushed shield:%s\n", line.c_str());
+    EXPECT_GE(first, 10) << "middlegame: the intact shield should be clearly better";
+    EXPECT_LE(last, 5) << "endgame: the shield term should be off, leaving only the PST";
+}

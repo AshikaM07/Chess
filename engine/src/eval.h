@@ -37,6 +37,11 @@ uint64_t frontSpan(Color side, Square sq);
 uint64_t isolatedPawns(uint64_t own);
 uint64_t passedPawns(Color side, uint64_t own, uint64_t enemy);
 
+// King safety 1: the pawn-shield penalty (middlegame only, <= 0) for
+// `side`'s king on `king`. Zero for a king on the d/e files. Depends on
+// the king square, so it is not part of the pawn hash.
+int kingShield(Color side, Square king, uint64_t ownPawns);
+
 // The pawn-structure score computed from scratch. A pure function of the
 // two pawn bitboards -- the property that makes caching it safe.
 PawnScore pawnStructure(uint64_t whitePawns, uint64_t blackPawns);
