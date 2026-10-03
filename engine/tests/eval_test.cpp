@@ -502,3 +502,53 @@ TEST(Eval, BishopPairJudgment) {
                 pairSide - bishopKnight);
     EXPECT_GT(pairSide - bishopKnight, 10 + 20);
 }
+
+// Rooks on open files, definition: per rook, by its file -- open (no
+// pawns) 20/10, half-open (no own pawn, an enemy pawn) 10/5, closed 0.
+TEST(Eval, RookFileDefinition) {
+    auto rooks = [](const char *fen, Color side) {
+        BitBoard b;
+        EXPECT_TRUE(b.setFromFEN(fen)) << fen;
+        return Eval::rookFiles(b, side);
+    };
+    EXPECT_EQ(rooks("4k3/8/8/8/8/8/8/3RK3 w - - 0 1", WHITE).mg, 20);       // open
+    EXPECT_EQ(rooks("4k3/8/8/8/8/8/8/3RK3 w - - 0 1", WHITE).eg, 10);
+    EXPECT_EQ(rooks("4k3/8/3p4/8/8/8/8/3RK3 w - - 0 1", WHITE).mg, 10);     // half-open
+    EXPECT_EQ(rooks("4k3/8/3p4/8/8/8/8/3RK3 w - - 0 1", WHITE).eg, 5);
+    EXPECT_EQ(rooks("4k3/8/8/8/8/8/3P4/3RK3 w - - 0 1", WHITE).mg, 0);      // closed
+    EXPECT_EQ(rooks("4k3/8/3p4/8/8/8/3P4/3RK3 w - - 0 1", WHITE).mg, 0);    // both: closed
+    // Two rooks, one open and one closed; two on one open file (no extra
+    // doubling bonus in v1).
+    EXPECT_EQ(rooks("4k3/8/8/8/8/8/7P/3RK2R w - - 0 1", WHITE).mg, 20);
+    EXPECT_EQ(rooks("4k3/8/8/8/8/3R4/8/3RK3 w - - 0 1", WHITE).mg, 40);
+    // Black: rook e8, a white pawn on e4 -> half-open for Black.
+    EXPECT_EQ(rooks("4r1k1/8/8/8/4P3/8/8/6K1 b - - 0 1", BLACK).mg, 10);
+    EXPECT_EQ(rooks("4r1k1/8/8/8/4P3/8/8/6K1 b - - 0 1", WHITE).mg, 0);
+}
+
+// The case mobility can't see: a rook behind its own knight on an open
+// file has few usable squares (mobility low) but still controls the file,
+// so this term gives it the full open-file bonus.
+TEST(Eval, RookFileBonusDoesNotDependOnBlockers) {
+    BitBoard free, blocked;
+    ASSERT_TRUE(free.setFromFEN("4k3/8/8/8/8/8/8/3RK3 w - - 0 1"));
+    ASSERT_TRUE(blocked.setFromFEN("4k3/8/8/8/8/8/3N4/3RK3 w - - 0 1"));
+    EXPECT_EQ(Eval::rookFiles(blocked, WHITE).mg, Eval::rookFiles(free, WHITE).mg);
+    EXPECT_EQ(Eval::rookFiles(blocked, WHITE).mg, 20);
+    // ...while the rook's mobility does drop: the free rook's whole d-file
+    // and a1-c1 vs. only a1-c1 (the knight's own mobility is separate, so
+    // compare against the knight alone).
+    BitBoard knightOnly;
+    ASSERT_TRUE(knightOnly.setFromFEN("4k3/8/8/8/8/8/3N4/4K3 w - - 0 1"));
+    int rookMobilityBlocked = Eval::mobility(blocked, WHITE).mg - Eval::mobility(knightOnly, WHITE).mg;
+    EXPECT_LT(rookMobilityBlocked, Eval::mobility(free, WHITE).mg);
+}
+
+// Taper: middlegame-weighted, exactly 2:1 for both open and half-open.
+TEST(Eval, RookFileTapers) {
+    BitBoard open, half;
+    ASSERT_TRUE(open.setFromFEN("4k3/8/8/8/8/8/8/3RK3 w - - 0 1"));
+    ASSERT_TRUE(half.setFromFEN("4k3/8/3p4/8/8/8/8/3RK3 w - - 0 1"));
+    EXPECT_EQ(Eval::rookFiles(open, WHITE).mg, 2 * Eval::rookFiles(open, WHITE).eg);
+    EXPECT_EQ(Eval::rookFiles(half, WHITE).mg, 2 * Eval::rookFiles(half, WHITE).eg);
+}

@@ -152,6 +152,28 @@ PawnScore mobility(const BitBoard &board, Color side) {
     return s;
 }
 
+// Rooks on open files (DESIGN.md): per rook, by the file it stands on --
+// open (no pawns) or half-open (no own pawn, an enemy pawn). About file
+// control, not squares: a rook behind its own piece on an open file still
+// gets it, which mobility can't see.
+constexpr int kRookOpenMg = 20, kRookOpenEg = 10;
+constexpr int kRookHalfOpenMg = 10, kRookHalfOpenEg = 5;
+
+PawnScore rookFiles(const BitBoard &board, Color side) {
+    Color enemy = side == WHITE ? BLACK : WHITE;
+    uint64_t ownPawns = board.pieceBB(makePiece(side, PAWN));
+    uint64_t enemyPawns = board.pieceBB(makePiece(enemy, PAWN));
+    PawnScore s;
+    for (uint64_t bb = board.pieceBB(makePiece(side, ROOK)); bb; bb &= bb - 1) {
+        uint64_t file = kFileA << fileOf(std::countr_zero(bb));
+        if (ownPawns & file) continue;
+        bool open = !(enemyPawns & file);
+        s.mg += open ? kRookOpenMg : kRookHalfOpenMg;
+        s.eg += open ? kRookOpenEg : kRookHalfOpenEg;
+    }
+    return s;
+}
+
 // Bishop pair (DESIGN.md): a bishop on each square colour. Tapered.
 constexpr int kBishopPairMg = 25, kBishopPairEg = 50;
 constexpr uint64_t kLightSquares = 0x55AA55AA55AA55AAULL;  // a1 is dark
@@ -202,6 +224,10 @@ int evaluate(const BitBoard &board, PawnTable *pawnTable) {
     PawnScore whitePair = bishopPair(board, WHITE), blackPair = bishopPair(board, BLACK);
     mg += whitePair.mg - blackPair.mg;
     eg += whitePair.eg - blackPair.eg;
+
+    PawnScore whiteRooks = rookFiles(board, WHITE), blackRooks = rookFiles(board, BLACK);
+    mg += whiteRooks.mg - blackRooks.mg;
+    eg += whiteRooks.eg - blackRooks.eg;
 
     // Tapered: all pieces on (phase 24) is pure middlegame, bare kings and
     // pawns (0) pure endgame, linear in between. Computed from White's side

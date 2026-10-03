@@ -48,6 +48,10 @@ PawnScore mobility(const BitBoard &board, Color side);
 // on a light square and one on a dark square; zero otherwise.
 PawnScore bishopPair(const BitBoard &board, Color side);
 
+// Rooks on open files (DESIGN.md): `side`'s {mg, eg} bonus, per rook on an
+// open (20/10) or half-open (10/5) file.
+PawnScore rookFiles(const BitBoard &board, Color side);
+
 // The pawn-structure score computed from scratch. A pure function of the
 // two pawn bitboards -- the property that makes caching it safe.
 PawnScore pawnStructure(uint64_t whitePawns, uint64_t blackPawns);
