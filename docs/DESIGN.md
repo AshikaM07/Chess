@@ -221,6 +221,17 @@ d/e files to escape the penalty. v2 scores the shield wherever the king
 stands, so stepping to another file changes the score only through the
 pawns actually in front of the new square.
 
+**The window is three files, clamped inside the board** (added before
+the SPRT, found by the pre-SPRT destination check). The first build used
+the king's file and its neighbours, so an edge king had a 2-file window.
+On 1,500 recent positions the engine then took its king to the a/h file
+3x as often as main (12 vs. 4). In nearly every such case, from g1/g8
+with a missing f-pawn, the step dropped the f-file from the count: +25
+by definition, safer or not. That's the same family as the attacker
+term's zone-size bias. Now an edge king uses its neighbour's window (h1
+→ f/g/h, like g1), so Kg1-h1 can't change the shield. Continuity holds,
+since the edge file shares the next file's window.
+
 **The gate, defined so castling itself causes no jump:**
 - **With castling rights still held,** the shield is the *best* of the
   current square's shield and the shield on each castled square still
@@ -279,6 +290,15 @@ as a tracked metric until after the fact.
 
 **Cost:** a few bit operations per side, up to three shield evaluations
 with rights held. Same 3% nps trigger as before.
+- **It fired:** −4.8% for the first per-file implementation. Rewritten
+  with file bitmasks and skipped at phase 0 (identical results), it
+  measured −2.7% and then −3.4% (six alternating runs) on AC power.
+- **Decision before the SPRT: accept.** The term is already three
+  popcounts plus at most two extra shield evaluations while castling
+  rights are held. A cache would need the king squares, pawns and
+  castling rights in its key, which is unstable. The fixed-time SPRT
+  charges the cost. If the term fails, the fixed-depth and time-odds
+  matches separate judgment from speed, as for the attacker term.
 
 ## King safety 2: attackers on the king zone -- continuous by construction
 

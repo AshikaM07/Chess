@@ -2231,3 +2231,133 @@ v2, each its own experiment:
 - The 3% trigger was right to fire. Accepting 11.6% "because the SPRT
   charges it" was correct as a procedure, but my expectation that the
   cost would be minor was wrong by a factor of four.
+
+## 2026-10-03 — Weeks 9-10, king safety 1 v2: continuous shield (rejected: judgment)
+
+**Change** (branch `experiment/king-shield-v2`, not `main`). Design in
+DESIGN.md (`54dab9f` plus amendments):
+- the same per-file scoring as v1, but **every file is scored** (no
+  centre exemption);
+- the window is **three files clamped inside the board**;
+- **castling-neutral gate:** with castling rights held, the shield is the
+  best of the current square and the castled squares still reachable;
+  with no rights left, the current square;
+- middlegame only.
+
+**Tests:**
+- **Definition**, including the gate.
+- **Continuity as an exact decomposition:** for every king file and five
+  pawn layouts, the shield equals the independently computed per-file
+  sum over its window.
+- **Castling neutrality:** O-O and O-O-O, both colours.
+- **Phase fade:** exactly 13 → 3, as predicted.
+- **Planted bugs:** v1's centre exemption (caught by the continuity
+  test) and a rights-ignoring gate (caught by the neutrality test).
+- Two of my expected values were wrong and the eval right: c2 *is* in
+  front of a d1 king's c-file, and my "intact queenside" FENs lacked a
+  d-pawn.
+
+**Pre-SPRT checks, the new standard for king terms:**
+- **Power:** the first round ran on battery. The laptop was throttled,
+  two perft tests timed out (10 minutes each, normally seconds), and the
+  pilot had 20 time losses in 86 games. Everything was stopped and
+  discarded. `sprt.sh` now refuses to start on battery (`1ef82fc`). This
+  may also explain the attacker SPRT's low average depth.
+- **Destination check caught an edge bias in the first build.** With a
+  2-file edge window, the engine went to the a/h file 3x as often (12 vs.
+  4 on 1,500 positions), nearly always stepping away from a missing
+  f-pawn to drop it from the count. Fixed with the clamped 3-file window
+  (edge = neighbour's window). After the fix: 5 vs. 4.
+- **Pilot (200 games, behaviour only):** castled 91% vs. 82.5%, lost
+  rights without castling 9% vs. 17%, settled king on d/e 1.2% vs. 6.9%.
+  That's the intended shift, so it was explained. Flagged: the pilot
+  scored −36.6 ± 38.3, with more transition mates (56 vs. 40).
+- **Cost:** −4.8% → bitmask rewrite (identical results) → −2.7% / −3.4%.
+  Over the trigger; accepted before the SPRT with the reasoning recorded
+  (no sound cheaper form; the timed SPRT charges it).
+
+**SPRT vs. main (passed pawns), `[0, 5]`, `10+0.1`: Elo −21.6 ± 10.3, H0
+accepted after 2,126 games. 0 time losses.** LOS 0.00%.
+
+**Speed vs. judgment:**
+
+| Match (each vs. main) | Result |
+|---|---|
+| SPRT, `10+0.1` | **−21.6 ± 10.3** |
+| Fixed depth 5, 600 games | **−23.2 ± 13.2** |
+| Time odds `10.34+0.1034` (its 3.4% back), 600 games | +9.3 ± 20.3 (0 time losses) |
+
+The SPRT and the fixed-depth match agree (about 2,700 games): the loss
+is judgment, not speed. The time-odds result doesn't fit: 3.4% more time
+can't be worth ~30 Elo, and its interval (−11 to +30) only just touches
+the SPRT's (−32 to −11). It's most likely a high fluctuation of a
+600-game sample. It's recorded as inconsistent, not explained away.
+
+**Mechanism** (the SPRT's 2,126 games):
+
+| | Base | Shield v2 |
+|---|---|---|
+| Castled | 87.0% | **94.7%** |
+| Kingside / queenside | 1,724 / 128 | 1,980 / **35** |
+| Castling move, quartiles | 3 / 5 / 6 | 3 / 5 / **8** |
+| Lost rights without castling | 12.9% | 5.3% |
+| Settled king on d/e (middlegame) | 4.5% | 0.6% |
+| King edge / wing / centre (middlegame) | 8.8 / 68.6 / 22.6% | 4.5 / 73.6 / 21.9% |
+| Attack weight faced (heavy ≥8) | 2.50 (7.6%) | 2.62 (7.8%) |
+| Mated, middlegame / transition / endgame | 26 / 405 / 93 | **42 / 502 / 112** |
+
+It castled far more, almost only kingside (queenside castling all but
+vanished), yet its king faced no less attack, and it was mated more at
+every phase.
+
+**Breakthrough or handling?** (the review's question: does the opponent
+attack harder against a more predictable castled king, or does v2
+handle the transition worse?). Per engine, by outcome:
+
+| | Opponent's attack on its king (game / last 20 plies) | Own attack (game / last 20) | Material leaving the middlegame |
+|---|---|---|---|
+| Base, wins and draws | 2.37 / 2.95 | 3.27 / 5.13 | +0.24 |
+| **Base, transition losses (405)** | 4.30 / 6.80 | 2.73 / 2.19 | **−2.98** |
+| v2, wins and draws | 2.45 / 3.03 | 3.37 / 5.08 | +1.09 |
+| **v2, transition losses (502)** | **3.89 / 6.59** | **2.34 / 1.92** | **−0.81** |
+
+**Handling, not breakthrough:**
+- In v2's transition losses the opponent attacked its king *less* than in
+  base's (3.89 vs. 4.30), so the predictable castled king isn't being
+  exploited.
+- Base's transition losses mostly start about 3 pawns down when the
+  middlegame ends: games already lost. v2's start only 0.8 down. Its
+  ~100 extra losses come from near-level positions it then plays badly,
+  and more passively (its own attack 2.34 vs. 2.73).
+
+**The shared-cause hypothesis,** across the three rejected king terms
+(shield v1, attacker term, shield v2):
+- **Refuted as stated.** The earlier guess was that the common factor
+  was castling decline: both earlier terms castled less or drifted
+  central. v2 castles *more* than base (94.7%) and keeps its king off
+  the centre, yet shows the same symptom, more mates in the transition.
+  So castling rate isn't the cause.
+- **What the three do share:** all are middlegame-only king terms, and
+  all three produced more transition losses. v2's data says those losses
+  come from mishandling level transitions, not from a weaker king.
+- **A candidate mechanism, not yet tested:** the term fades out exactly
+  across phase 12-5, so plans built on it (pawns kept back, pieces
+  passive, king tucked away) are valued during the middlegame and then
+  dropped by the eval just as the transition arrives.
+- **Testable next:** compare where the plans diverge, e.g. pawn
+  advancement and piece activity at the middlegame/transition boundary,
+  in v2's losses vs. base's.
+
+**Decision: not kept.** The code stays on its branch. Pausing king safety
+here is reasonable. Three designs of increasing care have failed, and
+the evidence points at how middlegame-only king terms interact with the
+transition, not at any one definition. The remaining Weeks 9-10 terms
+(mobility, bishop pair, rooks on open files) can proceed, and the
+transition question can be revisited, possibly after Week 15's tuning,
+which tunes the middlegame and endgame weights of every term together.
+
+**What I learned:**
+- Pre-SPRT checks pay: they caught the edge bias before 2,000 games were
+  spent, and a battery-throttled run before its numbers were believed.
+- Asking *which* games are lost, and from what material, turns "more
+  transition mates" from a symptom into a direction.
