@@ -108,6 +108,46 @@ PawnScore PawnTable::probe(uint64_t whitePawns, uint64_t blackPawns) {
     return s;
 }
 
+// King safety 1, v2: the pawn shield (DESIGN.md, "King safety 1, v2").
+// Middlegame only. Per file (the king's and the adjacent ones): nothing for
+// an own pawn one square in front of the king, kShieldPushed for one two
+// squares in front, kShieldMissing for neither. Every file counts -- v1
+// exempted the d/e files and the king learned to walk there.
+constexpr int kShieldPushed = -10, kShieldMissing = -25;
+
+int shieldAt(Color side, Square king, uint64_t ownPawns) {
+    int file = fileOf(king), rank = rankOf(king);
+    int dir = side == WHITE ? 1 : -1;
+    // File masks (bit f = file f): the window, and own pawns on the ranks one
+    // and two squares in front of the king. Bitwise rather than per-file
+    // probing: the first version cost 4.8% nodes/second.
+    // Three files, clamped inside the board: an edge king uses its
+    // neighbour's window (h1 -> f/g/h, like g1). A 2-file edge window let
+    // the king drop a missing f-pawn from its count just by stepping g1-h1
+    // (found by the pre-SPRT destination check).
+    unsigned window = 0x7u << std::clamp(file - 1, 0, 5);
+    auto row = [&](int r) { return r >= 0 && r < 8 ? unsigned(ownPawns >> (8 * r)) & 0xFFu : 0u; };
+    unsigned intact = row(rank + dir) & window;
+    unsigned pushed = row(rank + 2 * dir) & window & ~intact;
+    unsigned missing = window & ~intact & ~pushed;
+    return std::popcount(pushed) * kShieldPushed + std::popcount(missing) * kShieldMissing;
+}
+
+// With castling rights still held, the best of the current square and the
+// castled squares still reachable, so castling itself never changes the
+// score. With none left, the current square.
+int kingShield(const BitBoard &board, Color side) {
+    uint64_t own = board.pieceBB(makePiece(side, PAWN));
+    int best = shieldAt(side, board.kingSquare(side), own);
+    int rights = board.castlingRights();
+    int kingside = side == WHITE ? WK_CASTLE : BK_CASTLE;
+    int queenside = side == WHITE ? WQ_CASTLE : BQ_CASTLE;
+    int backRank = side == WHITE ? 0 : 7;
+    if (rights & kingside) best = std::max(best, shieldAt(side, makeSquare(6, backRank), own));
+    if (rights & queenside) best = std::max(best, shieldAt(side, makeSquare(2, backRank), own));
+    return best;
+}
+
 int gamePhase(const BitBoard &board) {
     int phase = 0;
     for (int pt = KNIGHT; pt <= QUEEN; pt++) {
@@ -141,11 +181,16 @@ int evaluate(const BitBoard &board, PawnTable *pawnTable) {
     mg += pawns.mg;
     eg += pawns.eg;
 
+    // Outside the pawn hash: depends on the king squares and castling rights.
+    // Middlegame only, so at phase 0 (where its blended weight is exactly
+    // zero) it's skipped.
+    int phase = gamePhase(board);
+    if (phase > 0) mg += kingShield(board, WHITE) - kingShield(board, BLACK);
+
     // Tapered: all pieces on (phase 24) is pure middlegame, bare kings and
     // pawns (0) pure endgame, linear in between. Computed from White's side
     // and negated for Black, and C++ division truncates toward zero, so
     // the colour-mirror symmetry stays exact.
-    int phase = gamePhase(board);
     int score = (mg * phase + eg * (kMaxPhase - phase)) / kMaxPhase;
     return (board.sideToMove() == WHITE) ? score : -score;
 }

@@ -3,6 +3,7 @@
 // "Evaluation"): an exact colour-mirror symmetry, and textbook judgments
 // that assert a sign and a sensible range, not exact values.
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <cctype>
 #include <climits>
 #include <cstdio>
@@ -373,4 +374,143 @@ TEST(Eval, PassedPawnBonusRisesAsMaterialComesOff) {
     std::printf("  passed-bonus difference, 5th minus 2nd rank:%s\n", line.c_str());
     EXPECT_GT(first, 0);
     EXPECT_GT(last, 2 * first) << "the endgame value should dominate";
+}
+
+// King safety 1, v2: the shield at a square, on every file (v1 exempted
+// d/e and the king learned to walk there), and the castling-rights gate.
+TEST(Eval, ShieldV2Definition) {
+    auto sq = [](const char *s) { return strToSquare(s); };
+    EXPECT_EQ(Eval::shieldAt(WHITE, sq("g1"), squares({"f2", "g2", "h2"})), 0);
+    EXPECT_EQ(Eval::shieldAt(WHITE, sq("g1"), squares({"f2", "g3", "h2"})), -10);
+    EXPECT_EQ(Eval::shieldAt(WHITE, sq("g1"), squares({"f2", "h2"})), -25);
+    // Edge king: the window is three files clamped inside the board, the
+    // same as its neighbour's (h1 -> f/g/h), so stepping g1-h1 can't drop a
+    // file from the count.
+    EXPECT_EQ(Eval::shieldAt(WHITE, sq("h1"), squares({"g2", "h2"})), -25);  // f missing
+    EXPECT_EQ(Eval::shieldAt(WHITE, sq("h1"), squares({"f2", "g2", "h2"})), 0);
+    EXPECT_EQ(Eval::shieldAt(WHITE, sq("h1"), 0), -75);
+    EXPECT_EQ(Eval::shieldAt(WHITE, sq("a1"), squares({"a2", "b2", "c2"})), 0);
+    for (uint64_t pawns : {squares({"g2", "h2"}), squares({"f3", "g2"}), uint64_t{0}}) {
+        EXPECT_EQ(Eval::shieldAt(WHITE, sq("h1"), pawns), Eval::shieldAt(WHITE, sq("g1"), pawns));
+        EXPECT_EQ(Eval::shieldAt(BLACK, sq("a8"), pawns),
+                  Eval::shieldAt(BLACK, sq("b8"), pawns));
+    }
+    // The centre is scored like any other file now.
+    EXPECT_EQ(Eval::shieldAt(WHITE, sq("e1"), squares({"d2", "e2", "f2"})), 0);
+    EXPECT_EQ(Eval::shieldAt(WHITE, sq("e1"), 0), -75);
+    // c2 is directly in front of the c-file; d4 is too far (missing); e3 pushed.
+    EXPECT_EQ(Eval::shieldAt(WHITE, sq("d1"), squares({"c2", "d4", "e3"})), 0 - 25 - 10);
+    EXPECT_EQ(Eval::shieldAt(WHITE, sq("g3"), squares({"f4", "g4", "h4"})), 0);  // off its back rank
+    EXPECT_EQ(Eval::shieldAt(BLACK, sq("g8"), squares({"f7", "g6", "h7"})), -10);
+    EXPECT_EQ(Eval::shieldAt(BLACK, sq("e8"), squares({"d2", "e2", "f2"})), -75);  // wrong way
+
+    auto shieldOf = [](const char *fen, Color side) {
+        BitBoard b;
+        EXPECT_TRUE(b.setFromFEN(fen)) << fen;
+        return Eval::kingShield(b, side);
+    };
+    // King on e1 with an intact kingside: rights held -> best reachable (g1: 0);
+    // rights gone -> the e1 square itself (d, e missing; f2 present: -50).
+    EXPECT_EQ(shieldOf("r3k2r/8/8/8/8/8/5PPP/R3K2R w KQ - 0 1", WHITE), 0);
+    EXPECT_EQ(shieldOf("r3k2r/8/8/8/8/8/5PPP/R3K2R w - - 0 1", WHITE), -50);
+    // Only the queenside right: g1 isn't reachable, c1 is (-75), e1 is -50.
+    EXPECT_EQ(shieldOf("r3k2r/8/8/8/8/8/5PPP/R3K2R w Q - 0 1", WHITE), -50);
+    // Black, mirrored.
+    EXPECT_EQ(shieldOf("r3k2r/5ppp/8/8/8/8/8/R3K2R b kq - 0 1", BLACK), 0);
+    EXPECT_EQ(shieldOf("r3k2r/5ppp/8/8/8/8/8/R3K2R b - - 0 1", BLACK), -50);
+}
+
+// Continuity across files, as an exact decomposition: for every king file
+// and several pawn layouts, the shield equals the sum of independently
+// computed per-file scores over its window (three files clamped inside the
+// board -- the king's file and its
+// neighbours). Moving the king one file can then only change the score by
+// the files entering and leaving the window -- no extra jump anywhere,
+// in particular none at the c/d or e/f boundaries where v1 had its cliff.
+TEST(Eval, ShieldV2IsContinuousAcrossFiles) {
+    auto fileScore = [](int file, uint64_t pawns) {
+        if (pawns & (uint64_t{1} << makeSquare(file, 1))) return 0;
+        if (pawns & (uint64_t{1} << makeSquare(file, 2))) return -10;
+        return -25;
+    };
+    const uint64_t layouts[] = {
+        squares({"a2", "b2", "c2", "d2", "e2", "f2", "g2", "h2"}),
+        squares({"a2", "b3", "c2", "d4", "e3", "f2", "g3", "h2"}),
+        squares({"d2", "e2"}),
+        squares({"f2", "g2", "h2"}),
+        0,
+    };
+    for (uint64_t pawns : layouts) {
+        std::string line;
+        for (int file = 0; file < 8; file++) {
+            int expected = 0;
+            int start = std::clamp(file - 1, 0, 5);
+            for (int f = start; f <= start + 2; f++)
+                expected += fileScore(f, pawns);
+            int actual = Eval::shieldAt(WHITE, makeSquare(file, 0), pawns);
+            EXPECT_EQ(actual, expected) << "king on file " << file;
+            line += " " + std::to_string(actual);
+        }
+        std::printf("  shield along the back rank a-h:%s\n", line.c_str());
+    }
+}
+
+// Castling itself is neutral: when the castled square was the best one
+// reachable, the shield score is the same just before and just after the
+// castling move (rights held -> best reachable; castled -> that square).
+TEST(Eval, ShieldV2CastlingIsNeutral) {
+    struct Case {
+        const char *fen, *castle;
+        Color side;
+    } cases[] = {
+        {"r3k2r/8/8/8/8/8/5PPP/R3K2R w KQ - 0 1", "e1g1", WHITE},
+        {"r3k2r/8/8/8/8/8/1PPP4/R3K2R w KQ - 0 1", "e1c1", WHITE},  // c1 covers b/c/d
+        {"r3k2r/5ppp/8/8/8/8/8/R3K2R b kq - 0 1", "e8g8", BLACK},
+        {"r3k2r/1ppp4/8/8/8/8/8/R3K2R b kq - 0 1", "e8c8", BLACK},
+    };
+    for (const Case &c : cases) {
+        SCOPED_TRACE(std::string(c.fen) + " " + c.castle);
+        BitBoard b;
+        ASSERT_TRUE(b.setFromFEN(c.fen));
+        int before = Eval::kingShield(b, c.side);
+        bool found = false;
+        for (const Move &m : b.generateLegalMoves()) {
+            if (moveToUCI(m) != c.castle) continue;
+            b.makeMove(m);
+            found = true;
+            break;
+        }
+        ASSERT_TRUE(found);
+        EXPECT_EQ(Eval::kingShield(b, c.side), before);
+        EXPECT_EQ(before, 0);  // the castled side's pawns are intact in each case
+    }
+}
+
+// Phase fade at eval level, as for v1: castled king (no rights left)
+// behind f2/g2/h2 vs. f2/g3/h2. 13 at phase 20 (shield 10 + PeSTO's 5,
+// blended), falling to PeSTO's endgame-only 3 at phase 0.
+TEST(Eval, ShieldV2FadesWithPhase) {
+    const std::string intact = "rnbq1rk1/5ppp/8/8/8/8/5PPP/RNBQ1RK1 w - - 0 1";
+    const std::string pushed = "rnbq1rk1/5ppp/8/8/8/6P1/5P1P/RNBQ1RK1 w - - 0 1";
+    const std::vector<std::pair<std::string, std::string>> removals = {
+        {"d1", "d8"}, {"a1", "a8"}, {"f1", "f8"}, {"c1", "c8"}, {"b1", "b8"},
+    };
+    std::vector<std::pair<std::string, char>> removed;
+    std::string line;
+    int previous = INT32_MAX, first = 0, last = 0;
+    for (size_t stage = 0; stage <= removals.size(); stage++) {
+        if (stage > 0) {
+            removed.push_back({removals[stage - 1].first, '.'});
+            removed.push_back({removals[stage - 1].second, '.'});
+        }
+        int diff = evalOf(withSquares(intact, removed)) - evalOf(withSquares(pushed, removed));
+        line += " " + std::to_string(diff);
+        if (stage == 0) first = diff;
+        if (stage == removals.size()) last = diff;
+        EXPECT_LE(diff, previous);
+        previous = diff;
+    }
+    std::printf("  intact minus pushed shield by stage:%s\n", line.c_str());
+    EXPECT_EQ(first, 13);
+    EXPECT_EQ(last, 3);
 }
