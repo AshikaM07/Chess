@@ -205,6 +205,76 @@ attacked. The mechanism check decides the story:
 - how often it pushes its own shield pawns;
 - how often it gets mated, and at what phase.
 
+## Bishop pair (Weeks 9-10)
+
+Decided before writing the code.
+
+**Definition:** a side has the pair when it has a bishop on a light
+square *and* a bishop on a dark square. Two bishops on the same colour
+(after an underpromotion) don't count. It's a bonus, once per side.
+
+**Phase: tapered, middlegame 25 / endgame 50.** The pair is known to be
+worth more as the board opens and pieces come off (two long-range pieces
+covering both colours, with fewer pieces to block them or trade one
+off). That's the same convention as every term since tapering, doubled
+and isolated pawns included (−10/−20). The values are conventional and
+untuned: Week 15 retunes both numbers with everything else.
+
+**Deliberate scope limits:**
+- **No pawn-count scaling** ("worth more with fewer pawns"). A real
+  effect, but a second variable. The phase already captures much of it,
+  and Week 15 can test it.
+- **No dependence on open lines.** The pair is about material
+  composition, not where the bishops stand. Open diagonals are already
+  rewarded per bishop by mobility.
+
+**The one discontinuity, stated (as for shield v2's castling-rights
+step):** the bonus is all-or-nothing, so trading a bishop drops it at
+once. That's intended, since it prices a real loss. But it's an
+incentive the search can lean on: keeping the pair at a cost, e.g.
+avoiding a good bishop-for-knight trade, or giving up something else to
+dodge a forced bishop trade. Watched in the mechanism check below.
+
+**Interaction with rooks on open files (the next term):**
+- **They share a theme, open lines, but not a definition.** This term
+  doesn't look at lines at all, and the rook term will.
+- **The real overlap for both is mobility.** A rook on an open file
+  already scores more rook mobility, and two bishops on open diagonals
+  already score bishop mobility. So the rook term's design note must
+  address double-counting against rook mobility. This term avoids it by
+  construction (composition, not lines).
+- **Separate SPRTs and separate mechanism checks**, as for every term.
+  Any interaction between the two shows up as the second one's result
+  being measured on top of the first.
+
+**Cost:** two masked popcounts per side (bishops ∩ light squares,
+bishops ∩ dark squares). No cache needed. Same 3% trigger, not expected
+to fire.
+
+**Tests:**
+- **Definition:** pair, same-colour pair, one bishop, three bishops,
+  Black.
+- **Taper:** the endgame value is twice the middlegame value, and the
+  blended contribution falls from 50 to 25 as material comes on, checked
+  on the term's own score.
+- **Mirror symmetry**, as always.
+- **Eval-level judgment:** the pair against bishop and knight in an open
+  endgame, with the PST and mobility differences stated rather than
+  assumed away. A bishop-vs-knight swap changes both, so the judgment
+  checks the sign and rough size, not an exact amount.
+
+**Mechanism checks (pilot and SPRT games):**
+- how often each engine still has the pair when the game leaves the
+  middlegame;
+- how often it gives a bishop for a knight (trades where its bishop
+  captures or is captured by a knight, net);
+- the standard transition-boundary comparison.
+
+**Prediction:** small and positive, single digits to low teens, like
+mobility rather than PST. If it lands flat, the first thing to check is
+whether the pair-retention incentive cost more than it gained (bishop
+trades avoided in positions where trading was right).
+
 ## Mobility (Weeks 9-10)
 
 Decided before writing the code, after the three king-safety rejections
