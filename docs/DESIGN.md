@@ -205,6 +205,79 @@ attacked. The mechanism check decides the story:
 - how often it pushes its own shield pawns;
 - how often it gets mated, and at what phase.
 
+## Rooks on open files (Weeks 9-10)
+
+Decided before writing the code, from two measurements on current
+`main`'s games (the bishop-pair SPRT, docs/LOG.md).
+
+**What mobility already counts, measured (the double-counting
+question).** Mobility scores a rook by its usable squares, and an open
+file usually means more of them. Across 10,636 rooks in 3,500 real
+positions (phase ≥ 5):
+- **Correlation:** file status (open/half-open/closed) correlates with
+  the rook mobility score at **r = 0.63, r² = 0.39**.
+- **Mean rook mobility score:** open +2.9, half-open −1.6, closed −7.0.
+  So mobility already pays an open-file rook about 10 cp more than a
+  closed one (middlegame).
+- **So, overlap but not duplication:** 61% of the file signal is
+  information mobility doesn't carry. That's mostly *control of the file
+  regardless of what currently blocks it*: a rook behind its own knight
+  on an open file has few usable squares, but owns the file once the
+  knight moves.
+
+**The gap, measured (the bishop-pair lesson: check the base engine's
+games first).** Main's rooks stand on open files 19.5% of the time,
+half-open 16.1%, closed 64.4%. An open file exists in 60.7% of
+positions, and in **49.9%** of those none of its rooks is on it. Both
+rooks share an open or half-open file in 2.2% of positions. Mobility's
+roughly 10 cp evidently doesn't pull rooks to open files much.
+
+**Definition (v1):** per rook, by the file it stands on.
+- **Open** (no pawns): middlegame 20, endgame 10.
+- **Half-open** (no own pawn, an enemy pawn): middlegame 10, endgame 5.
+- **Closed** (an own pawn): 0.
+
+Tapered, middlegame-weighted: file control matters most while there are
+pieces to fight for the file and pawns to attack along it. The values
+are conventional and untuned (Week 15), sized as an addition to the
+~10 cp mobility already pays (open vs. closed totals ~30 middlegame).
+
+**Deliberate scope limits,** each a candidate later term with its own
+SPRT, not bundled:
+- doubled rooks on one open file (2.2% today);
+- a half-open file pointing at the enemy king;
+- a rook on the 7th rank.
+
+**Discontinuity, stated:** file status flips when a pawn leaves or
+arrives on the file (a pawn trade or capture), so the bonus steps by up
+to 20. That's intended, since it prices a real change, but it creates
+an incentive to open files with pawn trades. Watched below.
+
+**Interaction with mobility (and the bishop pair):** this term is
+deliberately *about files*, not squares. The correlation above is the
+recorded baseline. The term must also give its bonus in the case
+mobility can't see, a rook behind its own piece on an open file, which a
+test checks. The bishop pair is untouched (composition, not lines).
+
+**Tests:** definition per file status for both colours and two rooks;
+the blocked-rook case (bonus present, mobility low); the taper; mirror
+symmetry; planted bugs (half-open judged by the wrong side's pawns, an
+untapered bonus).
+
+**Pre-SPRT pilot (behaviour only):**
+- rook file distribution;
+- unused open files;
+- doubled rooks;
+- pawn trades per game (the file-opening incentive);
+- the standard transition-boundary comparison.
+
+**Prediction:** small to moderate, 5-15 Elo. Unlike the bishop pair,
+the eval already partly knows this (mobility, r² 0.39), so it's a
+refinement with a measured gap, not a missing category. Expected:
+- open-file usage up clearly;
+- the "open file unused" rate down from about 50%;
+- possibly more pawn trades.
+
 ## Bishop pair (Weeks 9-10)
 
 Decided before writing the code.
