@@ -2620,3 +2620,85 @@ term was a refinement. Before predicting a term's size, it's worth asking
 whether the current eval already encodes *any* of its knowledge, and
 checking the base engine's games for the gap. A 5% pair-retention rate
 was visible in main's games all along.
+
+## 2026-10-04 — Weeks 9-10: rooks on open files (rejected)
+
+**Change** (branch `experiment/rook-files`, not `main`): per rook, open
+file (no pawns) 20 middlegame / 10 endgame, half-open (no own pawn, an
+enemy pawn) 10/5, tapered.
+
+**Measured before building** (design note `b20441d`):
+- **Double counting:** file status vs. the rook mobility score already
+  in the eval, across 10,636 rooks in 3,500 real positions: r = 0.63,
+  r² = 0.39. Mobility already paid an open-file rook about 10 cp more
+  than a closed one. Overlap, not duplication.
+- **The gap:** in main's games, an open file was left unused by its
+  rooks in 49.9% of positions where one existed.
+- **Prediction:** 5-15 Elo, as a refinement with a measured gap.
+
+**Tests:**
+- **Definition**, including the case mobility can't see: a rook behind
+  its own knight on an open file keeps the full bonus while its mobility
+  drops.
+- **Taper:** 2:1.
+- **Planted bugs:** half-open judged by the wrong side's pawns, and an
+  untapered bonus, both caught.
+- **Cost:** none measurable.
+
+**Pilot (200 games):** open-file use up sharply, pawn trades unchanged;
+score −29.6 ± 33.0, flagged.
+
+**SPRT vs. main (bishop pair), `[0, 5]`, `10+0.1`: Elo −24.8 ± 11.2, H0
+accepted after 1,966 games. 0 time losses.** LOS 0.00%. Equal depth and
+time (6.64 vs. 6.65 plies, 0.199s vs. 0.198s), so it's judgment, not
+speed.
+
+**Mechanism:**
+
+| Per engine | Main | Rook files |
+|---|---|---|
+| Rooks on an open file | 16.8% | **31.4%** |
+| Open file on board but unused by its rooks | 59.9% | **33.4%** |
+| Rooks doubled on an open or half-open file | 1.3% | 3.9% |
+| First rook move (own move, quartiles) | 11/14/18 | **8/12/15** |
+| Middlegame rooks off the back rank | 8.3% | 12.1% |
+| Rook moves to open files that go to the a/h file | 5% | 7% |
+| Pawn trades per game | 1.49 | 1.55 |
+| **Transition losses** | 299 | **446** (+49%) |
+| **Material leaving the middlegame: wins/draws / transition losses** | +1.60 / −2.08 | **+0.60 / −3.99** |
+| Its rook taken by a minor / by a pawn, per game (middlegame) | 0.131 / 0.019 | 0.124 / **0.052** |
+| Its pawns lost in the middlegame, per game | 2.56 | 2.56 |
+
+**What's established:**
+- The term did exactly what it says: twice as many rooks on open files,
+  and the unused-open-file rate nearly halved.
+- No edge drift (a/h-file share 7% vs. 5%), and no file opening by pawn
+  trades (1.55 vs. 1.49).
+- But the engine left the middlegame about **1.5 pawns of material
+  worse** on average than main, and lost 49% more games in the
+  transition.
+
+**What's partly explained:**
+- **Not the exchange:** its rooks were captured by minor pieces at the
+  same rate (0.124 vs. 0.131 per game), and it lost the same number of
+  pawns.
+- **One real signal:** its rooks were captured *by pawns* 2.7x as often
+  (0.052 vs. 0.019 per game), i.e. rooks stepping onto squares an enemy
+  pawn can take. At roughly 4 pawns of material each, that's only about
+  0.13 pawns per game, a small part of the gap.
+
+**What's open:** where the rest of the ~1.5-pawn deficit comes from. One
+candidate, not tested: earlier rook activity (first rook move about two
+moves sooner) at the cost of minor-piece development or king safety in
+ways these metrics don't capture. It's recorded as unexplained, not
+forced into a story.
+
+**Decision: not kept.** Code on the branch. The weights go into Week 15's
+tuning, where the data can set them, possibly near zero given mobility's
+overlap.
+
+**Prediction vs. outcome:** predicted 5-15, measured −25. The gap was
+real and the term closed it, but closing it cost more than it was worth
+at these hand-picked values. That's the doubled-pawn lesson again: a
+measured behavioural gap is evidence that the eval *differs* from good
+play, not that a fixed bonus toward it pays.
