@@ -321,21 +321,28 @@ TEST(Eval, PassedPawnJudgments) {
 }
 
 // The phase-scaling check, required before the passed-pawn SPRT is trusted.
-// A difference of differences, so every other term cancels exactly: a
+// A difference of differences, so every *separable* term cancels: a
 // white pawn passed (black pawn on b6) or not (black pawn on f6, ahead on
 // an adjacent file), measured with the white pawn on e5 and again on e2,
 // in otherwise identical positions as symmetric pairs of pieces come off
 // from all pieces (phase 24) to bare kings (phase 0). The black pawns' PST,
 // b6's own passer status and both king zones are the same within each
 // pair, so what's left is (5th-rank bonus - 2nd-rank bonus) blended by
-// phase: 25 - 5 = 20 in the middlegame, 60 - 10 = 50 in the endgame. It
-// must rise steadily as material comes off.
+// phase: 25 - 5 = 20 in the middlegame, 60 - 10 = 50 in the endgame. The
+// test asserts that blend at every stage, within 8 cp.
+//
+// Why a tolerance: mobility isn't separable. With the white pawn on e2,
+// e5 is empty, so whether the black pawn stands on f6 or b6 changes which
+// squares Black's pieces can use (e.g. g8's knight and f6), and the four
+// positions no longer cancel exactly -- a few cp. A flat or inverted bonus,
+// the bugs this test exists for, misses the blend by 30 at one end.
 //
 // History: this first compared one passed/not-passed pair (blockers h7/d7).
 // King safety 2 (an experiment, docs/LOG.md) broke that: an empty d7 opens
 // the d-file into the black king's zone, so the pair also differed in king
-// attack. The difference of
-// differences is immune to that kind of leak from any later term.
+// attack. The difference of differences fixed that, and was wrongly
+// described here as immune to leaks from any later term: it only cancels
+// separable ones, as mobility showed.
 TEST(Eval, PassedPawnBonusRisesAsMaterialComesOff) {
     const std::string passed = "rnbqkbnr/8/1p6/4P3/8/8/8/RNBQKBNR w - - 0 1";
     const std::string notPassed = "rnbqkbnr/8/5p2/4P3/8/8/8/RNBQKBNR w - - 0 1";
@@ -347,7 +354,6 @@ TEST(Eval, PassedPawnBonusRisesAsMaterialComesOff) {
     };
     std::vector<std::pair<std::string, char>> removed;
     std::string line;
-    int previous = INT32_MIN, first = 0, last = 0;
     for (size_t stage = 0; stage <= removals.size(); stage++) {
         if (stage > 0) {
             removed.push_back({removals[stage - 1].first, '.'});
@@ -358,19 +364,87 @@ TEST(Eval, PassedPawnBonusRisesAsMaterialComesOff) {
         int phase = Eval::gamePhase(board);
         int diff = (evalOf(withSquares(passed, removed)) - evalOf(withSquares(notPassed, removed))) -
                    (evalOf(withSquares(passedLow, removed)) - evalOf(withSquares(notPassedLow, removed)));
-        line += " phase " + std::to_string(phase) + ": " + std::to_string(diff) + ";";
+        int expected = (20 * phase + 50 * (24 - phase)) / 24;
+        line += " phase " + std::to_string(phase) + ": " + std::to_string(diff) + " (blend " +
+                std::to_string(expected) + ");";
         if (stage == 0) {
-            first = diff;
             EXPECT_EQ(phase, 24);
         }
         if (stage == removals.size()) {
-            last = diff;
             EXPECT_EQ(phase, 0);
         }
-        EXPECT_GE(diff, previous) << "fell as material came off, at phase " << phase;
-        previous = diff;
+        EXPECT_NEAR(diff, expected, 8) << "at phase " << phase;
     }
     std::printf("  passed-bonus difference, 5th minus 2nd rank:%s\n", line.c_str());
-    EXPECT_GT(first, 0);
-    EXPECT_GT(last, 2 * first) << "the endgame value should dominate";
+}
+
+// Mobility: pawn-attack masks, including the board-edge wrap.
+TEST(Eval, PawnAttackMasks) {
+    EXPECT_EQ(Eval::pawnAttacks(WHITE, squares({"e4"})), squares({"d5", "f5"}));
+    EXPECT_EQ(Eval::pawnAttacks(WHITE, squares({"a2"})), squares({"b3"}));  // no wrap to h
+    EXPECT_EQ(Eval::pawnAttacks(WHITE, squares({"h2"})), squares({"g3"}));  // no wrap to a
+    EXPECT_EQ(Eval::pawnAttacks(BLACK, squares({"e5"})), squares({"d4", "f4"}));
+    EXPECT_EQ(Eval::pawnAttacks(BLACK, squares({"a7", "h7"})), squares({"b6", "g6"}));
+}
+
+// Mobility, definition on hand-made boards: usable squares = attacked, not
+// own-occupied, not attacked by an enemy pawn; score = (count - centre) *
+// weight (knight 4/4, bishop 5/5, rook 2/4 per square, centred 4/6/7).
+TEST(Eval, MobilityDefinition) {
+    auto mob = [](const char *fen, Color side) {
+        BitBoard b;
+        EXPECT_TRUE(b.setFromFEN(fen)) << fen;
+        return Eval::mobility(b, side);
+    };
+    // Knight d4 on an open board: 8 squares -> (8 - 4) * 4 = 16.
+    EXPECT_EQ(mob("7k/8/8/8/3N4/8/8/K7 w - - 0 1", WHITE).mg, 16);
+    // A black pawn on d7 covers c6 and e6: 6 squares -> 8.
+    EXPECT_EQ(mob("7k/3p4/8/8/3N4/8/8/K7 w - - 0 1", WHITE).mg, 8);
+    // An own pawn on e2 occupies one target: 7 squares -> 12.
+    EXPECT_EQ(mob("7k/8/8/8/3N4/8/4P3/K7 w - - 0 1", WHITE).mg, 12);
+    // Rook d4, open board: 14 squares -> mg (14 - 7) * 2 = 14, eg * 4 = 28.
+    EXPECT_EQ(mob("7k/8/8/8/3R4/8/8/K7 w - - 0 1", WHITE).mg, 14);
+    EXPECT_EQ(mob("7k/8/8/8/3R4/8/8/K7 w - - 0 1", WHITE).eg, 28);
+    // Bishop c1 boxed in by its own pawns: 0 squares -> (0 - 6) * 5 = -30.
+    EXPECT_EQ(mob("7k/8/8/8/8/8/1P1P4/K1B5 w - - 0 1", WHITE).mg, -30);
+    // Black, mirrored: knight d5 on an open board.
+    EXPECT_EQ(mob("k7/8/8/3n4/8/8/8/7K b - - 0 1", BLACK).mg, 16);
+}
+
+// Linearity, checked against an independent count: a lone knight on every
+// square of an otherwise empty board (kings in the corners it can't
+// reach from most squares), its targets counted from the move offsets
+// here rather than from the engine's tables. The score must be exactly
+// (count - 4) * 4 everywhere: no threshold, no cap, one count per square.
+TEST(Eval, MobilityIsLinearInSquares) {
+    const int offsets[8][2] = {{1, 2}, {2, 1}, {2, -1}, {1, -2}, {-1, -2}, {-2, -1}, {-2, 1}, {-1, 2}};
+    for (int sq = 0; sq < 64; sq++) {
+        if (sq == strToSquare("a1") || sq == strToSquare("h8")) continue;
+        std::vector<std::pair<std::string, char>> place = {{"a1", 'K'}, {"h8", 'k'}};
+        std::string name = std::string(1, char('a' + fileOf(sq))) + char('1' + rankOf(sq));
+        place.push_back({name, 'N'});
+        std::string fen = withSquares("8/8/8/8/8/8/8/8 w - - 0 1", place);
+        BitBoard b;
+        ASSERT_TRUE(b.setFromFEN(fen)) << fen;
+        int count = 0;
+        for (const auto &[df, dr] : offsets) {
+            int f = fileOf(sq) + df, r = rankOf(sq) + dr;
+            if (f < 0 || f > 7 || r < 0 || r > 7) continue;
+            if (makeSquare(f, r) == strToSquare("a1")) continue;  // own king there
+            count++;
+        }
+        EXPECT_EQ(Eval::mobility(b, WHITE).mg, (count - 4) * 4) << name;
+        EXPECT_EQ(Eval::mobility(b, WHITE).eg, (count - 4) * 4) << name;
+    }
+}
+
+// Phase: rook mobility weighs twice as much in the endgame (4 vs 2 per
+// square), so the same extra squares count for more as material comes off.
+TEST(Eval, MobilityRookWeighsMoreInTheEndgame) {
+    BitBoard open, boxed;
+    ASSERT_TRUE(open.setFromFEN("7k/8/8/8/3R4/8/8/K7 w - - 0 1"));
+    ASSERT_TRUE(boxed.setFromFEN("7k/8/8/8/8/8/P7/RK6 w - - 0 1"));  // a1: 0 squares
+    Eval::PawnScore o = Eval::mobility(open, WHITE), x = Eval::mobility(boxed, WHITE);
+    EXPECT_EQ(o.mg - x.mg, 14 * 2);
+    EXPECT_EQ(o.eg - x.eg, 14 * 4);
 }

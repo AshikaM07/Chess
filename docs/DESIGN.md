@@ -247,6 +247,15 @@ speed is worth here, the **fixed-depth and time-odds matches are planned
 for this term from the start, whatever the SPRT says**, so its judgment
 and its cost are both measured.
 
+**The trigger fired, as predicted, and was resolved before the SPRT:**
+- **Cost:** −8.4% nodes/second on bench; on real middlegames −6.9% with
+  the same node counts (mobility doesn't grow the tree, unlike the
+  attacker term's +8%).
+- **Decision: accept.** This is already the efficient exact form (one
+  lookup per piece, one pawn mask per side; nothing to share or cache).
+  The timed SPRT charges the cost, and the planned fixed-depth and
+  time-odds matches separate judgment from it.
+
 **Prediction about the passivity finding** (written before the SPRT so
 the result can be checked against it):
 - **Mostly counteracts it.** Mobility rewards exactly what v2 lacked:

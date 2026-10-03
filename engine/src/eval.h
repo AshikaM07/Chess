@@ -37,6 +37,13 @@ uint64_t frontSpan(Color side, Square sq);
 uint64_t isolatedPawns(uint64_t own);
 uint64_t passedPawns(Color side, uint64_t own, uint64_t enemy);
 
+// Mobility (DESIGN.md): squares attacked by `side`'s pawns; the squares a
+// piece of type `pt` on `s` attacks; and `side`'s mobility score (from its
+// own point of view), summed over its N/B/R/Q.
+uint64_t pawnAttacks(Color side, uint64_t pawns);
+uint64_t pieceAttacks(PieceType pt, Square s, uint64_t occupied);
+PawnScore mobility(const BitBoard &board, Color side);
+
 // The pawn-structure score computed from scratch. A pure function of the
 // two pawn bitboards -- the property that makes caching it safe.
 PawnScore pawnStructure(uint64_t whitePawns, uint64_t blackPawns);

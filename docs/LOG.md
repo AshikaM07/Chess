@@ -2422,3 +2422,123 @@ starting mobility could easily have been read as support.
 
 **King safety is paused here.** Next: mobility, bishop pair, rooks on
 open files, each with its own SPRT.
+
+## 2026-10-04 — Weeks 9-10: mobility (+18.2 Elo, kept)
+
+**Change:** for each knight, bishop, rook and queen, count the squares it
+attacks that are neither own-occupied nor attacked by an enemy pawn.
+- **Score:** linear per piece type, centred on a typical count (knight 4
+  / bishop 6 / rook 7 / queen 13), in both phases.
+- **Weights per square, middlegame/endgame:** knight 4/4, bishop 5/5,
+  rook 2/4, queen 1/2.
+- **Design** (`a4ee760`, before the code) included written predictions:
+  the cost, and that mobility would *counteract* the passivity pattern
+  found in the king-safety work.
+
+**Tests:**
+- **Definition:** exact counts on hand-made boards (open board,
+  enemy-pawn exclusion, own-piece exclusion, a boxed-in bishop, Black),
+  and pawn-attack masks with no edge wrap.
+- **Linearity against an independent count:** a lone knight on all 62
+  free squares scores exactly (count − 4) × 4, counted from move offsets
+  in the test, not from the engine's table.
+- **Phase:** rook mobility weighs exactly 2x in the endgame.
+- **Mirror symmetry** holds.
+- **Planted bugs:** wrong-colour pawn attacks, a flat endgame weight, and
+  a hidden threshold were all caught. The threshold is caught by the
+  definition test, not the linearity test, since a knight never has
+  fewer than 2 squares.
+
+**A correction to my own earlier claim:** mobility broke the passed-pawn
+phase test, which I had described as immune to leaks from any later
+term. A difference of differences cancels only *separable* terms, and
+mobility isn't one: the black pawn's square changes which squares
+Black's pieces can use. The test now asserts the predicted blend within
+8 cp. It measures within 5 cp at every phase and exactly at phase 0, and
+the comment records the corrected claim.
+
+**Cost:** the 3% trigger fired, as predicted.
+- −8.4% nodes/second on bench; −6.9% in real middlegames, with the
+  *same* node counts (unlike the attacker term's +8% nodes).
+- Already the efficient exact form, so it was accepted before the SPRT
+  (DESIGN.md).
+
+**Pilot (200 games, behaviour only):** castling shifted about two moves
+later (median move 7 vs. 5) at the same rate. That's explained:
+development competes with early castling, and middlegame mates didn't
+rise. The boundary metrics moved in the predicted direction.
+
+**Bench:** 3,113,520 → **3,191,620**.
+
+**SPRT vs. main (passed pawns), `[0, 5]`, `10+0.1`: Elo +18.2 ± 8.8, H1
+accepted after 3,172 games (56 minutes). 0 time losses.** LOS 100%,
+pentanomial [96, 328, 618, 402, 142].
+
+**Speed vs. judgment:**
+
+| Match (each vs. main) | Result |
+|---|---|
+| SPRT, `10+0.1` | **+18.2 ± 8.8** |
+| Time odds `10.7+0.107` (its 7% back), 600 games | +24.9 ± 19.6 (0 time losses) |
+| Fixed depth 5, 600 games | +82.6 ± 17.6 |
+
+- **Refunding the speed cost gains only about 7 Elo,** within noise, so
+  speed costs mobility little.
+- **The +82.6 is inflated by depth,** not speed. Depth 5 is *shallower*
+  than real play (6.5 plies average here), and an eval term is worth
+  more where the search can't find the same things itself.
+- **Caveat on the method, applied retroactively:** the earlier
+  fixed-depth checks (SEE −5.6, attacker +11.6, shield v2 −23.2) also
+  measured at depth 5, so their sizes overstate the effect at real
+  depth. Their signs were each corroborated by another match, so no
+  decision changes.
+
+**Mechanism** (the SPRT's 3,172 games; the standard king-term checks plus
+the transition boundary):
+
+| | Main | Mobility |
+|---|---|---|
+| Mobility before the transition boundary, in transition losses | 25.38 | **30.04** |
+| Mobility before the boundary, wins and draws | 27.36 | **32.48** |
+| Piece centre distance before the boundary, in transition losses | 2.28 | **2.03** |
+| Pawn rank before the boundary, wins and draws | 2.73 | **2.88** |
+| Transition losses | 694 | **553** (−20%) |
+| Mated, middlegame / transition / endgame | 76 / 694 / 154 | **42 / 553** / 163 |
+| Opponent's attack on its king, in its transition losses | 4.07 | 3.13 |
+| Material leaving the middlegame, in its transition losses | −3.19 | −2.35 |
+| Castled; castling move (quartiles) | 85.0%; 3/5/7 | 83.7%; **5/7/10** |
+| Queenside castling | 71 | **289** |
+| Queen moves in the first 20 plies | 8.4% | 9.7% |
+| Depth, time per move | 6.60, 0.197s | 6.46, 0.197s |
+
+**Predictions vs. outcome:**
+- **"Mostly counteracts the passivity pattern": confirmed.** Pieces are
+  more active and central before the transition, pawns slightly further
+  up, 20% fewer transition losses, and middlegame mates nearly halved.
+  The opposite of what the shield produced.
+- **Pawn advancement up only indirectly: confirmed** (small, +0.15
+  ranks).
+- **Risks:**
+  - early queen activity: mild (+1.3 points);
+  - lines opened near its own king: not seen (fewer mates, less attack
+    faced);
+  - speed: the predicted cost was right (−7%), but it cost little Elo
+    (time odds).
+- **Not predicted:** castling about two moves later, with queenside
+  castling 4x as common. Explained by development competing with
+  castling, and harmless here.
+
+**Decision: kept.** Committed to `main`. Bench is now 3,191,620.
+
+**Weeks 9-10 eval so far:**
+- **Kept:** PSTs (+220), tapering (+126), isolated (+2, flat), passed
+  (+1, flat), mobility (+18).
+- **Rejected:** doubled (−13), shield v1 (−19), attacker term (−61,
+  cost), shield v2 (−22, judgment).
+
+Remaining: bishop pair and rooks on open files.
+
+**What I learned:** writing the prediction down first made the result
+checkable. The same before/after-boundary measurement that refuted the
+shield's mechanism confirmed mobility's, because the question was fixed
+before the data arrived.

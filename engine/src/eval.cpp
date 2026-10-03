@@ -1,6 +1,7 @@
 #include "eval.h"
 #include <algorithm>
 #include <bit>
+#include "magic.h"
 #include "pst_tables.h"
 
 namespace Eval {
@@ -108,6 +109,49 @@ PawnScore PawnTable::probe(uint64_t whitePawns, uint64_t blackPawns) {
     return s;
 }
 
+// Mobility (DESIGN.md, "Mobility"): per N/B/R/Q, the squares it attacks
+// that aren't occupied by its own pieces or attacked by an enemy pawn.
+// Linear per piece type, centred on a typical count, in both phases.
+constexpr int kMobilityCentre[6] = {0, 4, 6, 7, 13, 0};
+constexpr int kMobilityMg[6] = {0, 4, 5, 2, 1, 0};
+constexpr int kMobilityEg[6] = {0, 4, 5, 4, 2, 0};
+constexpr uint64_t kFileH = kFileA << 7;
+
+uint64_t pawnAttacks(Color side, uint64_t pawns) {
+    // a1 = 0, so "up the board" is +8: a white pawn on s attacks s+7 and
+    // s+9, masked so they don't wrap around the board edge.
+    if (side == WHITE) return ((pawns << 7) & ~kFileH) | ((pawns << 9) & ~kFileA);
+    return ((pawns >> 9) & ~kFileH) | ((pawns >> 7) & ~kFileA);
+}
+
+uint64_t pieceAttacks(PieceType pt, Square s, uint64_t occupied) {
+    switch (pt) {
+        case KNIGHT: return BitBoard::knightAttacksFrom(s);
+        case BISHOP: return Magic::bishopAttacks(s, occupied);
+        case ROOK: return Magic::rookAttacks(s, occupied);
+        case QUEEN: return Magic::bishopAttacks(s, occupied) | Magic::rookAttacks(s, occupied);
+        default: return 0;
+    }
+}
+
+PawnScore mobility(const BitBoard &board, Color side) {
+    Color enemy = side == WHITE ? BLACK : WHITE;
+    uint64_t occupied = board.occupied();
+    uint64_t own = 0;
+    for (int pt = PAWN; pt <= KING; pt++) own |= board.pieceBB(makePiece(side, PieceType(pt)));
+    uint64_t usable = ~own & ~pawnAttacks(enemy, board.pieceBB(makePiece(enemy, PAWN)));
+    PawnScore s;
+    for (int pt = KNIGHT; pt <= QUEEN; pt++) {
+        for (uint64_t bb = board.pieceBB(makePiece(side, PieceType(pt))); bb; bb &= bb - 1) {
+            Square sq = std::countr_zero(bb);
+            int n = std::popcount(pieceAttacks(PieceType(pt), sq, occupied) & usable);
+            s.mg += (n - kMobilityCentre[pt]) * kMobilityMg[pt];
+            s.eg += (n - kMobilityCentre[pt]) * kMobilityEg[pt];
+        }
+    }
+    return s;
+}
+
 int gamePhase(const BitBoard &board) {
     int phase = 0;
     for (int pt = KNIGHT; pt <= QUEEN; pt++) {
@@ -140,6 +184,10 @@ int evaluate(const BitBoard &board, PawnTable *pawnTable) {
     PawnScore pawns = pawnTable ? pawnTable->probe(wp, bp) : pawnStructure(wp, bp);
     mg += pawns.mg;
     eg += pawns.eg;
+
+    PawnScore whiteMob = mobility(board, WHITE), blackMob = mobility(board, BLACK);
+    mg += whiteMob.mg - blackMob.mg;
+    eg += whiteMob.eg - blackMob.eg;
 
     // Tapered: all pieces on (phase 24) is pure middlegame, bare kings and
     // pawns (0) pure endgame, linear in between. Computed from White's side
