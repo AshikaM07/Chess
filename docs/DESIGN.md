@@ -140,6 +140,24 @@ isolated / passed were:
      if the king has left the back rank).
    - **Penalty per file:** none for a pawn one square ahead, −10 if it's
      two squares ahead (pushed), −25 if neither (missing).
+   - **Only for a king on a wing (files a-c or f-h).** This amendment
+     was found while implementing, before any code ran. A king still on
+     e1 would otherwise count d2/e2/f2 as its shield, so 1.e4 or 1.d4
+     would cost the mover 25 cp. That fights the PST's reward for central
+     pawns, for a king that will castle anyway. Whether a central king
+     should castle is the king PST's job; the shield measures a castled
+     king's cover.
+   - **Outcome: rejected (−18.7 Elo), because of this amendment.** "A
+     centre king scores 0" made the d/e files a cliff. A castled king
+     with a damaged shield could shed a 25-75 cp penalty by stepping back
+     to e1/d1, and the engine did: after castling its king stood on d/e
+     twice as often, and it got mated about 25% more in the transition
+     (docs/LOG.md). Any next version must be continuous across files,
+     for example scoring a central king's shield too, but only once it
+     has castled or lost the right to. It gets a new design note and its
+     own SPRT. Lesson: a fix that adds a discontinuity to the eval hands
+     the search an exploit, and tests written from the same
+     specification can't see it.
 2. **Attackers on the king zone (dynamic, later).** The zone is the
    king's square and its neighbours. Each enemy piece attacking the zone
    adds weight by type (knight 2, bishop 2, rook 3, queen 5; pawns not

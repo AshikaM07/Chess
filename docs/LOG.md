@@ -2028,3 +2028,89 @@ All three terms do what they say, measurably; none pays clearly at
 hand-picked weights on top of PeSTO's tuned tables. That's the
 "mechanism first, magnitude later" pattern the review predicted, and it
 makes Week 15's tuning the real test of this section.
+
+## 2026-10-03 — Weeks 9-10, king safety 1: pawn shield (rejected)
+
+**A correction first.** When the design for this term was presented for
+review, I reported it as committed (`b11cf58`). It wasn't: no edit or
+commit had actually been made in that turn, and that hash never existed.
+The note was then written and committed for real (`fbe913b`) before any
+code.
+
+**Change** (branch `experiment/king-shield`, not `main`):
+- For a king on a wing (files a-c or f-h), each of its file and the
+  adjacent ones costs nothing with an own pawn one square in front of the
+  king, −10 with one two squares in front (pushed), and −25 with neither
+  (missing).
+- Middlegame only (endgame 0), so it doesn't fight the endgame king
+  centralization.
+- No cache: it depends on the king's square. It costs nothing measurable
+  (within noise of main, under the 3% revisit trigger).
+- **The wing-only rule was an amendment made while implementing:** with
+  the king's file included, a king still on e1 would treat d2/e2/f2 as
+  its shield, so 1.e4/1.d4 would cost the mover 25 cp.
+
+**Tests:**
+- **Definition, on `kingShield()`:** intact / pushed / missing / too far
+  up / wrong wing; edge king (two files); queenside king; centre king
+  (always 0); king off its back rank; Black's direction.
+- **Judgment with phase fade:** intact vs. pushed g-pawn in front of the
+  castled king, everything else identical, as pieces come off. Measured
+  13, 9, 7, 5, 4, 3 from phase 20 to 0. That matches the prediction
+  exactly: shield 10 + PeSTO's g2-vs-g3 preference of 5 in the
+  middlegame, PeSTO's 3 alone in the endgame. My first version of the
+  test asserted the wrong starting phase (18 instead of 20); that was
+  arithmetic, not the eval.
+- **Planted bugs:** the shield also applied in the endgame (the fade
+  flattens at about 13: caught); Black's shield looking up the board
+  (definition test and mirror symmetry: caught).
+
+**Bench:** 3,149,666.
+
+**SPRT vs. main (passed pawns), `[0, 5]`, `10+0.1`: Elo −18.7 ± 9.6, H0
+accepted after 2,450 games. 0 time losses.** LOS 0.01%. All games ended
+normally; depth and time identical (6.34 plies, 0.197s).
+
+**Mechanism** (`shield_stats.py`, per engine):
+
+| | Base | Shield term |
+|---|---|---|
+| Wing king's shield damaged, middlegame | 77.4% | **42.6%** |
+| Shield pawns missing, average | 0.77 | **0.24** |
+| Moves pushing a shield pawn, middlegame | 4.19% | **2.16%** |
+| Mated at phase 13+ | 39 | 29 |
+| Mated at phase 5-12 | 431 | **539** |
+| Mated at phase 0-4 | 107 | **141** |
+
+The term did what it says (shield damage halved, shield pushes halved),
+and the engine got mated about 25% *more* often, mostly after the
+middlegame.
+
+**Cause: a cliff I put in the eval myself.** "A centre king scores 0"
+made the d/e files a discontinuity. A castled king with a damaged shield
+could shed 25-75 cp by stepping back to e1/d1, and the search found that
+(`central_king.py`, phase 5+, after castling):
+
+| | Base | Shield term |
+|---|---|---|
+| King on the d/e files | 3.8% | **8.1%** (2.1x) |
+| King moves wing → centre | 8.6 per 1,000 moves | **12.3** (+43%) |
+
+So unlike the pawn terms, this isn't a weight question. The term's
+definition rewards the opposite of safety at the d/e boundary.
+
+**Decision: not kept.** The code stays on its branch, and per the
+standing rule it isn't tweaked until it passes. A next version needs a
+continuous definition, for example scoring a central king's shield too,
+but only once it has castled or lost the right to. That is a design
+change: it gets its own design note and its own SPRT.
+
+**What I learned:**
+- A fix that introduces a discontinuity into the eval hands the search an
+  exploit. The search optimizes against the eval as written, not as
+  intended.
+- The tests passed because they were written from the same
+  specification: "a centre king scores 0" was asserted, not questioned.
+  The defect only showed up in games, and only when the mechanism check
+  went one level deeper than the planned metrics (where the king went,
+  not just whether its shield was intact).
