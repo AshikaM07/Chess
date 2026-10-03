@@ -2114,3 +2114,120 @@ change: it gets its own design note and its own SPRT.
   The defect only showed up in games, and only when the mechanism check
   went one level deeper than the planned metrics (where the king went,
   not just whether its shield was intact).
+
+## 2026-10-03 — Weeks 9-10, king safety 2: attackers on the king zone (rejected: cost)
+
+**Change** (branch `experiment/king-attack`, not `main`):
+- **Definition:** every enemy knight, bishop, rook and queen attacking
+  the king's square or a neighbour adds 2/2/3/5, once per piece. The
+  weight is scaled to a full 9-square zone, so an edge or corner king
+  isn't "safer" for having less zone.
+- **Penalty:** −(3w²)/2 in the middlegame only, capped at w = 16.
+- Designed after shield v1's cliff, with continuity checked rather than
+  assumed (`cb8227e`).
+
+**Correctness:**
+- **Curve shape:** the penalty table 0, −1, −6, −13, −24 … −384; every
+  step exceeds the previous one by 2-4 cp (an exact quadratic up to
+  truncation), flat only past the cap.
+- **At eval level:** 1-4 attackers (N, +B, +R, +Q) against a castled
+  king, with PeSTO's placement difference computed from the tables and
+  subtracted, give 4 → 18 → 50 → 128. That matches the predicted blended
+  penalty within 1 cp.
+- **Weight definition:** checked on real boards (piece weights, blocked
+  sliders, pawns and own pieces excluded, edge scaling).
+- **Planted bugs,** all caught:
+  - a threshold (no penalty below weight 4), by the smoothness and
+    acceleration tests;
+  - missing zone scaling, by the definition test;
+  - the penalty leaking into the endgame, by the eval-level test.
+
+**A cross-term leak found and fixed for good.** The new term broke the
+passed-pawn phase test: an empty d7 opened the d-file into the black
+king's zone, so its passed/not-passed pair also differed in king attack.
+The test is now a difference of differences: the same pair with the
+white pawn on e5 and on e2. Every other term cancels exactly, leaving
+(5th-rank − 2nd-rank bonus) by phase, measured exactly 20 → 50 as
+predicted. It's ported to `main` (all terms there give the same
+numbers), since no later term can leak into it.
+
+**King destinations, checked before the SPRT** (the check that would
+have caught shield v1). At fixed depth, where the chosen move is a
+middlegame king move:
+- On the 400 historical positions: 22 vs. 22 king moves.
+- On 1,500 positions from the latest engine's games: 30 vs. 28.
+- The destinations (edge / wing / centre, wing-to-centre) were the same
+  within 1-3. No drift.
+
+**Cost: the 3% trigger fired, and was resolved before the SPRT.**
+- The first implementation (per-zone-square `attackersTo()` scans) cost
+  −28.5% nodes/second.
+- Rewritten to one attack lookup per enemy piece, and skipped at phase 0:
+  identical results, −11.6%.
+- **A cache, re-examined at the trigger:**
+  - an exact term cache needs essentially the whole position as its key;
+  - a coarse key would be unsound (a distant slider changes the answer);
+  - a whole-eval Zobrist cache is sound, but a separate experiment.
+- Decision: accept the cost (DESIGN.md, `1187df9`).
+
+**SPRT vs. main (passed pawns), `[0, 5]`, `10+0.1`: Elo −61.0 ± 17.1, H0
+accepted after 892 games. 0 time losses.** LOS 0.00%; all games normal;
+equal time per move (0.221s).
+
+**Mechanism** (`attack_stats.py`, per engine, middlegame):
+
+| | Base | Attacker term |
+|---|---|---|
+| King on edge / wing / centre files | 7.3 / 65.9 / 26.8% | 5.4 / 58.7 / **36.0%** |
+| Castled in the game | 83.1% | 77.5% |
+| Attack weight faced (heavy, ≥8) | 5.20 (24.8%) | **1.58 (3.1%)** |
+| Attack weight applied to the opponent | 1.92 | **5.64** |
+| Mated at phase 13+ / 5-12 / 0-4 | 37 / 137 / 17 | 21 / **285** / 38 |
+
+By its own measure the engine became far safer and far more aggressive,
+and got mated twice as often after the middlegame.
+
+**Speed vs. judgment, three measurements:**
+
+| Match (each vs. main) | Result |
+|---|---|
+| SPRT, `10+0.1` each | **−61.0 ± 17.1** |
+| Fixed depth 5, 600 games | **+11.6 ± 19.0** |
+| Time odds: `11.7+0.117` vs. `10+0.1`, 600 games | **−6.4 ± 19.0** (0 time losses) |
+
+In real middlegames (300 positions from these games, depth 6) the term
+costs about 17% more time per depth: −10% nodes/second and +8% nodes.
+Giving back exactly that time recovers nearly all of the loss.
+- **Conclusion:** the term's judgment roughly pays for itself; its cost
+  doesn't.
+- **I underestimated how much speed is worth here.** I'd guessed 17% at
+  10-15 Elo; the time-odds match says most of the 61. At these short time
+  controls and low depths, this engine is very sensitive to time to
+  depth.
+- **Caveat:** the SPRT's games averaged about 5.3 plies, while the
+  time-odds match averaged about 6.3 for both engines. So the machine ran
+  slower during the SPRT. That doesn't bias the comparison (both sides
+  were affected equally), but at lower depth a speed difference may cost
+  more, which may have inflated the −61.
+- **The extra transition mates** persist in milder form even at time
+  parity (124 vs. 102 at phase 5-12). The term's judgment isn't clean
+  either; more on that in a v2.
+
+**Decision: not kept.** The code stays on its branch. Candidates for a
+v2, each its own experiment:
+1. **A cheaper term:** for example, a smaller zone (the king's square
+   plus the squares in front of it), which needs the continuity and
+   destination checks redone.
+2. **The whole-eval cache** keyed on the full Zobrist hash, which would
+   cut the cost of every term, this one included.
+3. Possibly pairing it with shield v2, since the mechanism shows the
+   engine castling less (77.5% vs. 83.1%) and keeping its king central
+   more, behaviour a shield term would push back against.
+
+**What I learned:**
+- The fixed-depth and time-odds matches together separate "wrong" from
+  "too slow" cleanly. Neither alone does: fixed depth says "fine", the
+  SPRT says "terrible", and the time-odds match shows where the gap went.
+- The 3% trigger was right to fire. Accepting 11.6% "because the SPRT
+  charges it" was correct as a procedure, but my expectation that the
+  cost would be minor was wrong by a factor of four.

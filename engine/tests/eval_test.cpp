@@ -320,16 +320,27 @@ TEST(Eval, PassedPawnJudgments) {
               50);
 }
 
-// The phase-scaling check, required before the passed-pawn SPRT is trusted:
-// the same white pawn on e5, passed (black pawn on h7) or not (black pawn on
-// d7), in otherwise identical positions with symmetric pairs of pieces
-// removed from all pieces (phase 24) to bare kings (phase 0). The
-// difference is the passed bonus plus a small, also tapered, PST difference
-// between h7 and d7. It must rise steadily as material comes off: small
-// in the middlegame, large in the endgame.
+// The phase-scaling check, required before the passed-pawn SPRT is trusted.
+// A difference of differences, so every other term cancels exactly: a
+// white pawn passed (black pawn on b6) or not (black pawn on f6, ahead on
+// an adjacent file), measured with the white pawn on e5 and again on e2,
+// in otherwise identical positions as symmetric pairs of pieces come off
+// from all pieces (phase 24) to bare kings (phase 0). The black pawns' PST,
+// b6's own passer status and both king zones are the same within each
+// pair, so what's left is (5th-rank bonus - 2nd-rank bonus) blended by
+// phase: 25 - 5 = 20 in the middlegame, 60 - 10 = 50 in the endgame. It
+// must rise steadily as material comes off.
+//
+// History: this first compared one passed/not-passed pair (blockers h7/d7).
+// King safety 2 (an experiment, docs/LOG.md) broke that: an empty d7 opens
+// the d-file into the black king's zone, so the pair also differed in king
+// attack. The difference of
+// differences is immune to that kind of leak from any later term.
 TEST(Eval, PassedPawnBonusRisesAsMaterialComesOff) {
-    const std::string passed = "rnbqkbnr/7p/8/4P3/8/8/8/RNBQKBNR w - - 0 1";
-    const std::string notPassed = "rnbqkbnr/3p4/8/4P3/8/8/8/RNBQKBNR w - - 0 1";
+    const std::string passed = "rnbqkbnr/8/1p6/4P3/8/8/8/RNBQKBNR w - - 0 1";
+    const std::string notPassed = "rnbqkbnr/8/5p2/4P3/8/8/8/RNBQKBNR w - - 0 1";
+    const std::string passedLow = "rnbqkbnr/8/1p6/8/8/8/4P3/RNBQKBNR w - - 0 1";
+    const std::string notPassedLow = "rnbqkbnr/8/5p2/8/8/8/4P3/RNBQKBNR w - - 0 1";
     const std::vector<std::pair<std::string, std::string>> removals = {
         {"d1", "d8"}, {"a1", "a8"}, {"h1", "h8"}, {"c1", "c8"},
         {"f1", "f8"}, {"b1", "b8"}, {"g1", "g8"},
@@ -345,7 +356,8 @@ TEST(Eval, PassedPawnBonusRisesAsMaterialComesOff) {
         BitBoard board;
         ASSERT_TRUE(board.setFromFEN(withSquares(passed, removed)));
         int phase = Eval::gamePhase(board);
-        int diff = evalOf(withSquares(passed, removed)) - evalOf(withSquares(notPassed, removed));
+        int diff = (evalOf(withSquares(passed, removed)) - evalOf(withSquares(notPassed, removed))) -
+                   (evalOf(withSquares(passedLow, removed)) - evalOf(withSquares(notPassedLow, removed)));
         line += " phase " + std::to_string(phase) + ": " + std::to_string(diff) + ";";
         if (stage == 0) {
             first = diff;
@@ -358,7 +370,7 @@ TEST(Eval, PassedPawnBonusRisesAsMaterialComesOff) {
         EXPECT_GE(diff, previous) << "fell as material came off, at phase " << phase;
         previous = diff;
     }
-    std::printf("  passed minus not passed (e5):%s\n", line.c_str());
+    std::printf("  passed-bonus difference, 5th minus 2nd rank:%s\n", line.c_str());
     EXPECT_GT(first, 0);
     EXPECT_GT(last, 2 * first) << "the endgame value should dominate";
 }
