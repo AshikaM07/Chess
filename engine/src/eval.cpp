@@ -152,6 +152,16 @@ PawnScore mobility(const BitBoard &board, Color side) {
     return s;
 }
 
+// Bishop pair (DESIGN.md): a bishop on each square colour. Tapered.
+constexpr int kBishopPairMg = 25, kBishopPairEg = 50;
+constexpr uint64_t kLightSquares = 0x55AA55AA55AA55AAULL;  // a1 is dark
+
+PawnScore bishopPair(const BitBoard &board, Color side) {
+    uint64_t bishops = board.pieceBB(makePiece(side, BISHOP));
+    if ((bishops & kLightSquares) && (bishops & ~kLightSquares)) return {kBishopPairMg, kBishopPairEg};
+    return {};
+}
+
 int gamePhase(const BitBoard &board) {
     int phase = 0;
     for (int pt = KNIGHT; pt <= QUEEN; pt++) {
@@ -188,6 +198,10 @@ int evaluate(const BitBoard &board, PawnTable *pawnTable) {
     PawnScore whiteMob = mobility(board, WHITE), blackMob = mobility(board, BLACK);
     mg += whiteMob.mg - blackMob.mg;
     eg += whiteMob.eg - blackMob.eg;
+
+    PawnScore whitePair = bishopPair(board, WHITE), blackPair = bishopPair(board, BLACK);
+    mg += whitePair.mg - blackPair.mg;
+    eg += whitePair.eg - blackPair.eg;
 
     // Tapered: all pieces on (phase 24) is pure middlegame, bare kings and
     // pawns (0) pure endgame, linear in between. Computed from White's side

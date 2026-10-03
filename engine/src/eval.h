@@ -44,6 +44,10 @@ uint64_t pawnAttacks(Color side, uint64_t pawns);
 uint64_t pieceAttacks(PieceType pt, Square s, uint64_t occupied);
 PawnScore mobility(const BitBoard &board, Color side);
 
+// Bishop pair (DESIGN.md): {mg, eg} bonus for `side` when it has a bishop
+// on a light square and one on a dark square; zero otherwise.
+PawnScore bishopPair(const BitBoard &board, Color side);
+
 // The pawn-structure score computed from scratch. A pure function of the
 // two pawn bitboards -- the property that makes caching it safe.
 PawnScore pawnStructure(uint64_t whitePawns, uint64_t blackPawns);

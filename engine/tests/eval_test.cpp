@@ -448,3 +448,57 @@ TEST(Eval, MobilityRookWeighsMoreInTheEndgame) {
     EXPECT_EQ(o.mg - x.mg, 14 * 2);
     EXPECT_EQ(o.eg - x.eg, 14 * 4);
 }
+
+// Bishop pair, definition: a bishop on each square colour (a1 is dark).
+TEST(Eval, BishopPairDefinition) {
+    auto pair = [](const char *fen, Color side) {
+        BitBoard b;
+        EXPECT_TRUE(b.setFromFEN(fen)) << fen;
+        return Eval::bishopPair(b, side);
+    };
+    // c1 (dark) + f1 (light): the pair.
+    EXPECT_EQ(pair("4k3/8/8/8/8/8/8/2B1KB2 w - - 0 1", WHITE).mg, 25);
+    EXPECT_EQ(pair("4k3/8/8/8/8/8/8/2B1KB2 w - - 0 1", WHITE).eg, 50);
+    // c1 + e3, both dark (as after an underpromotion): no pair.
+    EXPECT_EQ(pair("4k3/8/8/8/8/4B3/8/2B1K3 w - - 0 1", WHITE).eg, 0);
+    // One bishop: no pair.
+    EXPECT_EQ(pair("4k3/8/8/8/8/8/8/2B1K3 w - - 0 1", WHITE).eg, 0);
+    // Three bishops, both colours present: one bonus, not more.
+    EXPECT_EQ(pair("4k3/8/8/8/8/4B3/8/2B1KB2 w - - 0 1", WHITE).eg, 50);
+    // Black: c8 (light) + f8 (dark).
+    EXPECT_EQ(pair("2b1kb2/8/8/8/8/8/8/4K3 b - - 0 1", BLACK).eg, 50);
+    // A side's pair says nothing about the other side.
+    EXPECT_EQ(pair("2b1kb2/8/8/8/8/8/8/4K3 b - - 0 1", WHITE).eg, 0);
+}
+
+// Bishop pair, taper: worth twice as much in the endgame, so its blended
+// contribution falls from 50 (phase 0) to 25 (phase 24) as material comes on.
+TEST(Eval, BishopPairTapers) {
+    BitBoard b;
+    ASSERT_TRUE(b.setFromFEN("4k3/8/8/8/8/8/8/2B1KB2 w - - 0 1"));
+    Eval::PawnScore p = Eval::bishopPair(b, WHITE);
+    EXPECT_EQ(p.eg, 2 * p.mg);
+    std::string line;
+    int previous = INT32_MAX;
+    for (int phase = 0; phase <= 24; phase += 4) {
+        int blended = (p.mg * phase + p.eg * (24 - phase)) / 24;
+        line += " " + std::to_string(blended);
+        EXPECT_LT(blended, previous);
+        previous = blended;
+    }
+    std::printf("  bishop pair, blended by phase 0..24:%s\n", line.c_str());
+    EXPECT_EQ(previous, 25);
+}
+
+// Bishop pair at eval level: White with the pair vs. White with bishop
+// and knight, Black identical, in an open ending (phase 2). The
+// swap also changes material (330 vs 320), PST and mobility, so this
+// asserts the sign and a size well clear of those, not an exact amount:
+// the pair side must come out ahead by more than the 10 cp material edge.
+TEST(Eval, BishopPairJudgment) {
+    int pairSide = evalOf("4k3/p4pp1/8/8/8/8/P4PP1/2B1KB2 w - - 0 1");
+    int bishopKnight = evalOf("4k3/p4pp1/8/8/8/8/P4PP1/2B1KN2 w - - 0 1");
+    std::printf("  pair %d vs bishop+knight %d (difference %d)\n", pairSide, bishopKnight,
+                pairSide - bishopKnight);
+    EXPECT_GT(pairSide - bishopKnight, 10 + 20);
+}

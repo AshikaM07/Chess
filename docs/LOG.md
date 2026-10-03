@@ -2542,3 +2542,81 @@ Remaining: bishop pair and rooks on open files.
 checkable. The same before/after-boundary measurement that refuted the
 shield's mechanism confirmed mobility's, because the question was fixed
 before the data arrived.
+
+## 2026-10-04 — Weeks 9-10: bishop pair (+44.6 Elo, kept)
+
+**Change:** a bonus when a side has a bishop on a light square *and* one
+on a dark square.
+- **Tapered:** middlegame 25, endgame 50 (conventional, untuned).
+- **Design** (`e3752dd`, before the code):
+  - composition only: no pawn-count scaling and no line dependence
+    (mobility already rewards open diagonals);
+  - the all-or-nothing step on a bishop trade is stated and watched;
+  - separate from rooks on open files: they share a theme (open lines)
+    but not a definition, and the real overlap for both is mobility,
+    which the rook note has to address.
+
+**Tests:**
+- **Definition:** light + dark = pair; two dark bishops (underpromotion),
+  one bishop, or only the other side's pair = none; three bishops = one
+  bonus; Black.
+- **Taper:** the blend falls exactly 50 → 45 → 41 → 37 → 33 → 29 → 25
+  from phase 0 to 24.
+- **Eval-level judgment:** in an open ending (phase 2) the pair beats
+  bishop and knight by 57 cp, against 10 cp of material. That's sign and
+  size only, since the swap also changes PST and mobility.
+- **Mirror symmetry** holds.
+- **Planted bugs:** square colour ignored, and an untapered bonus, both
+  caught.
+
+**Cost:** none measurable (2.020M vs. 2.005M nodes/second, noise).
+**Bench:** 3,191,620 → **3,067,696**.
+
+**Pilot (200 games, behaviour only):** pair kept to the end of the
+middlegame 40.9% vs. 9.1%; its bishop takes a knight 0.505 vs. 0.735
+per game; score +65 ± 31, flagged as far above the prediction.
+
+**SPRT vs. main (mobility), `[0, 5]`, `10+0.1`: Elo +44.6 ± 13.4, H1
+accepted after 1,190 games (21 minutes). 0 time losses.** LOS 100%,
+pentanomial [24, 99, 212, 221, 39].
+
+**Harness check** (the gain is about 3-4x the prediction):
+- All 1,193 games ended normally, and time per move was identical
+  (0.199s).
+- The new engine was slightly *shallower* (6.25 vs. 6.30 plies), so none
+  of the gain is depth.
+- Both binaries verified by bench.
+
+**Mechanism:**
+
+| Per engine | Main | Bishop pair |
+|---|---|---|
+| Pair kept to the end of the middlegame | **5.1%** of 1,068 | **37.8%** |
+| Its bishop takes a knight, per game | **0.788** | 0.564 |
+| A knight takes its bishop, per game | 0.257 | 0.286 |
+| Bishop / knight share of all moves | 12.4% / 14.9% | **18.7% / 10.0%** |
+| Transition losses | 291 | **173** |
+
+**Why it's bigger than predicted: it fills a gap rather than refining
+something.** With bishop 330 and knight 320, nothing in main's eval
+objected to trading bishop for knight, and it did so about 0.8 times per
+game, keeping the pair to the end of the middlegame in only 5% of games.
+The pawn terms refined things PeSTO's tables partly encode already; this
+one adds knowledge the eval simply didn't have. That makes it closer in
+kind to PST and tapering than to the pawn terms, and the prediction
+missed that.
+
+**The stated risk didn't happen.** The engine still trades bishops for
+knights, about 30% less often, not never. And it uses the bishops it
+keeps: bishop moves rose from 12.4% to 18.7% of all moves.
+
+**Transition boundary** (now standard): pre-boundary activity is about
+unchanged, and transition losses fell by 40% (173 vs. 291).
+
+**Decision: kept.** Committed to `main`. Bench is now 3,067,696.
+
+**What I learned:** the prediction framework assumed every remaining
+term was a refinement. Before predicting a term's size, it's worth asking
+whether the current eval already encodes *any* of its knowledge, and
+checking the base engine's games for the gap. A 5% pair-retention rate
+was visible in main's games all along.
