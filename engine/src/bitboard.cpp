@@ -260,6 +260,8 @@ bool BitBoard::isSquareAttacked(Square s, Color bySide) const {
     return false;
 }
 
+uint64_t BitBoard::knightAttacksFrom(Square s) { return knightAttacks()[s]; }
+
 uint64_t BitBoard::attackersTo(Square s, uint64_t occupied) const {
     int file = fileOf(s), rank = rankOf(s);
     uint64_t attackers = 0;

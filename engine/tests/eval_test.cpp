@@ -3,6 +3,7 @@
 // "Evaluation"): an exact colour-mirror symmetry, and textbook judgments
 // that assert a sign and a sensible range, not exact values.
 #include <gtest/gtest.h>
+#include <bit>
 #include <cctype>
 #include <climits>
 #include <cstdio>
@@ -13,6 +14,7 @@
 #include "../src/bench_positions.h"
 #include "../src/bitboard.h"
 #include "../src/eval.h"
+#include "../src/pst_tables.h"
 
 namespace {
 
@@ -320,16 +322,26 @@ TEST(Eval, PassedPawnJudgments) {
               50);
 }
 
-// The phase-scaling check, required before the passed-pawn SPRT is trusted:
-// the same white pawn on e5, passed (black pawn on h7) or not (black pawn on
-// d7), in otherwise identical positions with symmetric pairs of pieces
-// removed from all pieces (phase 24) to bare kings (phase 0). The
-// difference is the passed bonus plus a small, also tapered, PST difference
-// between h7 and d7. It must rise steadily as material comes off: small
-// in the middlegame, large in the endgame.
+// The phase-scaling check, required before the passed-pawn SPRT is trusted.
+// A difference of differences, so every other term cancels exactly: a
+// white pawn passed (black pawn on b6) or not (black pawn on f6, ahead on
+// an adjacent file), measured with the white pawn on e5 and again on e2,
+// in otherwise identical positions as symmetric pairs of pieces come off
+// from all pieces (phase 24) to bare kings (phase 0). The black pawns' PST,
+// b6's own passer status and both king zones are the same within each
+// pair, so what's left is (5th-rank bonus - 2nd-rank bonus) blended by
+// phase: 25 - 5 = 20 in the middlegame, 60 - 10 = 50 in the endgame. It
+// must rise steadily as material comes off.
+//
+// History: this first compared one passed/not-passed pair (blockers h7/d7).
+// King safety 2 broke that: an empty d7 opens the d-file into the black
+// king's zone, so the pair also differed in king attack. The difference of
+// differences is immune to that kind of leak from any later term.
 TEST(Eval, PassedPawnBonusRisesAsMaterialComesOff) {
-    const std::string passed = "rnbqkbnr/7p/8/4P3/8/8/8/RNBQKBNR w - - 0 1";
-    const std::string notPassed = "rnbqkbnr/3p4/8/4P3/8/8/8/RNBQKBNR w - - 0 1";
+    const std::string passed = "rnbqkbnr/8/1p6/4P3/8/8/8/RNBQKBNR w - - 0 1";
+    const std::string notPassed = "rnbqkbnr/8/5p2/4P3/8/8/8/RNBQKBNR w - - 0 1";
+    const std::string passedLow = "rnbqkbnr/8/1p6/8/8/8/4P3/RNBQKBNR w - - 0 1";
+    const std::string notPassedLow = "rnbqkbnr/8/5p2/8/8/8/4P3/RNBQKBNR w - - 0 1";
     const std::vector<std::pair<std::string, std::string>> removals = {
         {"d1", "d8"}, {"a1", "a8"}, {"h1", "h8"}, {"c1", "c8"},
         {"f1", "f8"}, {"b1", "b8"}, {"g1", "g8"},
@@ -345,7 +357,8 @@ TEST(Eval, PassedPawnBonusRisesAsMaterialComesOff) {
         BitBoard board;
         ASSERT_TRUE(board.setFromFEN(withSquares(passed, removed)));
         int phase = Eval::gamePhase(board);
-        int diff = evalOf(withSquares(passed, removed)) - evalOf(withSquares(notPassed, removed));
+        int diff = (evalOf(withSquares(passed, removed)) - evalOf(withSquares(notPassed, removed))) -
+                   (evalOf(withSquares(passedLow, removed)) - evalOf(withSquares(notPassedLow, removed)));
         line += " phase " + std::to_string(phase) + ": " + std::to_string(diff) + ";";
         if (stage == 0) {
             first = diff;
@@ -358,7 +371,121 @@ TEST(Eval, PassedPawnBonusRisesAsMaterialComesOff) {
         EXPECT_GE(diff, previous) << "fell as material came off, at phase " << phase;
         previous = diff;
     }
-    std::printf("  passed minus not passed (e5):%s\n", line.c_str());
+    std::printf("  passed-bonus difference, 5th minus 2nd rank:%s\n", line.c_str());
     EXPECT_GT(first, 0);
     EXPECT_GT(last, 2 * first) << "the endgame value should dominate";
+}
+
+// King safety 2, curve shape: the penalty must be smooth as well as
+// increasing -- the review's point after shield v1's cliff. -(3 w^2)/2 is
+// an exact quadratic up to integer truncation, so each step is larger than
+// the previous by 3 +/- 1. Any threshold, jump or rounding surprise breaks
+// that. Past the cap (w = 16) the curve is flat: the one stated kink.
+TEST(Eval, KingAttackPenaltyCurveIsSmooth) {
+    std::string line;
+    for (int w = 0; w <= 16; w++) line += " " + std::to_string(Eval::kingAttackPenalty(w));
+    std::printf("  penalty by weight 0-16:%s\n", line.c_str());
+    EXPECT_EQ(Eval::kingAttackPenalty(0), 0);
+    int prevStep = 0;
+    for (int w = 1; w <= 16; w++) {
+        int step = Eval::kingAttackPenalty(w - 1) - Eval::kingAttackPenalty(w);
+        EXPECT_GT(step, 0) << "w " << w;
+        if (w >= 2) {
+            EXPECT_GE(step - prevStep, 2) << "w " << w << ": not accelerating smoothly";
+            EXPECT_LE(step - prevStep, 4) << "w " << w << ": a jump";
+        }
+        prevStep = step;
+    }
+    EXPECT_EQ(Eval::kingAttackPenalty(17), Eval::kingAttackPenalty(16));
+    EXPECT_EQ(Eval::kingAttackPenalty(40), Eval::kingAttackPenalty(16));
+}
+
+// King safety 2, the attack-weight definition on real boards. White's king
+// on g1 (an edge zone: 6 squares, so weights scale by 9/6).
+TEST(Eval, KingAttackWeightDefinition) {
+    auto weightOf = [](const char *fen, Color defender) {
+        BitBoard b;
+        EXPECT_TRUE(b.setFromFEN(fen)) << fen;
+        return Eval::kingAttackWeight(b, defender);
+    };
+    EXPECT_EQ(std::popcount(Eval::kingZone(strToSquare("g1"))), 6);
+    EXPECT_EQ(std::popcount(Eval::kingZone(strToSquare("a1"))), 4);
+    EXPECT_EQ(std::popcount(Eval::kingZone(strToSquare("e4"))), 9);
+
+    EXPECT_EQ(weightOf("k7/8/8/8/8/8/5PPP/6K1 w - - 0 1", WHITE), 0);
+    EXPECT_EQ(weightOf("k7/8/8/8/8/4n3/5PPP/6K1 w - - 0 1", WHITE), 2 * 9 / 6);     // N
+    EXPECT_EQ(weightOf("k7/8/8/8/8/4n2b/5PPP/6K1 w - - 0 1", WHITE), 4 * 9 / 6);    // +B
+    EXPECT_EQ(weightOf("k5r1/8/8/8/8/4n2b/5PPP/6K1 w - - 0 1", WHITE), 7 * 9 / 6);  // +R
+    EXPECT_EQ(weightOf("k5r1/8/8/8/8/4n2b/3q1PPP/6K1 w - - 0 1", WHITE), 12 * 9 / 6);  // +Q
+    // A slider blocked before the zone doesn't count.
+    EXPECT_EQ(weightOf("k5r1/8/8/8/6p1/8/5PPP/6K1 w - - 0 1", WHITE), 0);
+    // Pawns and the attacker's king don't count; neither do the defender's
+    // own pieces.
+    EXPECT_EQ(weightOf("8/8/8/8/8/5k2/5ppp/6K1 w - - 0 1", WHITE), 0);
+    EXPECT_EQ(weightOf("k7/8/8/8/8/4N2B/5PPP/6K1 w - - 0 1", WHITE), 0);
+    // A centre king has a full zone: no scaling.
+    EXPECT_EQ(weightOf("k7/8/8/8/4K3/2n5/8/8 w - - 0 1", WHITE), 2);
+    // Black's king, attacked by White.
+    EXPECT_EQ(weightOf("6k1/5ppp/4N2B/8/8/8/8/K7 w - - 0 1", BLACK), 4 * 9 / 6);
+}
+
+// King safety 2 at eval level, the curve across attacker count: black
+// pieces aimed at White's castled king, added one at a time (N, +B, +R,
+// +Q), each compared with the same pieces on non-attacking squares. Placing
+// a piece elsewhere also changes PeSTO's PST, so that part is computed from
+// the tables and subtracted; what's left is the term, blended by the phase
+// (8: black's N, B, R, Q). It must accelerate.
+TEST(Eval, KingAttackCurveAcceleratesAtEvalLevel) {
+    // [piece type, attacking square, away square]. Away squares attack no
+    // zone square and don't block the attackers' lines.
+    struct Piece {
+        PieceType type;
+        const char *attack, *away;
+        char letter;
+    } pieces[] = {
+        {KNIGHT, "e3", "a6", 'n'},
+        {BISHOP, "h3", "h7", 'b'},
+        {ROOK, "g8", "a7", 'r'},
+        {QUEEN, "d2", "d8", 'q'},
+    };
+    const std::string base = "k7/8/8/8/8/8/5PPP/6K1 w - - 0 1";
+    auto blackPst = [](PieceType pt, const char *sq, bool mg) {
+        int s = strToSquare(sq);  // black reads PeSTO's table at [s]
+        return mg ? PST::kMG[pt][s] : PST::kEG[pt][s];
+    };
+    std::string line;
+    int previousTerm = 0, previousStep = 0;
+    for (int k = 1; k <= 4; k++) {
+        std::vector<std::pair<std::string, char>> attackSet, awaySet;
+        int pstMgDelta = 0, pstEgDelta = 0;  // away minus attacking, White's view
+        for (int i = 0; i < 4; i++) {
+            awaySet.push_back({pieces[i].away, pieces[i].letter});
+            if (i < k) {
+                attackSet.push_back({pieces[i].attack, pieces[i].letter});
+                // A black piece counts against White: moving it changes
+                // White's score by -(PST at the new square - PST at the old).
+                pstMgDelta += blackPst(pieces[i].type, pieces[i].attack, true) -
+                              blackPst(pieces[i].type, pieces[i].away, true);
+                pstEgDelta += blackPst(pieces[i].type, pieces[i].attack, false) -
+                              blackPst(pieces[i].type, pieces[i].away, false);
+            } else {
+                attackSet.push_back({pieces[i].away, pieces[i].letter});
+            }
+        }
+        std::string attacking = withSquares(base, attackSet), away = withSquares(base, awaySet);
+        BitBoard board;
+        ASSERT_TRUE(board.setFromFEN(attacking));
+        int phase = Eval::gamePhase(board);
+        int measured = evalOf(away) - evalOf(attacking);
+        int pstPart = (pstMgDelta * phase + pstEgDelta * (24 - phase)) / 24;
+        int term = measured - pstPart;
+        int expected = -Eval::kingAttackPenalty(Eval::kingAttackWeight(board, WHITE)) * phase / 24;
+        EXPECT_NEAR(term, expected, 1) << k << " attackers";
+        line += " " + std::to_string(k) + ": " + std::to_string(term) + ";";
+        int step = term - previousTerm;
+        EXPECT_GT(step, previousStep) << "not accelerating at " << k << " attackers";
+        previousStep = step;
+        previousTerm = term;
+    }
+    std::printf("  king-attack term at eval level (phase 8), by attacker count:%s\n", line.c_str());
 }

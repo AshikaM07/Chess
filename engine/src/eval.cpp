@@ -1,6 +1,7 @@
 #include "eval.h"
 #include <algorithm>
 #include <bit>
+#include "magic.h"
 #include "pst_tables.h"
 
 namespace Eval {
@@ -108,6 +109,49 @@ PawnScore PawnTable::probe(uint64_t whitePawns, uint64_t blackPawns) {
     return s;
 }
 
+// King safety 2: attackers on the king zone (DESIGN.md). Middlegame only.
+constexpr int kAttackWeight[6] = {0, 2, 2, 3, 5, 0};  // N 2, B 2, R 3, Q 5
+constexpr int kMaxAttackWeight = 16;
+
+uint64_t kingZone(Square king) {
+    uint64_t zone = 0;
+    for (int df = -1; df <= 1; df++)
+        for (int dr = -1; dr <= 1; dr++) {
+            int f = fileOf(king) + df, r = rankOf(king) + dr;
+            if (onBoard(f, r)) zone |= uint64_t{1} << makeSquare(f, r);
+        }
+    return zone;
+}
+
+int kingAttackWeight(const BitBoard &board, Color defender) {
+    uint64_t zone = kingZone(board.kingSquare(defender));
+    Color attacker = defender == WHITE ? BLACK : WHITE;
+    uint64_t occupied = board.occupied();
+    // One attack lookup per enemy piece, intersected with the zone. (The
+    // first version asked attackersTo() for each zone square instead: same
+    // answer, 18 full attacker scans per eval, -28% nodes/second.)
+    int weight = 0;
+    for (int pt = KNIGHT; pt <= QUEEN; pt++) {
+        for (uint64_t bb = board.pieceBB(makePiece(attacker, PieceType(pt))); bb; bb &= bb - 1) {
+            Square s = std::countr_zero(bb);
+            uint64_t attacks = pt == KNIGHT   ? BitBoard::knightAttacksFrom(s)
+                               : pt == BISHOP ? Magic::bishopAttacks(s, occupied)
+                               : pt == ROOK   ? Magic::rookAttacks(s, occupied)
+                                              : Magic::bishopAttacks(s, occupied) |
+                                                    Magic::rookAttacks(s, occupied);
+            if (attacks & zone) weight += kAttackWeight[pt];
+        }
+    }
+    // Scaled to a full 9-square zone, so an edge (6) or corner (4) king
+    // isn't "safer" just for having less zone to attack.
+    return weight * 9 / std::popcount(zone);
+}
+
+int kingAttackPenalty(int weight) {
+    int w = std::min(weight, kMaxAttackWeight);
+    return -(3 * w * w) / 2;
+}
+
 int gamePhase(const BitBoard &board) {
     int phase = 0;
     for (int pt = KNIGHT; pt <= QUEEN; pt++) {
@@ -141,11 +185,18 @@ int evaluate(const BitBoard &board, PawnTable *pawnTable) {
     mg += pawns.mg;
     eg += pawns.eg;
 
+    // King safety 2, middlegame only; depends on every piece, not cached.
+    // At phase 0 its blended weight is exactly zero, so it's skipped.
+    int phase = gamePhase(board);
+    if (phase > 0) {
+        mg += kingAttackPenalty(kingAttackWeight(board, WHITE)) -
+              kingAttackPenalty(kingAttackWeight(board, BLACK));
+    }
+
     // Tapered: all pieces on (phase 24) is pure middlegame, bare kings and
     // pawns (0) pure endgame, linear in between. Computed from White's side
     // and negated for Black, and C++ division truncates toward zero, so
     // the colour-mirror symmetry stays exact.
-    int phase = gamePhase(board);
     int score = (mg * phase + eg * (kMaxPhase - phase)) / kMaxPhase;
     return (board.sideToMove() == WHITE) ? score : -score;
 }

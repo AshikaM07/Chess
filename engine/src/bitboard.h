@@ -61,6 +61,8 @@ public:
     // them. Pseudo-legal: pinned pieces still count.
     uint64_t attackersTo(Square s, uint64_t occupied) const;
     uint64_t occupied() const { return allOccupancy_; }
+    // Squares a knight on `s` attacks (the precomputed table movegen uses).
+    static uint64_t knightAttacksFrom(Square s);
     bool inCheck(Color side) const;
     Square kingSquare(Color side) const;
 

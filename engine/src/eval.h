@@ -37,6 +37,14 @@ uint64_t frontSpan(Color side, Square sq);
 uint64_t isolatedPawns(uint64_t own);
 uint64_t passedPawns(Color side, uint64_t own, uint64_t enemy);
 
+// King safety 2 (DESIGN.md): the king zone (king square + neighbours), the
+// attack weight on `defender`'s zone (enemy N/B/R/Q attacking it, 2/2/3/5
+// each, counted once per piece, scaled to a 9-square zone), and the
+// middlegame penalty for a weight, -(3 w^2)/2 capped at w = 16.
+uint64_t kingZone(Square king);
+int kingAttackWeight(const BitBoard &board, Color defender);
+int kingAttackPenalty(int weight);
+
 // The pawn-structure score computed from scratch. A pure function of the
 // two pawn bitboards -- the property that makes caching it safe.
 PawnScore pawnStructure(uint64_t whitePawns, uint64_t blackPawns);
