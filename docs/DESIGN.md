@@ -205,6 +205,61 @@ attacked. The mechanism check decides the story:
 - how often it pushes its own shield pawns;
 - how often it gets mated, and at what phase.
 
+## King safety 2: attackers on the king zone -- continuous by construction
+
+Decided before writing the code, after shield v1 was rejected for a
+cliff in its own definition (see the shield entry above and docs/LOG.md).
+
+**Definition:**
+- **King zone:** the king's square plus its neighbours. That's 9 squares
+  in the middle of the board, 6 on an edge, 4 in a corner.
+- **Attack weight:** every enemy knight, bishop, rook and queen that
+  attacks at least one zone square (real occupancy, through the existing
+  attack lookups) adds its weight once: knight 2, bishop 2, rook 3,
+  queen 5. Pawns and the king don't count yet.
+- **Penalty, middlegame only:** −(3 × w²) / 2, where w is the total
+  weight, capped at w = 16. One knight costs 6, a queen 37, Q+N 73,
+  Q+R+N 150. Several attackers cost far more than the sum of each alone,
+  which is the shape of a real mating attack.
+
+**Continuity, checked rather than assumed** (the review's point, after
+shield v1):
+- **No threshold:** the penalty is a single quadratic from w = 0. It
+  doesn't switch on at some minimum attacker count. Integer arithmetic is
+  exact (3w² is even only when w is, so the division truncates the same
+  way for both colours); the colour-mirror test covers that.
+- **One kink, stated:** the cap at w = 16 makes the curve flat beyond it.
+  That's a kink, not a jump, and it's far beyond normal play (16 = two
+  queens, a rook and a minor piece aimed at one king).
+- **Zone size, the edge bias, removed by definition.** A raw count favours
+  an edge king (6 zone squares) or a corner king (4) just because there's
+  less zone to attack, the same family of bug as the shield's file cliff.
+  So the weight is scaled to a full 9-square zone: w × 9 / zone size,
+  computed in integers before squaring. An edge king isn't "safer" for
+  being on the edge.
+- **Curve-shape test:** the penalty table across w is tested for
+  *smoothness*, not just monotonicity. Every step is larger than the one
+  before (strictly convex), and no step is more than twice the previous
+  one, so there's no jump. At eval level: 1, 2, 3, 4 attackers of mixed
+  types against a castled king, with the penalty asserted to accelerate.
+
+**Where the king goes, checked before the SPRT** (the review's second
+point, and the check that found shield v1's flaw, made routine):
+- Fixed depth on the 400 real-game positions, base vs. new: when the
+  engine plays a king move in the middlegame, where does the king go (back
+  rank / higher; edge / wing / centre files)? A shift toward the edge or
+  the centre without a matching drop in attacks is a red flag that blocks
+  the SPRT.
+- **After the SPRT, whatever the result, from the games:** where each
+  engine's king spends the middlegame (edge, wing, centre; back ranks or
+  not), and mates by phase, as for the shield.
+
+**No cache**, for the same reason as the shield: it depends on every
+piece. Same 3% nps revisit trigger.
+
+**Expectation:** anywhere from flat to substantial. The verdict waits for
+both destination checks.
+
 ## Passed pawns: rank-based only, phase-scaled, verified before the SPRT
 
 Decided before writing the code (Weeks 9-10, pawn structure 3).
