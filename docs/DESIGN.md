@@ -257,6 +257,29 @@ point, and the check that found shield v1's flaw, made routine):
 **No cache**, for the same reason as the shield: it depends on every
 piece. Same 3% nps revisit trigger.
 
+**The trigger fired, and was resolved before the SPRT's verdict:**
+- **First implementation:** −28.5% nodes/second. Rewritten from
+  per-zone-square `attackersTo()` scans to one attack lookup per enemy
+  piece, plus skipping the term at phase 0: identical results (same
+  bench node count), −11.6%. Still over 3%.
+- **A term-specific cache, re-examined:** the term reads the king's
+  square, every enemy N/B/R/Q square, and the occupancy along every
+  slider line into the zone, pawns included as blockers. An exact key is
+  essentially the whole position, i.e. the main TT again. A coarse key
+  (king squares plus nearby occupancy) would be *unsound*: a rook on a
+  distant open file changes the answer without touching anything near
+  the king, and a cache that can return a wrong score is what the pawn
+  hash was designed never to do.
+- **A whole-eval cache keyed on the full Zobrist hash** is the sound
+  version. But it caches every term, so it's a separate experiment with
+  its own SPRT, not part of this one.
+- **A smaller zone** changes the definition, not just the speed. It
+  would need the smoothness, acceleration and destination checks redone,
+  so it's a candidate v2 if this fails on cost.
+- **Decision: accept −11.6% as this term's inherent cost.** The
+  fixed-time SPRT measures the term net of it. If the term fails, a
+  fixed-depth match separates "wrong" from "too slow", as for SEE.
+
 **Expectation:** anywhere from flat to substantial. The verdict waits for
 both destination checks.
 
