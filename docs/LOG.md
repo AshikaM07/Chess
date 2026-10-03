@@ -2361,3 +2361,64 @@ which tunes the middlegame and endgame weights of every term together.
   spent, and a battery-throttled run before its numbers were believed.
 - Asking *which* games are lost, and from what material, turns "more
   transition mates" from a symptom into a direction.
+
+## 2026-10-04 — Weeks 9-10, king safety: the transition-boundary test (fade-out refuted)
+
+**Pre-registered** before looking at the data: anchor each game at the
+ply where it first leaves the middlegame (phase drops below 13), and
+compare each engine's own moves before (−6 to −1) and after (+1 to +6).
+Per own move:
+- piece mobility: squares its N/B/R/Q attack, not occupied by its own
+  pieces;
+- pawn advancement: mean rank of its pawns, from its own side;
+- piece centralization: mean distance of its N/B/R/Q from the centre.
+
+**Confirmation** would be v2's transition losses dropping clearly harder
+in activity across the boundary than base's (base being the control for
+the natural drop as pieces come off). **Refutation** would be no
+difference in the drop, or v2 already lower before the boundary by the
+same margin. Data: the shield v2 SPRT's 2,126 games.
+
+| Engine, outcome | Games | Mobility before → after (change) | Pawn rank before → after | Piece centre distance before → after |
+|---|---|---|---|---|
+| Base, wins/draws | 1,384 | 29.55 → 20.45 (−9.10) | 2.88 → 3.02 | 2.07 → 2.02 |
+| Base, transition losses | 405 | 26.63 → 14.71 (**−11.92**) | **3.05** → 3.27 | **2.01** → 2.11 |
+| v2, wins/draws | 1,266 | 28.98 → 19.51 (−9.47) | 2.78 → 2.93 | 2.10 → 2.11 |
+| v2, transition losses | 502 | 26.00 → 16.21 (**−9.79**) | **2.77** → 2.88 | **2.27** → 2.25 |
+
+**Result: the fade-out mechanism is not supported.**
+- v2's mobility drops *less* across the boundary in its losses than
+  base's does (−9.8 vs. −11.9).
+- What separates v2 is already there *before* the boundary, at the same
+  margin after it: in its transition losses its pawns are lower (2.77 vs.
+  3.05) and its pieces less central (2.27 vs. 2.01). That's the
+  pre-registered refutation case.
+- Lower pawns show in v2's wins and draws too (2.78 vs. 2.88). That's the
+  shield's most direct effect: it rewards pawns that *stay* in front of
+  the king, so the engine advances fewer pawns all middlegame.
+
+**Revised conclusion** (replacing the untested candidate mechanism in the
+previous entry): v2 doesn't go passive *when* the shield fades. It
+arrives at the transition already passive, with pawns held back and
+pieces less central, accumulated during the middlegame by the term's own
+preferences. In the games it loses, the cost appears once the position
+opens.
+
+The deliverable for Weeks 11-13 and Week 15 is narrower and more useful
+than "add a king term": **a middlegame-only term can buy safety with
+space and activity, and the bill comes due in the transition.** Evaluate
+middlegame terms on what they cost the transition, not only on what they
+gain in the middlegame. Week 15's tuning fits middlegame and endgame
+weights jointly, so it is the right place to test that.
+
+**Caveat:** these are averages over thousands of positions, with no
+significance test, and the gaps are modest (0.1-0.3 ranks, about 0.25 in
+distance). Read them as direction, not proof.
+
+**What I learned:** pre-registering the confirm/refute criteria mattered.
+The hypothesis was specific and plausible, and the data came back
+against it. Without the criteria written down first, a 26.0 vs. 26.6
+starting mobility could easily have been read as support.
+
+**King safety is paused here.** Next: mobility, bishop pair, rooks on
+open files, each with its own SPRT.
