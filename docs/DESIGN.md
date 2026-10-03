@@ -205,6 +205,82 @@ attacked. The mechanism check decides the story:
 - how often it pushes its own shield pawns;
 - how often it gets mated, and at what phase.
 
+## Mobility (Weeks 9-10)
+
+Decided before writing the code, after the three king-safety rejections
+and the transition-boundary test (docs/LOG.md).
+
+**Definition:** for each knight, bishop, rook and queen, count the
+squares it attacks (real occupancy, through the existing lookups) that
+are neither occupied by its own pieces nor attacked by an enemy pawn,
+i.e. squares it could use without walking into a pawn capture. The score
+is *linear* in that count, per piece type, centred on a typical count so
+an average position scores about 0 (material and PST stay in scale):
+
+| Piece | Centre | Middlegame per square | Endgame per square |
+|---|---|---|---|
+| Knight | 4 | 4 | 4 |
+| Bishop | 6 | 5 | 5 |
+| Rook | 7 | 2 | 4 |
+| Queen | 13 | 1 | 2 |
+
+These are conventional starting values, untuned (Week 15). Rooks gain
+from mobility more in the endgame. The queen's weight is small on
+purpose: queen mobility rewards early queen sorties.
+
+**Continuity:** linear, no thresholds, no caps, one count per square. A
+piece gaining one square always changes the score by the same amount.
+There's no zone or window to have an edge effect; a piece on the edge
+just attacks fewer squares, which is the real thing being measured.
+
+**Both phases**, unlike the king terms. Mobility matters in endgames
+too, so there's no middlegame-only fade, the property that made the king
+terms' cost land in the transition.
+
+**Cost, predicted before measuring:** about one attack lookup per piece
+for both sides, plus one enemy-pawn attack mask per side, at every
+evaluated node. That's similar to the attacker experiment (−11.6%), so
+**the 3% trigger is expected to fire.** It would be resolved the same
+way: the most efficient exact implementation first, then accept and let
+the timed SPRT charge it. Because the attacker term showed how much
+speed is worth here, the **fixed-depth and time-odds matches are planned
+for this term from the start, whatever the SPRT says**, so its judgment
+and its cost are both measured.
+
+**Prediction about the passivity finding** (written before the SPRT so
+the result can be checked against it):
+- **Mostly counteracts it.** Mobility rewards exactly what v2 lacked:
+  active, central pieces with open lines. Expected: more central pieces
+  and higher mobility *before* the transition boundary than main, and
+  fewer losses from level transitions.
+- **Pawn advancement:** expected up somewhat, but only indirectly, where
+  a pawn move opens a line for a piece. Mobility doesn't reward pawns for
+  being advanced.
+- **What it could compound instead, unrelated to passivity:**
+  1. *Early queen activity*: queen moves in the opening trade
+     development for mobility. Watched as the queen's share of moves in
+     the first 20 plies.
+  2. *Opening lines near its own king*: mobility counts open lines for
+     either side's pieces, and its own king's cover isn't valued (king
+     safety is paused). Watched as mates by phase.
+  3. *Speed*, the likeliest of the three to matter, per the cost
+     prediction above.
+
+**Pre-SPRT checks:**
+- **Definition:** counts on hand-made boards; own pieces and
+  enemy-pawn-attacked squares excluded; sliders blocked.
+- **Linearity:** one extra square changes the score by exactly the
+  weight.
+- **Phase:** the rook's endgame weight shows up as the phase falls.
+- **Mirror symmetry**, as always.
+- **Cost trigger.**
+- **A 200-game pilot** (behaviour only) with the standard checks:
+  - the transition-boundary comparison (mobility, pawn rank, piece
+    centralization before and after);
+  - castling rate and timing;
+  - queen share in the first 20 plies;
+  - mates by phase.
+
 ## King safety 1, v2: a continuous pawn shield
 
 Decided before writing the code, after shield v1 (cliff at the d/e files)
