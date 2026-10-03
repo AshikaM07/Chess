@@ -205,6 +205,81 @@ attacked. The mechanism check decides the story:
 - how often it pushes its own shield pawns;
 - how often it gets mated, and at what phase.
 
+## King safety 1, v2: a continuous pawn shield
+
+Decided before writing the code, after shield v1 (cliff at the d/e files)
+and the attacker term (cost) were both rejected. See docs/LOG.md.
+
+**Per-file scoring, unchanged from v1:** for the king's file and the
+adjacent ones, nothing for an own pawn one square in front of the king,
+−10 for one two squares in front (pushed), −25 for neither (missing).
+Middlegame only.
+
+**Continuous across files: no exemption for any file.** v1 scored a
+centre king as 0, and the engine walked its castled king back to the
+d/e files to escape the penalty. v2 scores the shield wherever the king
+stands, so stepping to another file changes the score only through the
+pawns actually in front of the new square.
+
+**The gate, defined so castling itself causes no jump:**
+- **With castling rights still held,** the shield is the *best* of the
+  current square's shield and the shield on each castled square still
+  available (g1/c1 for White, g8/c8 for Black). That's the cover the king
+  can still reach.
+- **With no rights left** (castled, or lost by moving the king or rooks),
+  it's the current square's shield.
+- **Why:** a gate that switched the shield on only once rights were gone
+  would drop the eval by up to 75 cp at the moment of castling into a
+  damaged shield, rewarding the engine for keeping its rights instead of
+  castling. With the "best reachable" rule, castling to g1 scores the
+  same before and after the move: g1's shield was already counted.
+- **This also keeps v1's fix:** a king on e1 with its rights is scored by
+  the best of e1, g1 and c1. 1.e4 only costs anything if the castled
+  squares are damaged too.
+
+**The one remaining step, stated.** Losing castling rights *without*
+castling (moving the king or a rook) drops the score from "best
+reachable" to "current square", by at most 75 cp. That's deliberate: it
+prices the real loss of a safe square. It's exactly the kind of number
+the checks below watch.
+
+**Tests:**
+- **Definition:** all files including d/e; edge kings; Black; a king off
+  its back rank; the gate (rights held, rights lost, one side's rights
+  only).
+- **Continuity across files:** a king walked along the back rank with
+  fixed pawns; every one-file step changes the score by at most what the
+  files entering and leaving the 3-file window account for. There's no
+  extra jump at the c/d or e/f boundaries.
+- **Castling is neutral:** for a position where castling is legal, the
+  shield score before and after the castling move is equal whenever the
+  castled square was the best one.
+- **Phase fade and mirror symmetry**, as for every term.
+
+**Castling rate and timing, now a standard check for every king-related
+term** (the review's addition, like mirror symmetry and phase fade after
+the PSTs). Both rejected king terms moved it (v1: the king back on the
+centre files; attacker term: castled 77.5% vs. 83.1%), and neither had it
+as a tracked metric until after the fact.
+- **Before the SPRT:** a 200-game pilot match against main, used only for
+  behaviour, never for the verdict. Per engine:
+  - share of games castled;
+  - the move number of castling (median and quartiles);
+  - kingside vs. queenside;
+  - share of middlegame time with the king on the centre files after
+    castling or losing its rights;
+  - plus the fixed-depth king-destination check on the 400 and 1,500
+    position sets.
+
+  A clear shift (castling rate or median castling move changing by
+  more than a few points, or more central-king time) blocks the SPRT
+  until it's explained.
+- **After the SPRT,** whatever the result: the same metrics on the SPRT's
+  games, plus mates by phase.
+
+**Cost:** a few bit operations per side, up to three shield evaluations
+with rights held. Same 3% nps trigger as before.
+
 ## King safety 2: attackers on the king zone -- continuous by construction
 
 Decided before writing the code, after shield v1 was rejected for a
