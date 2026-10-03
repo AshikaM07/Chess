@@ -20,7 +20,22 @@
 #     Weeks 5-6). This does NOT stop a closed laptop lid or a manual sleep.
 #   - After the match, any time losses are counted and reported loudly
 #     instead of being buried in the log.
+#   - On a laptop, it refuses to start while running on battery: a
+#     throttled CPU cost a pilot match 20 time losses in 86 games and timed
+#     out the slow perft tests (docs/LOG.md, king safety). Override with
+#     SPRT_ALLOW_BATTERY=1.
 set -euo pipefail
+
+if [ "${SPRT_ALLOW_BATTERY:-0}" != "1" ] && command -v powershell.exe >/dev/null 2>&1; then
+    # Win32_Battery.BatteryStatus: 1 = discharging; no battery = no output.
+    BATTERY_STATUS="$(powershell.exe -NoProfile -Command \
+        "(Get-CimInstance Win32_Battery).BatteryStatus" 2>/dev/null | tr -d '\r' || true)"
+    if [ "$BATTERY_STATUS" = "1" ]; then
+        echo "Refusing to start: running on battery (CPU likely throttled). Plug in," >&2
+        echo "or set SPRT_ALLOW_BATTERY=1 to run anyway." >&2
+        exit 1
+    fi
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
