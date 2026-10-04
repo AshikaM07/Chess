@@ -2702,3 +2702,86 @@ real and the term closed it, but closing it cost more than it was worth
 at these hand-picked values. That's the doubled-pawn lesson again: a
 measured behavioural gap is evidence that the eval *differs* from good
 play, not that a fixed bonus toward it pays.
+
+# Before Weeks 11-13: the measurement harness
+
+## 2026-10-04 — A 500-position opening book, and how much the old one cost
+
+**The problem** (raised in review): every SPRT so far drew its games from
+30 hand-picked openings (`tools/openings.epd`). Games from the same
+opening are correlated, and search is nearly deterministic at a fixed
+time control. So the effective sample was smaller than the game count,
+and the reported intervals were too narrow.
+
+**Measured** (`design_effect.py`: the variance of per-opening mean
+scores against what independent games would give):
+
+| Match | Games | Design effect | Effective sample |
+|---|---|---|---|
+| Bishop pair | 1,193 | 2.8 | ~424 |
+| Mobility | 3,174 | 7.9 | ~400 |
+| Rooks on open files | 1,969 | 6.8 | ~289 |
+
+Per-opening scores ranged from 0.22 to 0.76. **A 30-opening SPRT carried
+about 300-400 games' worth of information whatever its length**, so the
+error bars reported all project were about 2-3x too narrow, and the
+longer the match, the worse the ratio.
+
+**The new book:** `tools/openings_balanced.epd`, 500 positions from
+`tools/make_book.py` (seed 20261004). Each position is built
+independently:
+- 8 plies, each a random pick among the moves within 50 cp of the
+  engine's best at depth 3;
+- kept if a depth-7 search scores it within ±50 cp and the side to move
+  isn't in check.
+
+The result has 495 distinct pawn structures and a broad spread of
+central pawn patterns.
+
+Building it took three tries, all mine:
+- clearing a 64 MB hash table before every one of thousands of tiny
+  searches;
+- then a depth-9 balance check at ~45 s per position under load;
+- the final version takes 2 minutes.
+
+**On the new book, the design effect is 1.18:** about 3,390 of 4,000
+games independent. That's the baseline for every later SPRT. It's now
+`sprt.sh`'s default.
+
+## 2026-10-04 — The sanity re-run, ruined by throttling, and the fix
+
+**The re-run:** the bishop-pair SPRT (+44.6 on the old book) on the new
+book, same two binaries: +13.1 ± 7.8 at the 4,000-game cap (LLR 2.58),
+0 time losses. **Not a valid measurement.** Search depth per 500-game
+block:
+
+| Games | 0-499 | 500-999 | 1,000-1,499 | 1,500-3,999 |
+|---|---|---|---|---|
+| Depth | 6.34 | 6.47 | 5.92 | ~5.24 |
+| New engine scored | 55.0% | 53.4% | 52.6% | 48.7-53.4% |
+
+Both engines lost over a ply at the same time per move: the machine slowed
+by roughly 3-4x mid-run, and no existing guard noticed. The
+bishop-pair mechanism did reproduce (pair kept 31.8% vs. 4.9%), so the
+term still does what it should. The "+30 before, ~0 after" split is
+suggestive only: the second half ran at a different depth, so it isn't a
+clean second sample.
+
+**Cause and fixes:**
+- **The power scheme was the vendor's "Silent"**, which caps fan speed.
+  It's now "Performance", with physical cooling added.
+- **A sustained-load test picked the concurrency** (DESIGN.md,
+  timed-match preconditions): 12 threads fell to 67-76% speed after 13
+  minutes; 8 held for 30. The default is now 8.
+- **A mid-run guard:** bench speed sampled every 500 games; abort after
+  two consecutive samples more than 10% below the baseline.
+- **A depth-per-block report** after every match.
+- **The attacker-term SPRT's low depth** (5.3 vs. 6.3 plies in its
+  time-odds match), previously logged as an unexplained caveat, was
+  plausibly the same effect.
+
+**Expected range for the clean re-run, written before it runs:**
+positive, probably **+15 to +45**. Outside that range gets a harness
+check. Whether "+44.6 was inflated by the old book" is a hypothesis this
+run tests, not a conclusion: the old error bars were too narrow, but the
+old point estimate could still have been close.
