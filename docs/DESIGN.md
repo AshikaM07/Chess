@@ -205,6 +205,53 @@ attacked. The mechanism check decides the story:
 - how often it pushes its own shield pawns;
 - how often it gets mated, and at what phase.
 
+## Timed-match preconditions
+
+Every SPRT, pilot and timed diagnostic match depends on the machine
+running at a steady speed for the whole run. A slowed machine doesn't
+lose games on time; it plays shallower. Both engines are affected, so
+the result mixes two conditions and means neither. That happened
+(docs/LOG.md): a 4,000-game run lost over a ply of depth from game
+~1,500 on, with 0 time losses.
+
+**Preconditions, all enforced or checked by `tools/sprt.sh`:**
+1. **On AC power:** refuses to start on battery (`1ef82fc`).
+2. **Kept awake:** a keep-awake helper. It can't stop a closed lid, so
+   keep the lid open.
+3. **Power scheme "Performance", not the vendor's "Silent"**, which was
+   active and caps fan speed. Set once with
+   `powercfg /setactive 27fa6203-3987-4dcc-918d-748559d549ec`. Physical
+   cooling: laptop raised, fan profile up.
+4. **Concurrency 8, chosen by a sustained-load test, not by core count**
+   (`tools/thermal_test.py`: N engines looping bench, nodes/second per
+   minute, after the cooling changes):
+
+   | Threads | Result |
+   |---|---|
+   | 20 (old default) | The throttled run above: depth fell from ~6.3 to ~5.2 plies mid-run. |
+   | 12 | 100-105% of minute 1 for 11 minutes, then a cliff: **67-76%** from minute 14 to 20. Fails. |
+   | 14 | Not run: pointless once 12 failed. |
+   | 8 | 30 minutes (longer than planned, for margin past 12's cliff): 99-112% for 12 minutes, then a stable 126-129% plateau (a background load ending, not throttling), with one 2-minute dip to 105-108% that recovered. Holds. |
+
+   Per-engine speed was about the same at 8 and 12 threads (~1.2-1.5M
+   vs. ~2.06M alone), so the processor's all-core clock is capped either
+   way. 12 would have more throughput, if only it lasted. 8 makes each
+   SPRT take about 2.5x longer in wall time than 20: the price of results
+   that mean what they say on this machine.
+5. **Throttling guard, mid-run:** bench nodes/second is sampled after 50
+   games (the baseline, under match load) and every 500 games after
+   that. The match is aborted and marked invalid after **two consecutive**
+   samples more than 10% below the baseline. One low sample isn't enough,
+   because the 8-thread test showed a 2-minute ~16% dip that recovered.
+   A real throttle stays down (12 threads: 7+ minutes).
+6. **After the match:** time losses counted, and average depth per
+   500-game block reported, flagging any block more than 0.5 ply below
+   the first (`tools/depth_by_block.py`).
+
+**Opening book:** `tools/openings_balanced.epd` (500 independent
+positions, design effect 1.18) is the default; the 30-line book had a
+design effect of 3-8.
+
 ## Rooks on open files (Weeks 9-10)
 
 Decided before writing the code, from two measurements on current
