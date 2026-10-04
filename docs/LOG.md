@@ -2804,3 +2804,27 @@ and isn't counted for or against anything.
 - **What isn't measured:** its true size. The pre-registered range
   (+15 to +45) was never tested. Week 15's tuning will set its weight
   anyway.
+
+## 2026-10-04 — Ranked re-checks: all skipped
+
+**Skipped on request.** Each would cost about 3 hours of wall time at 8
+threads. They were meant to re-test, on the 500-position book, the
+verdicts closest to a boundary. Every result below came from the
+30-opening book, whose intervals were about 2-3x too narrow (design
+effect 2.8-7.9), so they stand **as recorded but provisional**:
+
+| Term | Old-book result | Decision | Status |
+|---|---|---|---|
+| Doubled pawns | −13.0 ± 8.0 | rejected | provisional: corrected interval likely reaches zero |
+| Rooks on open files | −24.8 ± 11.2 | rejected | provisional: corrected interval may reach zero |
+| King shield v2 | −21.6 ± 10.3 (fixed depth −23.2 ± 13.2, same book) | rejected | provisional, with correlated support |
+| History heuristic | +8.3 ± 7.0 | kept | provisional: as likely zero as positive |
+
+Not on the list: shield v1 (its defect was identified directly and fixed
+in v2), the attacker term (−61, rejected for cost), and the large keeps
+(TT, quiescence, SEE, PSTs, tapering, mobility, bishop pair), whose signs
+aren't in doubt.
+
+**For Week 15:** the tuning should treat these four as open, not as
+settled zeros or settled keeps. The weights the data picks will say what
+the SPRTs couldn't. All SPRTs from here on use the new book.
