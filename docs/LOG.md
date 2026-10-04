@@ -2785,3 +2785,22 @@ positive, probably **+15 to +45**. Outside that range gets a harness
 check. Whether "+44.6 was inflated by the old book" is a hypothesis this
 run tests, not a conclusion: the old error bars were too narrow, but the
 old point estimate could still have been close.
+
+## 2026-10-04 — Clean bishop-pair re-run: skipped
+
+**Stopped on request** after about 200 of up to 4,000 games: at the new
+8-thread concurrency it would have taken roughly 3 hours of wall time.
+The partial result (−19 ± 33 over 182 games, 0 time losses) is noise,
+and isn't counted for or against anything.
+
+**What this leaves open, stated so it isn't mistaken for settled:**
+- **The bishop pair stays on `main`.** It was accepted at +44.6 ± 13.4
+  on the old 30-opening book. That interval was about 2-3x too narrow
+  (design effect 2.8), and the throttled re-run on the new book gave
+  +13.1 ± 7.8 under changing conditions.
+- **What isn't in doubt:** the sign. Both runs are positive, and the
+  mechanism reproduced in both (pair kept to the end of the middlegame
+  in ~32-38% of games vs. ~5% without the term).
+- **What isn't measured:** its true size. The pre-registered range
+  (+15 to +45) was never tested. Week 15's tuning will set its weight
+  anyway.
