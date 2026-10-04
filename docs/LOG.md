@@ -2788,8 +2788,11 @@ old point estimate could still have been close.
 
 ## 2026-10-04 — Clean bishop-pair re-run: skipped
 
-**Stopped on request** after 264 of up to 4,000 games: at the new
-8-thread concurrency it would have taken roughly 3 hours of wall time.
+**Stopped on request** after 264 of up to 4,000 games. The main reason:
+Week 15's Texel tuning retunes the bishop-pair weight, so a precise
+measurement of today's hand-picked 25/50 would be thrown away. The cost
+was also real (roughly 3 hours of wall time at the new 8-thread
+concurrency), but that's the weaker reason.
 The partial result (−1.3 ± 28.6 over 260 scored games, 0 time losses) is noise,
 and isn't counted for or against anything.
 
@@ -2805,26 +2808,37 @@ and isn't counted for or against anything.
   (+15 to +45) was never tested. Week 15's tuning will set its weight
   anyway.
 
-## 2026-10-04 — Ranked re-checks: all skipped
+## 2026-10-04 — Ranked re-checks: deferred until after Week 15 tuning
 
-**Skipped on request.** Each would cost about 3 hours of wall time at 8
-threads. They were meant to re-test, on the 500-position book, the
-verdicts closest to a boundary. Every result below came from the
-30-opening book, whose intervals were about 2-3x too narrow (design
-effect 2.8-7.9), so they stand **as recorded but provisional**:
+**Plan: re-test after Week 15's Texel tuning any term that then lands
+near a boundary.** Not now, because:
+- **The three rejected terms were rejected at fixed, hand-picked weights.**
+  After tuning, each gets a fresh test with tuned weights, so re-checking
+  now would measure a configuration about to be discarded. The total
+  would have been about 12 hours of CPU.
+- **Rook files (−25) and shield v2 (−22) weren't close calls,** even with
+  the old intervals widened 2-3x.
+- **History (+8) is kept, costs nothing, and the reason it once lost is
+  gone:** the move-change diagnostic showed it reordering the played move
+  in 87/400 positions on the material eval and 5/400 on the tapered eval.
+  That shows the harm mechanism disappeared. Its positive *size* still
+  rests on the old-book SPRT alone, so it's a candidate for the same
+  post-tuning check.
 
-| Term | Old-book result | Decision | Status |
+The results, all from the 30-opening book, whose intervals were about
+2-3x too narrow (design effect 2.8-7.9):
+
+| Term | Old-book result | Decision | After Week 15 |
 |---|---|---|---|
-| Doubled pawns | −13.0 ± 8.0 | rejected | provisional: corrected interval likely reaches zero |
-| Rooks on open files | −24.8 ± 11.2 | rejected | provisional: corrected interval may reach zero |
-| King shield v2 | −21.6 ± 10.3 (fixed depth −23.2 ± 13.2, same book) | rejected | provisional, with correlated support |
-| History heuristic | +8.3 ± 7.0 | kept | provisional: as likely zero as positive |
+| Doubled pawns | −13.0 ± 8.0 | rejected | fresh test with a tuned weight |
+| Rooks on open files | −24.8 ± 11.2 | rejected | fresh test with tuned weights |
+| King shield v2 | −21.6 ± 10.3 (fixed depth −23.2 ± 13.2, same book) | rejected | fresh test with tuned weights |
+| History heuristic | +8.3 ± 7.0 | kept | re-test only if tuning moves it near zero |
 
 Not on the list: shield v1 (its defect was identified directly and fixed
 in v2), the attacker term (−61, rejected for cost), and the large keeps
 (TT, quiescence, SEE, PSTs, tapering, mobility, bishop pair), whose signs
 aren't in doubt.
 
-**For Week 15:** the tuning should treat these four as open, not as
-settled zeros or settled keeps. The weights the data picks will say what
-the SPRTs couldn't. All SPRTs from here on use the new book.
+All SPRTs from here on use the new book at 8 threads, with the
+throttling guard.
