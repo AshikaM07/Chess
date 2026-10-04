@@ -2788,9 +2788,9 @@ old point estimate could still have been close.
 
 ## 2026-10-04 — Clean bishop-pair re-run: skipped
 
-**Stopped on request** after about 200 of up to 4,000 games: at the new
+**Stopped on request** after 264 of up to 4,000 games: at the new
 8-thread concurrency it would have taken roughly 3 hours of wall time.
-The partial result (−19 ± 33 over 182 games, 0 time losses) is noise,
+The partial result (−1.3 ± 28.6 over 260 scored games, 0 time losses) is noise,
 and isn't counted for or against anything.
 
 **What this leaves open, stated so it isn't mistaken for settled:**
