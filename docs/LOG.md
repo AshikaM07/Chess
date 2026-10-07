@@ -3137,3 +3137,107 @@ games, +97.9 ± 19.8.**
 | PVS | +12.5 ± 11.7 | inconclusive, kept |
 | Null move | +90.9 ± 20.7 | accepted |
 | LMR | +97.9 ± 19.8 | accepted |
+
+## 2026-10-07 — Armoury Crate overrides the power plan
+
+Before the reverse-futility SPRT, the active plan was **Silent** again.
+The Windows event log (UserModePowerService, event 12) names the cause:
+**ASUS Armoury Crate** (`ArmouryCrate.UserSessionHelper.exe`) switched
+Performance to Silent at 21:58:33, four minutes after the LMR match
+ended. It made no plan changes during the null-move match's slowdowns
+(20:40-20:58), so the plan alone doesn't explain those.
+
+**Changes:**
+- **The plan was switched back to Performance.**
+- **sprt.sh now checks the plan every 20 s during a match,** not only at
+  the start (16d39c2; 940d4dd fixes two escapes my edit mangled). A
+  mid-run switch stops the match, which `SPRT_RESUME=1` can continue.
+
+**Open, for the user:** Armoury Crate also has its own operating mode,
+which sets fan and power limits in the firmware whatever the Windows plan
+says. If that mode is Silent, it could explain the slowdowns under a
+Performance plan.
+
+## 2026-10-07 — Reverse futility pruning: +41.9, accepted
+
+**Design first** (DESIGN.md, 852e811, together with futility, 4b):
+- **Conditions:** non-PV node, not the root, not in check, depth ≤ 5,
+  beta not a mate score, and static eval − 80 · depth ≥ beta.
+- **Returns** eval − 80 · depth.
+- **The static eval is computed once per prunable node** and shared with
+  null move. `bench 5 -rfp` reproduces LMR's 553,864 exactly, so sharing
+  it changed nothing else.
+
+**Correctness** (5053ba8, from branch `rfp`):
+- **The exact differential tests pass with it off.**
+- **Planted bugs:**
+
+| Planted bug | Caught by |
+|---|---|
+| Margin sign flipped | the horizon test |
+| No mate-score guard | the mate-in-two test |
+| Allowed in check | nothing: bench +0.8% |
+| Allowed at PV nodes | nothing: bench identical; eval ≥ beta + margin almost never happens there |
+
+**Bench** (`bench N -rfp` turns it off):
+
+| Depth | RFP off | RFP on | Change |
+|---|---|---|---|
+| 5 | 553,864 | 377,481 | −31.8% |
+| 7 | 2,367,266 | 1,260,008 | −46.8% |
+
+- **Above the predicted −10 to −30%.**
+- **As predicted, it takes over some of null move's work:** null-move
+  tries fell from 326 to 181 at depth 5, and from 5,655 to 2,593 at
+  depth 7.
+
+**Tactical agreement** (same fixed depth, on vs. off):
+- bench positions at depth 7: same move in 48 of 50;
+- 1,500 game positions at depth 6: same move in 1,420 (94.7%), with 22%
+  fewer nodes.
+
+**SPRT** (vs. LMR, [0, 5]): **H1 accepted at 992 games, +41.9 ± 11.3.**
+
+| Elo | nElo | LLR | W / L / D | Pentanomial (0-2) | Time losses | Wall time |
+|---|---|---|---|---|---|---|
+| +41.9 ± 11.3 | +80.7 ± 21.6 | 2.96 | 211 / 92 / 689 | 4, 60, 260, 157, 15 | 0 | 37 min |
+
+**Outside the +5 to +25 prediction, so checked:**
+- **Harness:** the same time per move for both engines (0.193 s and
+  0.194 s), and no time losses.
+- **Mechanism:** at equal time, the new engine searched 11.62 plies on
+  average against 10.72, 0.9 plies deeper. On LMR's scale (3.6 plies
+  for +98), +42 for 0.9 plies is plausible.
+- **Why the prediction was low:** I treated reverse futility as a small
+  add-on to null move. With LMR already in, the remaining nodes are
+  concentrated near the leaves, which is exactly where reverse futility
+  acts, so it cuts a larger share of them.
+
+**The machine slowed again, and the guard missed most of it.** The
+base engine's in-game speed per 100 games, in thousands of nps:
+
+| Games | 0-99 | 100-199 | 200-299 | 300-399 | 400-499 | 500-599 | 600-699 | 700-799 | 800-899 | 900-992 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Base nps (k) | 995 | 1,106 | 597 | 630 | 475 | 675 | 668 | 552 | 617 | 540 |
+
+- **The drop came at game ~200 (22:11), 7 minutes in,** and lasted to
+  the end.
+- **The plan stayed Performance throughout:** no plan events after my
+  own switch at 22:03.
+- **The same shape as the null-move match:** fast while the machine is
+  cool, then about 55-60% under sustained load. That points to firmware
+  power or thermal limits, not the plan.
+- **The guard took only one sample** (91% at game 507, cumulative over
+  0-507). The match ended before the second.
+- **Why the result stands:** both engines slowed together, so the
+  comparison is fair. It was measured at a mix of depths (block depths
+  11.38, 10.96).
+
+**Running total for Weeks 11-13:**
+
+| Step | Result | Decision |
+|---|---|---|
+| PVS | +12.5 ± 11.7 | inconclusive, kept |
+| Null move | +90.9 ± 20.7 | accepted |
+| LMR | +97.9 ± 19.8 | accepted |
+| Reverse futility | +41.9 ± 11.3 | accepted |
