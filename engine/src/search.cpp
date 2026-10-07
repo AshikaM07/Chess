@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <iostream>
 #include "eval.h"
 #include "see.h"
@@ -365,6 +366,21 @@ bool hasNonPawnMaterial(const BitBoard &board, Color side) {
            board.pieceBB(makePiece(side, ROOK)) | board.pieceBB(makePiece(side, QUEEN));
 }
 
+// Late move reductions (see DESIGN.md): floor(0.75 + ln(depth) * ln(move
+// number) / 2.25), indexed by remaining depth and 1-based move number,
+// both capped at 63. Built once; the logs are too slow for every node.
+const auto kLmrTable = [] {
+    std::array<std::array<int, 64>, 64> t{};
+    for (int d = 1; d < 64; d++)
+        for (int n = 1; n < 64; n++)
+            t[d][n] = static_cast<int>(0.75 + std::log(d) * std::log(n) / 2.25);
+    return t;
+}();
+
+int lmrReduction(int depth, int moveNumber) {
+    return kLmrTable[std::min(depth, 63)][std::min(moveNumber, 63)];
+}
+
 // `nullAllowed` is false only for the search directly under a null move,
 // so two passes never happen in a row.
 int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::vector<Move> &pv,
@@ -407,8 +423,9 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
     // free move still can't get below beta in a reduced search, fail high
     // without searching any real move. Only inside null windows, never in
     // check, never in a king-and-pawns position for the side passing.
+    const bool inCheck = board.inCheck(board.sideToMove());
     if (ctx.features.nullMove && nullAllowed && ply > 0 && beta - alpha == 1 && depth >= 3 &&
-        !board.inCheck(board.sideToMove()) && hasNonPawnMaterial(board, board.sideToMove()) &&
+        !inCheck && hasNonPawnMaterial(board, board.sideToMove()) &&
         Eval::evaluate(board) >= beta) {
         const int R = depth > 6 ? 3 : 2;
         ctx.stats.nullMoveTries++;
@@ -463,21 +480,45 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
         const Move &m = moves[i];
         bool childOnPv = pvMoveFound && i == 0;
         board.makeMove(m);
+        auto searchChild = [&](int childDepth, int lo, int hi) {
+            return -alphaBetaRec(board, childDepth, ply + 1, -hi, -lo, childPv, ctx, childOnPv);
+        };
+        auto stopped = [&] { return ctx.stop->load(std::memory_order_relaxed); };
         int score;
-        if (i == 0 || !ctx.features.pvs || beta - alpha == 1) {
-            score = -alphaBetaRec(board, depth - 1, ply + 1, -beta, -alpha, childPv, ctx, childOnPv);
+        if (i == 0) {
+            score = searchChild(depth - 1, alpha, beta);
         } else {
             // PVS: a later move only has to be shown no better than alpha,
-            // which a null window does more cheaply. If it beats alpha
-            // without reaching beta, its real value is needed: search it
-            // again with the full window (see DESIGN.md).
-            ctx.stats.nullWindowSearches++;
-            score = -alphaBetaRec(board, depth - 1, ply + 1, -alpha - 1, -alpha, childPv, ctx,
-                                  childOnPv);
-            if (score > alpha && score < beta && !ctx.stop->load(std::memory_order_relaxed)) {
+            // which a null window does more cheaply (see DESIGN.md). At a
+            // node already in a null window, that's just the window.
+            const int narrowBeta = ctx.features.pvs ? alpha + 1 : beta;
+            // LMR: a late quiet move is first searched shallower. Never a
+            // capture, promotion or killer, never in check or giving check;
+            // the reduced depth stays at least 1. The check test is last:
+            // it's the only condition that costs anything.
+            int reduction = 0;
+            if (ctx.features.lmr && depth >= 3 && i >= 3 && !inCheck && isQuiet(m) &&
+                !isKillerHere(m) && !board.inCheck(board.sideToMove())) {
+                reduction = std::min(lmrReduction(depth, static_cast<int>(i) + 1), depth - 2);
+            }
+            if (narrowBeta != beta) ctx.stats.nullWindowSearches++;
+            if (reduction > 0) {
+                ctx.stats.lmrReduced++;
+                score = searchChild(depth - 1 - reduction, alpha, narrowBeta);
+                // Beat alpha at reduced depth: it must agree at full depth
+                // before it can count.
+                if (score > alpha && !stopped()) {
+                    ctx.stats.lmrReSearches++;
+                    score = searchChild(depth - 1, alpha, narrowBeta);
+                }
+            } else {
+                score = searchChild(depth - 1, alpha, narrowBeta);
+            }
+            // PVS: beat alpha without reaching beta -- its real value is
+            // needed, so search it again with the full window.
+            if (narrowBeta != beta && score > alpha && score < beta && !stopped()) {
                 ctx.stats.reSearches++;
-                score = -alphaBetaRec(board, depth - 1, ply + 1, -beta, -alpha, childPv, ctx,
-                                      childOnPv);
+                score = searchChild(depth - 1, alpha, beta);
             }
         }
         board.unmakeMove();

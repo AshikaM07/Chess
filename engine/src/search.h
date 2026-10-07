@@ -125,6 +125,10 @@ struct CutoffStats {
     // many of them failed high and cut the node off.
     uint64_t nullMoveTries = 0;
     uint64_t nullMoveCutoffs = 0;
+    // Late move reductions: moves searched at reduced depth, and how many
+    // of them beat alpha anyway and were searched again at full depth.
+    uint64_t lmrReduced = 0;
+    uint64_t lmrReSearches = 0;
 
     CutoffStats &operator+=(const CutoffStats &o) {
         all += o.all;
@@ -133,6 +137,8 @@ struct CutoffStats {
         reSearches += o.reSearches;
         nullMoveTries += o.nullMoveTries;
         nullMoveCutoffs += o.nullMoveCutoffs;
+        lmrReduced += o.lmrReduced;
+        lmrReSearches += o.lmrReSearches;
         return *this;
     }
 };
@@ -145,6 +151,7 @@ struct CutoffStats {
 struct Features {
     bool pvs = true;
     bool nullMove = true;  // unsound: off in the exact tests
+    bool lmr = true;       // unsound: off in the exact tests
 };
 
 struct SearchResult {

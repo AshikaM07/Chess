@@ -144,6 +144,7 @@ void loop() {
             for (std::string tok; iss >> tok;) {
                 if (tok == "-pvs") features.pvs = false;
                 if (tok == "-null") features.nullMove = false;
+                if (tok == "-lmr") features.lmr = false;
             }
             Bench::run(depth, features);
         } else if (cmd == "d") {

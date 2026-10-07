@@ -80,6 +80,9 @@ void run(int depth, const Search::Features &features) {
     std::cout << "Null move       : " << stats.nullMoveTries << " tried, "
               << pctOf(stats.nullMoveCutoffs, stats.nullMoveTries) << "% cut"
               << (features.nullMove ? "" : " (null move off)") << "\n";
+    std::cout << "LMR             : " << stats.lmrReduced << " reduced, "
+              << pctOf(stats.lmrReSearches, stats.lmrReduced) << "% re-searched at full depth"
+              << (features.lmr ? "" : " (LMR off)") << "\n";
     std::cout << "TT              : " << ttStats.probes << " probes, "
               << pctOf(ttStats.hits, ttStats.probes) << "% hit, "
               << pctOf(ttStats.cutoffs, ttStats.probes) << "% cut the node off, "

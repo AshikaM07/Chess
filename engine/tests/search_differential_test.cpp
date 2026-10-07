@@ -52,6 +52,7 @@ using Search::ReferenceLeaves;
 Search::Features exactFeatures() {
     Search::Features f;
     f.nullMove = false;
+    f.lmr = false;
     return f;
 }
 const Search::Features kExact = exactFeatures();
