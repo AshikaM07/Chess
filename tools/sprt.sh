@@ -27,13 +27,23 @@
 #     throttled CPU cost a pilot match 20 time losses in 86 games and timed
 #     out the slow perft tests (docs/LOG.md, king safety). Override with
 #     SPRT_ALLOW_BATTERY=1.
-#   - Throttling guard, mid-run: bench nodes/second is sampled after the
-#     first 50 games (the baseline, under match load) and then every 500;
-#     after two consecutive samples more than 10% below the baseline the
-#     match is stopped and marked invalid (one low sample can be a brief
-#     dip that recovers; a real throttle stays down). A thermally throttled run once lost over a ply of
-#     depth halfway through with no time losses at all (docs/LOG.md).
-#     After the match, average depth per 500-game block is reported too.
+#   - Throttling guard, mid-run: the base engine's own nodes/second in
+#     the match games (tools/match_nps.py, from the PGN's per-move node
+#     counts) over the first 50 games is the baseline; then every 500
+#     games, the same over the latest 500. After two consecutive samples
+#     more than 10% below the baseline the match is stopped and marked
+#     invalid (one low sample can be a brief dip that recovers; a real
+#     throttle stays down). A thermally throttled run once lost over a ply
+#     of depth halfway through with no time losses at all (docs/LOG.md).
+#     The guard used to time a separate `bench` run instead; on this
+#     hybrid CPU that measured which core the bench landed on, and stopped
+#     a healthy match (docs/LOG.md, PVS). After the match, average depth
+#     per 500-game block is reported too.
+#   - SPRT_RESUME=1 resumes the last interrupted match from fastchess's
+#     config.json (same engines, bounds and book; the arguments are then
+#     ignored) and keeps appending to its PGN. Otherwise the previous
+#     run's config.json and sprt_games.pgn are moved aside to *.prev, so a
+#     new match never mixes its games with an old one's.
 #   - Concurrency defaults to 8, the measured sustainable thread count on
 #     this machine (DESIGN.md, timed-match preconditions: 12 threads fell
 #     to ~70% speed after 13 minutes; 8 held for 30), not every core.
@@ -81,48 +91,69 @@ if command -v powershell.exe >/dev/null 2>&1; then
     trap '[ -n "$KEEPAWAKE_PID" ] && kill "$KEEPAWAKE_PID" 2>/dev/null || true' EXIT
 fi
 
-bench_nps() {
-    echo -e "bench\nquit" | "$BASE_ENGINE" | sed -n 's/^Nodes\/second *: *//p' | tr -d '\r'
+PGN_FILE=sprt_games.pgn
+pgn_games() {
+    if [ -f "$PGN_FILE" ]; then grep -c '^\[Event ' "$PGN_FILE" || true; else echo 0; fi
+}
+# The base engine's nodes/second over games [first, last) of this run.
+match_nps() {
+    python "$SCRIPT_DIR/match_nps.py" "$PGN_FILE" base $((PGN_START + $1)) $((PGN_START + $2)) |
+        tr -d '\r'
 }
 
-fast-chess \
-    -engine cmd="$NEW_ENGINE" name=new \
-    -engine cmd="$BASE_ENGINE" name=base \
-    -openings file="$BOOK" format=epd order=random \
-    -each tc="$TC" \
-    -sprt elo0="$ELO0" elo1="$ELO1" alpha=0.05 beta=0.05 \
-    -rounds 2000 -games 2 -repeat \
-    -concurrency "$CONCURRENCY" \
-    -pgnout file=sprt_games.pgn > "$LOG_FILE" 2>&1 &
+if [ "${SPRT_RESUME:-0}" = "1" ]; then
+    [ -f config.json ] || { echo "SPRT_RESUME=1 but there is no config.json to resume" >&2; exit 1; }
+    # Matches started before the nps guard didn't record node counts.
+    python -c "import json; c = json.load(open('config.json')); c['pgn']['track_nodes'] = True; json.dump(c, open('config.json', 'w'), indent=4)"
+    PGN_START=$(pgn_games)
+    echo "resuming from config.json ($PGN_START games already in $PGN_FILE)"
+    fast-chess -config file=config.json > "$LOG_FILE" 2>&1 &
+else
+    for f in config.json "$PGN_FILE"; do [ -f "$f" ] && mv -f "$f" "$f.prev"; done
+    PGN_START=0
+    fast-chess \
+        -engine cmd="$NEW_ENGINE" name=new \
+        -engine cmd="$BASE_ENGINE" name=base \
+        -openings file="$BOOK" format=epd order=random \
+        -each tc="$TC" \
+        -sprt elo0="$ELO0" elo1="$ELO1" alpha=0.05 beta=0.05 \
+        -rounds 2000 -games 2 -repeat \
+        -concurrency "$CONCURRENCY" \
+        -pgnout file="$PGN_FILE" nodes=true > "$LOG_FILE" 2>&1 &
+fi
 FASTCHESS_PID=$!
 
 BASELINE_NPS=""
 NEXT_CHECK=50
+LAST_CHECK=0
 LOW_SAMPLES=0
 ABORTED=0
 while kill -0 "$FASTCHESS_PID" 2>/dev/null; do
     sleep 20
-    FINISHED=$(grep -c 'Finished game' "$LOG_FILE" || true)
-    if [ "${FINISHED:-0}" -ge "$NEXT_CHECK" ]; then
-        NPS="$(bench_nps)"
+    FINISHED=$(( $(pgn_games) - PGN_START ))
+    if [ "$FINISHED" -ge "$NEXT_CHECK" ]; then
         if [ -z "$BASELINE_NPS" ]; then
-            BASELINE_NPS="$NPS"
-            echo "throttle guard: baseline $BASELINE_NPS nps after $FINISHED games"
+            BASELINE_NPS="$(match_nps 0 "$FINISHED")"
+            echo "throttle guard: baseline $BASELINE_NPS nps (base engine, in-game) over games 0-$FINISHED"
+            [ "${BASELINE_NPS:-0}" -gt 0 ] || { echo "throttle guard: no node counts in the PGN" >&2; BASELINE_NPS=""; }
+            LAST_CHECK=0
             NEXT_CHECK=500
         else
-            echo "throttle guard: $NPS nps after $FINISHED games ($((100 * NPS / BASELINE_NPS))% of baseline)"
+            NPS="$(match_nps "$LAST_CHECK" "$FINISHED")"
+            echo "throttle guard: $NPS nps over games $LAST_CHECK-$FINISHED ($((100 * NPS / BASELINE_NPS))% of baseline)"
             if [ $((NPS * 10)) -lt $((BASELINE_NPS * 9)) ]; then
                 LOW_SAMPLES=$((LOW_SAMPLES + 1))
             else
                 LOW_SAMPLES=0
             fi
             if [ "$LOW_SAMPLES" -ge 2 ]; then
-                echo "ABORT: bench speed more than 10% below the baseline twice in a row --" \
+                echo "ABORT: in-game speed more than 10% below the baseline twice in a row --" \
                      "machine throttling. This run is invalid; fix cooling/concurrency and rerun."
                 kill "$FASTCHESS_PID" 2>/dev/null || true
                 ABORTED=1
                 break
             fi
+            LAST_CHECK=$FINISHED
             NEXT_CHECK=$((NEXT_CHECK + 500))
         fi
     fi
@@ -132,8 +163,8 @@ cat "$LOG_FILE"
 
 # Average depth per 500-game block, from the PGN's "score/depth time"
 # comments: a drop between blocks means the machine changed mid-run.
-if command -v python >/dev/null 2>&1 && [ -f sprt_games.pgn ]; then
-    python "$SCRIPT_DIR/depth_by_block.py" sprt_games.pgn || true
+if command -v python >/dev/null 2>&1 && [ -f "$PGN_FILE" ]; then
+    python "$SCRIPT_DIR/depth_by_block.py" "$PGN_FILE" || true
 fi
 if [ "$ABORTED" = "1" ]; then
     echo "RESULT INVALID: aborted by the throttling guard."
