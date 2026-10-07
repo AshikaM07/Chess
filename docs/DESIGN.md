@@ -610,12 +610,28 @@ the result mixes two conditions and means neither. That happened
    way. 12 would have more throughput, if only it lasted. 8 makes each
    SPRT take about 2.5x longer in wall time than 20: the price of results
    that mean what they say on this machine.
-5. **Throttling guard, mid-run:** bench nodes/second is sampled after 50
-   games (the baseline, under match load) and every 500 games after
-   that. The match is aborted and marked invalid after **two consecutive**
-   samples more than 10% below the baseline. One low sample isn't enough,
-   because the 8-thread test showed a 2-minute ~16% dip that recovered.
-   A real throttle stays down (12 threads: 7+ minutes).
+5. **Throttling guard, mid-run:** the base engine's own nodes/second in
+   the match games, from per-move node counts in the PGN
+   (`tools/match_nps.py`).
+   - **Baseline:** taken after about **10 minutes of load**
+     (`SPRT_WARMUP_S`, default 600), over the last 50 games finished by
+     then. Then a sample every 500 games over the latest 500.
+   - **Abort:** the match is stopped and marked invalid after **two
+     consecutive** samples more than 10% below the baseline. One low
+     sample isn't enough, because the 8-thread test showed a 2-minute
+     ~16% dip that recovered. A real throttle stays down (12 threads:
+     7+ minutes).
+   - **Why in-game, not a bench:** a separate `bench` run under load
+     measured which core it landed on (hybrid CPU) and stopped a healthy
+     match (docs/LOG.md, PVS).
+   - **Why a warmed-up baseline:** sustained speed on this laptop is about
+     60-75% of cool speed. In Weeks 11-13, every match ran at full speed
+     for about 7 minutes and then settled lower. A cool-machine baseline
+     stopped every long match and protected nothing. The guard is there
+     to catch a change *from* the sustained speed (a power plan switch, a
+     background load, a deeper throttle), not the normal warm-up.
+   - **The power plan is checked every 20 s** during a match. ASUS
+     Armoury Crate switches it to Silent on its own.
 6. **After the match:** time losses counted, and average depth per
    500-game block reported, flagging any block more than 0.5 ply below
    the first (`tools/depth_by_block.py`).

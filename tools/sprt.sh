@@ -29,11 +29,15 @@
 #     SPRT_ALLOW_BATTERY=1.
 #   - Throttling guard, mid-run: the base engine's own nodes/second in
 #     the match games (tools/match_nps.py, from the PGN's per-move node
-#     counts) over the first 50 games is the baseline; then every 500
-#     games, the same over the latest 500. After two consecutive samples
-#     more than 10% below the baseline the match is stopped and marked
-#     invalid (one low sample can be a brief dip that recovers; a real
-#     throttle stays down). A thermally throttled run once lost over a ply
+#     counts). The baseline is taken once the machine has been under match
+#     load for SPRT_WARMUP_S seconds (default 600), over the last 50 games
+#     finished by then -- not from the cool machine: sustained speed on
+#     this laptop is about 60-75% of cool speed, so a cool baseline
+#     stopped every long match and protected nothing (docs/LOG.md,
+#     futility). Then every 500 games, the same over the latest 500. After
+#     two consecutive samples more than 10% below the baseline the match
+#     is stopped and marked invalid (one low sample can be a brief dip
+#     that recovers; a real throttle stays down). A thermally throttled run once lost over a ply
 #     of depth halfway through with no time losses at all (docs/LOG.md).
 #     The guard used to time a separate `bench` run instead; on this
 #     hybrid CPU that measured which core the bench landed on, and stopped
@@ -122,6 +126,8 @@ else
         -pgnout file="$PGN_FILE" nodes=true > "$LOG_FILE" 2>&1 &
 fi
 FASTCHESS_PID=$!
+START_TIME=$(date +%s)
+WARMUP_S="${SPRT_WARMUP_S:-600}"
 
 BASELINE_NPS=""
 NEXT_CHECK=50
@@ -146,31 +152,34 @@ while kill -0 "$FASTCHESS_PID" 2>/dev/null; do
         fi
     fi
     FINISHED=$(( $(pgn_games) - PGN_START ))
-    if [ "$FINISHED" -ge "$NEXT_CHECK" ]; then
-        if [ -z "$BASELINE_NPS" ]; then
-            BASELINE_NPS="$(match_nps 0 "$FINISHED")"
-            echo "throttle guard: baseline $BASELINE_NPS nps (base engine, in-game) over games 0-$FINISHED"
+    if [ -z "$BASELINE_NPS" ]; then
+        # Baseline: the warmed-up machine's speed, over the last 50 games
+        # finished once it has been under load for WARMUP_S seconds.
+        if [ $(( $(date +%s) - START_TIME )) -ge "$WARMUP_S" ] && [ "$FINISHED" -ge 50 ]; then
+            BASELINE_NPS="$(match_nps $((FINISHED - 50)) "$FINISHED")"
+            echo "throttle guard: baseline $BASELINE_NPS nps (base engine, in-game) over games" \
+                 "$((FINISHED - 50))-$FINISHED, after ${WARMUP_S}s of load"
             [ "${BASELINE_NPS:-0}" -gt 0 ] || { echo "throttle guard: no node counts in the PGN" >&2; BASELINE_NPS=""; }
-            LAST_CHECK=0
-            NEXT_CHECK=500
-        else
-            NPS="$(match_nps "$LAST_CHECK" "$FINISHED")"
-            echo "throttle guard: $NPS nps over games $LAST_CHECK-$FINISHED ($((100 * NPS / BASELINE_NPS))% of baseline)"
-            if [ $((NPS * 10)) -lt $((BASELINE_NPS * 9)) ]; then
-                LOW_SAMPLES=$((LOW_SAMPLES + 1))
-            else
-                LOW_SAMPLES=0
-            fi
-            if [ "$LOW_SAMPLES" -ge 2 ]; then
-                echo "ABORT: in-game speed more than 10% below the baseline twice in a row --" \
-                     "machine throttling. This run is invalid; fix cooling/concurrency and rerun."
-                kill "$FASTCHESS_PID" 2>/dev/null || true
-                ABORTED=1
-                break
-            fi
             LAST_CHECK=$FINISHED
-            NEXT_CHECK=$((NEXT_CHECK + 500))
+            NEXT_CHECK=$((FINISHED + 500))
         fi
+    elif [ "$FINISHED" -ge "$NEXT_CHECK" ]; then
+        NPS="$(match_nps "$LAST_CHECK" "$FINISHED")"
+        echo "throttle guard: $NPS nps over games $LAST_CHECK-$FINISHED ($((100 * NPS / BASELINE_NPS))% of baseline)"
+        if [ $((NPS * 10)) -lt $((BASELINE_NPS * 9)) ]; then
+            LOW_SAMPLES=$((LOW_SAMPLES + 1))
+        else
+            LOW_SAMPLES=0
+        fi
+        if [ "$LOW_SAMPLES" -ge 2 ]; then
+            echo "ABORT: in-game speed more than 10% below the baseline twice in a row --" \
+                 "machine throttling. This run is invalid; fix cooling/concurrency and rerun."
+            kill "$FASTCHESS_PID" 2>/dev/null || true
+            ABORTED=1
+            break
+        fi
+        LAST_CHECK=$FINISHED
+        NEXT_CHECK=$((NEXT_CHECK + 500))
     fi
 done
 wait "$FASTCHESS_PID" 2>/dev/null || true
