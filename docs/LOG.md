@@ -3504,3 +3504,89 @@ Main's bench is unchanged (342,651).
 | Reverse futility | +41.9 ± 11.3 | accepted |
 | Futility | +23.8 ± 11.3 | stopped by the guard, kept |
 | Check extensions | no gain at equal effort in the tactical check | rejected, no match |
+
+## 2026-10-08 — Aspiration windows: exact, kept without a match
+
+**Design first** (DESIGN.md, 477b47c):
+- **Window:** from depth 5, the root search starts with ±25 around the
+  previous iteration's score.
+- **Widening:** a fail low moves alpha to score − δ and a fail high moves
+  beta to score + δ, then δ doubles. Past 500, or on a mate score, that
+  side goes to infinity.
+- **Where:** `searchRoot()`, shared by `think()` and
+  `iterativeDeepening()`, so bench and the tests measure what play does.
+
+**On the user's instruction: differential test and bench only, no
+SPRT.**
+
+**Exactness** (6a74473). With every tree-changing feature off and no TT,
+iterative deepening returns identical scores with aspiration on and off:
+
+| Positions | Depth | Result | Nodes on / off (no TT) | Windows / fails |
+|---|---|---|---|---|
+| 300 game positions | 5 | identical | 16,444,550 / 15,660,225 | 290 / 107 |
+| first 100 game positions | 6 | identical | 25,790,143 / 25,447,572 | 188 / 61 |
+| 50 bench positions | 5-6 | identical | — | — |
+
+The depth 1-4 differential tests never exercise aspiration, since it
+starts at depth 5, so these tests are new.
+
+**Planted bugs:**
+
+| Planted bug | Caught by |
+|---|---|
+| Fail-high accepted as exact | both on/off tests, first at depth 5, game position 1 |
+| Fail-low test off by one (`<` instead of `<=`) | both tests, first at depth 5, game position 23 |
+| Fail-low widens the wrong side | the search never terminates: the test times out at 900 s. In play, only the clock would stop it. |
+
+**Bench** (`bench N -aspiration` turns it off; with the TT):
+
+| Depth | Off | On | Change | Windowed root searches | Fail lows / highs |
+|---|---|---|---|---|---|
+| 5 | 342,651 | 338,594 | −1.2% | 48 | 11 / 18 |
+| 7 | 1,059,105 | 997,931 | −5.8% | 141 | 37 / 43 |
+
+- **Nodes:** at the low end of the predicted −5 to −15%, and below it at
+  depth 5.
+- **Without a TT, aspiration costs nodes** (+5% at depth 5, +1.3% at
+  depth 6): each re-search starts from scratch.
+
+**Prediction missed: the windows fail far more often than expected.**
+- **Rates:** about 60% fail events per windowed search on the bench
+  positions (29 in 48 at depth 5, 80 in 141 at depth 7), and 37% on the
+  game positions at depth 5 (107 in 290). I predicted 5-15%.
+- **Why:** ±25 cp is narrow for how much this engine's score moves from
+  one iteration to the next. The bench positions are mostly lopsided,
+  and with null move, LMR and both futility prunings the scores swing
+  between odd and even depths.
+- **Despite that,** bench nodes still fall, because each re-search
+  reuses the TT.
+- **Not tuned here.** A wider starting δ is the obvious candidate, for
+  Week 15's tuning or later. No match was run, so the Elo is unmeasured.
+
+## Weeks 11-13: summary
+
+| Step | Result | Decision |
+|---|---|---|
+| 1. PVS | +12.5 ± 11.7 (1,360 games) | inconclusive, kept; exact on 300 real-game positions |
+| 2. Null move | +90.9 ± 20.7 (688 games) | accepted |
+| 3. LMR | +97.9 ± 19.8 (594 games) | accepted |
+| 4a. Reverse futility | +41.9 ± 11.3 (992 games) | accepted |
+| 4b. Futility | +23.8 ± 11.3 (~980 games) | stopped by the throttle guard, kept |
+| 5. Check extensions | no gain at equal effort in the tactical check; +44% / +165% nodes | rejected without a match (`experiment/check-extensions`) |
+| 6. Aspiration windows | exact; bench −1.2% / −5.8% | kept, no match |
+
+- **Each accepted SPRT was measured against the previous step,** so the
+  gains roughly add up.
+- **Bench went from 3,067,696 to 338,594 nodes at depth 5.**
+- **New harness along the way:**
+  - the in-game nps throttle guard with a warmed-up baseline;
+  - the mid-run power-plan check (Armoury Crate);
+  - resumable matches;
+  - real-game exactness tests;
+  - the mate-proof test;
+  - a hard ply guard in the main search.
+
+**Known gap, flagged for later:** there's no repetition detection in
+search. fastchess warned 208 times in 1,000 games that a PV ran through
+a threefold repetition.
