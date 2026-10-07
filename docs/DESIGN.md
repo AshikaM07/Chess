@@ -3,6 +3,121 @@
 Why things are built the way they are, not what they do — the code and
 `docs/LOG.md` cover the what. One entry per decision that wasn't obvious.
 
+## Search (Weeks 11-13): what each feature is allowed to change, and how each is tested
+
+Decided before writing any of the code.
+
+**Six features, one at a time, each with its own SPRT against the
+previous main:** principal variation search, null-move pruning, late
+move reductions, reverse futility and futility pruning, check
+extensions, aspiration windows. The order is the roadmap's. It also
+roughly follows dependency: LMR and null move both lean on the null
+windows PVS introduces, and aspiration windows go last because their
+cost depends on how stable the scores of everything before them are.
+
+**Two kinds of feature, tested differently:**
+
+| Kind | Features | What must stay true | How it's tested |
+|---|---|---|---|
+| Exact | PVS; aspiration windows (with re-search on failure) | the root score equals plain alpha-beta's at the same depth | the existing differential tests against `negamaxReference`, unchanged, with the feature **on** |
+| Changes the tree on purpose | null move, LMR, futility, check extensions | nothing exact: they prune, shorten or deepen branches | a switch to turn each off, so the exact tests still run with it off; plus feature-specific tests (positions where it must *not* fire, e.g. zugzwang for null move) and fixed-node or fixed-depth tactical checks |
+
+**One options struct, not more boolean parameters.** `alphaBeta()` and
+`iterativeDeepening()` already take `quiescence` and `seePruning` as
+trailing booleans; six more would be unreadable at the call sites. They
+get a `Search::Features` struct (all on by default, so play and bench
+use everything), and the differential tests switch off exactly the
+unsound features. PVS gets a switch too, though it's exact, so bench can
+measure its node saving in one binary.
+
+**Every SPRT uses [0, 5], the "clearly better" bounds.** All six are
+meant to gain, not just to be harmless. A search change mainly buys
+depth, so each one's pre-SPRT checks include the bench node count and
+the average depth reached in a short fixed-time sample, and its SPRT
+report includes the depth-by-block table, as for every match since the
+throttling fix.
+
+## Principal variation search (Weeks 11-13, step 1)
+
+Decided before writing the code.
+
+**What it does:** at each node, the first move (the PV or hash move,
+when ordering is good, nearly always the best) gets the full (alpha,
+beta) window. Every later move gets a *null window* (alpha, alpha + 1),
+which only asks "does this beat alpha?". That's cheaper, because a null
+window cuts off more. When the answer is yes (alpha < score < beta), the
+move is re-searched with the full window to get its real value.
+
+**Why it's exact:** a null-window search that fails low proves the move
+is no better than alpha, and the plain search would have discarded it
+too. One that fails high with score ≥ beta proves a cutoff, as the plain
+search would. Anything in between is re-searched with the plain
+window. So the root score is unchanged, and the existing differential
+tests (static leaves depths 1-4, quiescence and quiescence+SEE depths
+1-2, with and without the TT, and through iterative deepening) must
+still pass with PVS on. The TT doesn't break this. Every bound it stores
+is still a correct bound on the same fixed-depth value, which is the
+argument already made in the TT entry.
+
+**The best move can still change, but only between equals.** With a TT,
+null-window searches store different bounds, so later iterations order
+differently, and two moves of equal score can swap. The differential
+test already allows that and checks the substitute reaches the
+reference score.
+
+**Implementation decisions:**
+- **Re-search condition `score > alpha && score < beta`.** At a node
+  that is itself in a null window, beta = alpha + 1, so the condition is
+  never true and there's no re-search. That's correct: the null window
+  *is* the full window there.
+- **The re-search uses the full (alpha, beta) window, with alpha already
+  raised by earlier moves.** It doesn't use (score, beta), the
+  "fail-soft re-search with the null-window score as the new alpha"
+  shortcut. That's sound only if the two searches agree on the bound,
+  which TT hits at different depths can break, and it adds a case to
+  reason about for an unmeasured saving.
+- **The first move is index 0 after ordering**, whatever put it there
+  (PV move, hash move or best capture).
+- **The root is no different from any other node:** move 0 gets the
+  full window, the rest null windows. Root ties are unaffected: a later
+  root move only replaces the best if its null-window search fails high,
+  which needs a strictly greater score, the same `score > best` rule as
+  now.
+- **Fail-soft is unchanged.** A null-window search that fails low
+  returns an upper bound below alpha. It can become `best` only when
+  every move fails low, which is exactly when the node stores an UPPER
+  bound and no move, as now.
+- **Killers and history only reward real cutoffs (score ≥ beta of the
+  node's own window).** A null-window fail-high that a re-search then
+  confirms below beta isn't a cutoff and isn't rewarded. The inner
+  null-window nodes reward their own cutoffs, as any node does.
+
+**Tests:**
+- **The differential tests, unchanged, with PVS on.** These are the
+  correctness test.
+- **Planted bugs**, each of which the differential tests must catch:
+  - no re-search (keep the null-window score);
+  - re-search with the null window again;
+  - re-search only when score ≥ beta (the condition flipped);
+  - a null window of (alpha − 1, alpha) instead of (alpha, alpha + 1).
+- **Bench: node count with PVS on and off**, in one binary via the
+  switch.
+
+**Predictions:**
+- **Bench nodes (depth 5) fall by 10-30%.** Move ordering is good (the
+  first move cuts at about 90% of interior cut nodes), so most later
+  moves fail low cheaply. The saving grows with depth. At depth 5 the
+  re-searches still cost a noticeable share.
+- **Re-search rate: under 10% of null-window searches** fail high and
+  need a re-search. Above that, ordering is worse than the cutoff stats
+  suggest, and the saving should be small.
+- **Elo: +10 to +35** on [0, 5]. Fewer nodes means more depth in the
+  same time, about a quarter of a ply at a 20-30% saving. On its own
+  that's worth roughly 10-30 Elo here. The larger gain from PVS comes
+  later, because null move and LMR build on its null windows. Below +5,
+  check whether the re-search rate is high (bad ordering at non-PV
+  nodes) or the TT is losing PV entries to null-window bounds.
+
 ## Evaluation (Weeks 9-10): sources, order, and how an eval gets tested
 
 Decided before writing the code.
