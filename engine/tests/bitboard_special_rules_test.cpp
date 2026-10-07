@@ -108,3 +108,36 @@ TEST(BitBoardSpecialRules, PromotionCapturesAreGenerated) {
         }
     }
 }
+
+// Null move (Weeks 11-13, for null-move pruning): only the side to move and
+// the en passant square change, the hash follows incrementally, and unmake
+// restores everything -- including through a real move made after the pass.
+TEST(BitBoardSpecialRules, NullMoveFlipsSideClearsEnPassantAndUnmakes) {
+    const std::string fen = "rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3";
+    BitBoard board;
+    ASSERT_TRUE(board.setFromFEN(fen));
+    const uint64_t before = board.hash();
+
+    board.makeNullMove();
+    BitBoard expected;
+    ASSERT_TRUE(expected.setFromFEN("rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 3"));
+    EXPECT_EQ(board.sideToMove(), BLACK);
+    EXPECT_EQ(board.epSquare(), NO_SQUARE);
+    EXPECT_EQ(board.hash(), board.computeZobristHash());
+    EXPECT_EQ(board.hash(), expected.hash());
+    EXPECT_EQ(board.generateLegalMoves().size(), expected.generateLegalMoves().size());
+
+    // A real move after the pass, then both undone in order.
+    std::vector<Move> moves = board.generateLegalMoves();
+    ASSERT_FALSE(moves.empty());
+    board.makeMove(moves.front());
+    EXPECT_EQ(board.hash(), board.computeZobristHash());
+    board.unmakeMove();
+    board.unmakeNullMove();
+
+    EXPECT_EQ(board.toFEN(), fen);
+    EXPECT_EQ(board.hash(), before);
+    EXPECT_EQ(board.hash(), board.computeZobristHash());
+    // The en passant capture exd6 is legal again after the unmake.
+    findMove(board, makeSquare(4, 4), makeSquare(3, 5), EN_PASSANT);
+}

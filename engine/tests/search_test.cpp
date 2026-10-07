@@ -372,3 +372,54 @@ TEST(Search, StalemateScoresZero) {
     EXPECT_NE(output.find("score cp 0"), std::string::npos) << output;
     EXPECT_EQ(lastLine(output), "bestmove 0000");
 }
+
+// Null-move pruning (Weeks 11-13) must never fire in king-and-pawn endings,
+// where zugzwang is common and "passing" is a fiction. So for the side to
+// move having only pawns, the search must be identical with null move on
+// and off. With the guard removed, at least one of these differs (the
+// planted-bug check in docs/LOG.md): it's the guard that holds this, not
+// the positions being too simple for null move to matter.
+TEST(Search, NullMoveNeverFiresInPawnEndings) {
+    const char *fens[] = {
+        "8/8/3k4/3P4/3K4/8/8/8 w - - 0 1",      // opposition, either side to move
+        "8/8/3k4/3P4/3K4/8/8/8 b - - 0 1",
+        "8/8/8/4k3/4P3/4K3/8/8 w - - 0 1",
+        "8/8/1k6/8/1KP5/8/8/8 w - - 0 1",
+        "8/k7/3p4/p2P1p2/P2P1P2/8/8/K7 w - - 0 1",  // Lasker-Reichhelm (triangulation)
+        "8/8/p1k5/P7/1K6/8/8/8 w - - 0 1",
+        "8/5k2/8/5PK1/8/8/8/8 b - - 0 1",
+        "8/8/4k3/4p3/4P3/4K3/8/8 w - - 0 1",      // blocked pawns, mutual zugzwang
+        "8/pp3k2/8/PP6/8/5K2/8/8 w - - 0 1",
+        "8/8/2p5/2P5/3k4/8/3K4/8 b - - 0 1",
+    };
+    Search::Features off;
+    off.nullMove = false;
+    int searchedWithNullOff = 0;
+    for (const char *fen : fens) {
+        SCOPED_TRACE(fen);
+        BitBoard board;
+        ASSERT_TRUE(board.setFromFEN(fen));
+        Search::TranspositionTable ttOn(4), ttOff(4);
+        Search::SearchResult on = Search::iterativeDeepening(board, 9, &ttOn);
+        Search::SearchResult offRes =
+            Search::iterativeDeepening(board, 9, &ttOff, true, true, off);
+        EXPECT_EQ(on.score, offRes.score);
+        EXPECT_EQ(on.bestMove, offRes.bestMove);
+        EXPECT_EQ(on.nodes, offRes.nodes);
+        EXPECT_EQ(on.stats.nullMoveTries, 0u);
+        searchedWithNullOff++;
+    }
+    EXPECT_EQ(searchedWithNullOff, 10);
+}
+
+// With pieces on the board, null move does fire -- and must not hide a
+// forced mate deep enough for it to be tried (depth 3+, unlike the mate in
+// one above). Doubled rooks: Rd8+ Rxd8 Rxd8#.
+TEST(Search, FindsMateInTwoWithNullMoveOn) {
+    BitBoard board;
+    ASSERT_TRUE(board.setFromFEN("2r3k1/5ppp/8/8/8/8/3R1PPP/3R2K1 w - - 0 1"));
+    Search::TranspositionTable tt(4);
+    Search::SearchResult r = Search::iterativeDeepening(board, 6, &tt);
+    EXPECT_EQ(r.score, Search::MATE_SCORE - 3);
+    EXPECT_GT(r.stats.nullMoveTries, 0u) << "null move never tried: the test exercises nothing";
+}

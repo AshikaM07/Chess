@@ -121,12 +121,18 @@ struct CutoffStats {
     // window and had to be searched again with the full one.
     uint64_t nullWindowSearches = 0;
     uint64_t reSearches = 0;
+    // Null-move pruning: passes tried (every guard satisfied), and how
+    // many of them failed high and cut the node off.
+    uint64_t nullMoveTries = 0;
+    uint64_t nullMoveCutoffs = 0;
 
     CutoffStats &operator+=(const CutoffStats &o) {
         all += o.all;
         interior += o.interior;
         nullWindowSearches += o.nullWindowSearches;
         reSearches += o.reSearches;
+        nullMoveTries += o.nullMoveTries;
+        nullMoveCutoffs += o.nullMoveCutoffs;
         return *this;
     }
 };
@@ -138,6 +144,7 @@ struct CutoffStats {
 // tests keep it on; its switch exists so bench can measure its saving.
 struct Features {
     bool pvs = true;
+    bool nullMove = true;  // unsound: off in the exact tests
 };
 
 struct SearchResult {

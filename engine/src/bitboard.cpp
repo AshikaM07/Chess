@@ -680,6 +680,28 @@ void BitBoard::makeMove(const Move &m) {
     history_.push_back(undo);
 }
 
+void BitBoard::makeNullMove() {
+    BBUndoInfo undo;
+    undo.castlingRights = castlingRights_;
+    undo.epSquare = epSquare_;
+    undo.halfmoveClock = halfmoveClock_;
+    undo.zobristHash = zobristHash_;
+    history_.push_back(undo);
+
+    if (epSquare_ != NO_SQUARE) zobristHash_ ^= Zobrist::epFileKeys[fileOf(epSquare_)];
+    epSquare_ = NO_SQUARE;
+    sideToMove_ = (sideToMove_ == WHITE) ? BLACK : WHITE;
+    zobristHash_ ^= Zobrist::sideToMoveKey;
+}
+
+void BitBoard::unmakeNullMove() {
+    const BBUndoInfo &undo = history_.back();
+    sideToMove_ = (sideToMove_ == WHITE) ? BLACK : WHITE;
+    epSquare_ = undo.epSquare;
+    zobristHash_ = undo.zobristHash;
+    history_.pop_back();
+}
+
 void BitBoard::unmakeMove() {
     BBUndoInfo undo = history_.back();
     history_.pop_back();

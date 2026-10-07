@@ -143,6 +143,7 @@ void loop() {
             Search::Features features;
             for (std::string tok; iss >> tok;) {
                 if (tok == "-pvs") features.pvs = false;
+                if (tok == "-null") features.nullMove = false;
             }
             Bench::run(depth, features);
         } else if (cmd == "d") {

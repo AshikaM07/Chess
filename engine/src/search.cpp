@@ -357,8 +357,18 @@ int quiescence(BitBoard &board, int ply, int alpha, int beta, SearchContext &ctx
 // `onPv` is true only while every move from the root down to this node
 // matches prevPv; once the search steps off that line, prevPv[ply] says
 // nothing about this position and isn't used.
+// The null-move guard against zugzwang: passing is only a fair test when
+// the side to move has a piece, and so (almost always) a spare move that
+// doesn't hurt. With only king and pawns, zugzwang is common.
+bool hasNonPawnMaterial(const BitBoard &board, Color side) {
+    return board.pieceBB(makePiece(side, KNIGHT)) | board.pieceBB(makePiece(side, BISHOP)) |
+           board.pieceBB(makePiece(side, ROOK)) | board.pieceBB(makePiece(side, QUEEN));
+}
+
+// `nullAllowed` is false only for the search directly under a null move,
+// so two passes never happen in a row.
 int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::vector<Move> &pv,
-                  SearchContext &ctx, bool onPv) {
+                  SearchContext &ctx, bool onPv, bool nullAllowed = true) {
     pv.clear();
     if (depth == 0 && ctx.quiescence) return quiescence(board, ply, alpha, beta, ctx);
 
@@ -392,6 +402,29 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
         return board.inCheck(board.sideToMove()) ? -(MATE_SCORE - ply) : 0;
     }
     if (depth == 0) return Eval::evaluate(board);
+
+    // Null-move pruning (see DESIGN.md): pass, and if the opponent with a
+    // free move still can't get below beta in a reduced search, fail high
+    // without searching any real move. Only inside null windows, never in
+    // check, never in a king-and-pawns position for the side passing.
+    if (ctx.features.nullMove && nullAllowed && ply > 0 && beta - alpha == 1 && depth >= 3 &&
+        !board.inCheck(board.sideToMove()) && hasNonPawnMaterial(board, board.sideToMove()) &&
+        Eval::evaluate(board) >= beta) {
+        const int R = depth > 6 ? 3 : 2;
+        ctx.stats.nullMoveTries++;
+        std::vector<Move> nullPv;
+        board.makeNullMove();
+        int score = -alphaBetaRec(board, depth - 1 - R, ply + 1, -beta, -beta + 1, nullPv, ctx,
+                                  false, false);
+        board.unmakeNullMove();
+        if (ctx.stop->load(std::memory_order_relaxed)) return 0;
+        if (score >= beta) {
+            ctx.stats.nullMoveCutoffs++;
+            // A mate found after a pass can't actually be forced: don't
+            // report or propagate it as one.
+            return score >= MATE_SCORE - MATE_PLY_THRESHOLD ? beta : score;
+        }
+    }
 
     // First move: the previous iteration's PV move while on the PV, else
     // the hash move. At PV nodes these are nearly always the same move.

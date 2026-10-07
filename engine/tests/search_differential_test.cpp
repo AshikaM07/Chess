@@ -46,6 +46,16 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using Search::ReferenceLeaves;
 
+// The features that keep the search exact (DESIGN.md, "Search (Weeks
+// 11-13)"): PVS stays on, since these tests are its correctness check, and
+// everything that prunes, reduces or extends on purpose is off.
+Search::Features exactFeatures() {
+    Search::Features f;
+    f.nullMove = false;
+    return f;
+}
+const Search::Features kExact = exactFeatures();
+
 double msBetween(Clock::time_point a, Clock::time_point b) {
     return std::chrono::duration<double, std::milli>(b - a).count();
 }
@@ -95,7 +105,7 @@ void matchesReferenceAcrossBenchPositions(Mode mode, int maxDepth) {
             Search::SearchResult ref = Search::negamaxReference(board, depth, leaves);
             auto t1 = Clock::now();
             Search::SearchResult ab =
-                Search::alphaBeta(board, depth, nullptr, nullptr, quiescence, seePruning);
+                Search::alphaBeta(board, depth, nullptr, nullptr, quiescence, seePruning, kExact);
             auto t2 = Clock::now();
             refMs += msBetween(t0, t1);
             abMs += msBetween(t1, t2);
@@ -103,11 +113,11 @@ void matchesReferenceAcrossBenchPositions(Mode mode, int maxDepth) {
             tt.clear();
             auto t4 = Clock::now();
             Search::SearchResult abTT =
-                Search::alphaBeta(board, depth, nullptr, &tt, quiescence, seePruning);
+                Search::alphaBeta(board, depth, nullptr, &tt, quiescence, seePruning, kExact);
             ttMs += msBetween(t4, Clock::now());
             tt.clear();
             Search::SearchResult idTT =
-                Search::iterativeDeepening(board, depth, &tt, quiescence, seePruning);
+                Search::iterativeDeepening(board, depth, &tt, quiescence, seePruning, kExact);
 
             for (auto [label, res] : {std::pair{"alpha-beta", &ab}, std::pair{"alpha-beta+TT", &abTT},
                                       std::pair{"iterative deepening+TT", &idTT}}) {
@@ -208,7 +218,7 @@ TEST(SearchDifferential, TextbookQuiescenceMatchesFullWidthDefinition) {
             // only runs on bench positions, which never put a stalemate or a
             // promotion inside quiescence; these positions do. (Depth 0 is
             // quiescence at the root.)
-            EXPECT_EQ(Search::alphaBeta(board, depth, nullptr, nullptr, true, false).score,
+            EXPECT_EQ(Search::alphaBeta(board, depth, nullptr, nullptr, true, false, kExact).score,
                       full.score)
                 << "engine (without SEE pruning)";
             verified++;

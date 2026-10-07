@@ -77,6 +77,9 @@ void run(int depth, const Search::Features &features) {
     std::cout << "PVS             : " << stats.nullWindowSearches << " null-window searches, "
               << pctOf(stats.reSearches, stats.nullWindowSearches) << "% re-searched"
               << (features.pvs ? "" : " (PVS off)") << "\n";
+    std::cout << "Null move       : " << stats.nullMoveTries << " tried, "
+              << pctOf(stats.nullMoveCutoffs, stats.nullMoveTries) << "% cut"
+              << (features.nullMove ? "" : " (null move off)") << "\n";
     std::cout << "TT              : " << ttStats.probes << " probes, "
               << pctOf(ttStats.hits, ttStats.probes) << "% hit, "
               << pctOf(ttStats.cutoffs, ttStats.probes) << "% cut the node off, "

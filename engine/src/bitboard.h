@@ -53,6 +53,12 @@ public:
 
     void makeMove(const Move &m);
     void unmakeMove();
+    // A "pass" for null-move pruning: flips the side to move and clears the
+    // en passant square, nothing else. Never legal in chess -- search only,
+    // and never while in check. Must be undone with unmakeNullMove(), not
+    // unmakeMove().
+    void makeNullMove();
+    void unmakeNullMove();
 
     bool isSquareAttacked(Square s, Color bySide) const;
     // Every piece of either color attacking `s`, with sliders' rays
