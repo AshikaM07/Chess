@@ -375,6 +375,104 @@ reduced.
 - **If 4b comes out flat or negative,** it's rejected and kept on a
   branch, like the eval terms that didn't pay.
 
+## Check extensions (Weeks 11-13, step 5)
+
+Decided before writing the code.
+
+**What it does:** a move that gives check is searched one ply deeper
+(the child gets `depth` instead of `depth − 1`). Checks are forcing,
+with few replies, so the extra ply is cheap. They're also where the
+horizon hides things: a mating net or a perpetual one ply past the
+search depth. With LMR, null move and futility now trimming quiet lines
+hard, this is the counterweight on the forcing ones.
+
+**Decisions:**
+- **Extend on giving check, in the move loop**, not on "being in check"
+  at node entry. It's the same tree, but it keeps the depth-0 dispatch
+  to quiescence unchanged: a check at the horizon gets a full ply of
+  evasions in the main search (with the TT and move ordering) instead
+  of quiescence's evasion search.
+- **One ply per check, capped by ply < 2 × root depth.** Without a cap,
+  a perpetual-check line never loses depth, and there's no repetition
+  detection to end it. The cap bounds every line at twice the
+  iteration's depth plus quiescence.
+- **Every check is extended, losing ones included** (no SEE filter).
+  That's the textbook version. A SEE filter is a second variable, and
+  checks that hang a piece are cheap to refute anyway.
+- **LMR already never reduces a check.** Extending them too means a
+  check is never searched shallower than the nominal depth.
+
+**Tests:**
+- **The exact differential tests** with extensions off.
+- **A mate the extension finds earlier:** a forced mate made of checks
+  that isn't found at depth N without the extension and is found with
+  it, at the same N. This is the feature's own correctness test. If it
+  doesn't find the mate, the extension isn't happening.
+- **The ply cap:** a perpetual-check position searched at depth 8
+  finishes, with a node count bounded and reported. **Planted bug:**
+  without the cap, the node count explodes or the search hits the ply
+  limit.
+- **Planted bugs:**
+  - extend every move, not just checks;
+  - extend two plies.
+
+  Judged by bench and the mate test.
+
+**Predictions:**
+- **Bench nodes up 10-40%:** the extension spends nodes, it doesn't save
+  them.
+- **Elo +5 to +30.** Smaller than the pruning steps: it's paid for in
+  depth. If it's negative, compare the depth reached; the extension may
+  cost more plies than the tactics it finds are worth at 10+0.1.
+
+## Aspiration windows (Weeks 11-13, step 6)
+
+Decided before writing the code.
+
+**What it does:** from depth 5, each iteration's root search starts
+with a narrow window around the previous iteration's score instead of
+(−∞, +∞). A narrow window cuts more, so a stable score is found more
+cheaply. If the score falls outside the window, the root fails low or
+high, and that side is widened and searched again.
+
+**Decisions:**
+- **Starts at depth 5.** Below that, scores swing a lot between
+  iterations and the searches are cheap anyway.
+- **Initial half-width δ = 25 cp.** On a fail low, alpha drops to
+  score − δ (beta stays); on a fail high, beta rises to score + δ.
+  Then δ doubles. Once δ passes 500, or the score is a mate score, that
+  side goes to infinity. Each failure widens only the side that failed.
+- **think() keeps only completed searches inside the window.** A
+  fail-low or fail-high root result is a bound, not a value. Its PV
+  isn't printed as the iteration's result, and if time runs out during a
+  re-search, the previous completed iteration's move is played, as now.
+- **Same in `iterativeDeepening()`**, so bench and the tests measure
+  exactly what play uses.
+
+**Exactness:** with every unsound feature off and no TT, a root search
+whose score lands strictly inside its window returns the same value as a
+full-window search. Fail-soft alpha-beta is exact inside the window. So
+this is an exact feature, tested exactly:
+- **New differential test:** `iterativeDeepening` with aspiration on
+  vs. off, all unsound features off, no TT, depths 5-6 on the bench
+  positions. Scores must be identical. That depth is needed because
+  aspiration doesn't start until depth 5, so the existing depth 1-4
+  tests never exercise it.
+- **With the TT, it isn't exact,** and isn't claimed to be. Different
+  windows leave different bounds in the table, and an entry from a
+  deeper transposition can change a later result. That's the usual
+  search instability, the reason the re-search loop exists.
+- **Planted bugs:**
+  - accepting a fail-high result as exact (no re-search);
+  - widening the wrong side;
+  - an off-by-one window that excludes the previous score itself.
+
+**Predictions:**
+- **Bench nodes −5 to −15%.**
+- **Re-searches** on 5-15% of iterations at depth 5+.
+- **Elo +5 to +20.** It's usually a modest gain, and smaller still when
+  null move and LMR already make most root moves cheap.
+
 ## Evaluation (Weeks 9-10): sources, order, and how an eval gets tested
 
 Decided before writing the code.
