@@ -83,6 +83,8 @@ void run(int depth, const Search::Features &features) {
     std::cout << "LMR             : " << stats.lmrReduced << " reduced, "
               << pctOf(stats.lmrReSearches, stats.lmrReduced) << "% re-searched at full depth"
               << (features.lmr ? "" : " (LMR off)") << "\n";
+    std::cout << "Reverse futility: " << stats.rfpCutoffs << " cutoffs"
+              << (features.reverseFutility ? "" : " (off)") << "\n";
     std::cout << "TT              : " << ttStats.probes << " probes, "
               << pctOf(ttStats.hits, ttStats.probes) << "% hit, "
               << pctOf(ttStats.cutoffs, ttStats.probes) << "% cut the node off, "

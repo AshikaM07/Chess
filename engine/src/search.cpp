@@ -424,9 +424,24 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
     // without searching any real move. Only inside null windows, never in
     // check, never in a king-and-pawns position for the side passing.
     const bool inCheck = board.inCheck(board.sideToMove());
-    if (ctx.features.nullMove && nullAllowed && ply > 0 && beta - alpha == 1 && depth >= 3 &&
-        !inCheck && hasNonPawnMaterial(board, board.sideToMove()) &&
-        Eval::evaluate(board) >= beta) {
+    // The static eval, for the pruning decisions below. Only they use it,
+    // and they're all limited to null-window nodes off the root and out of
+    // check, so it isn't computed anywhere else.
+    const bool pruningNode = ply > 0 && beta - alpha == 1 && !inCheck;
+    const int staticEval = pruningNode ? Eval::evaluate(board) : 0;
+
+    // Reverse futility pruning (see DESIGN.md): this close to the leaves,
+    // a position this far above beta isn't expected to come back below it
+    // in the plies left. The bound returned is the eval minus the margin.
+    // Never against a mate-score beta.
+    if (ctx.features.reverseFutility && pruningNode && depth <= 5 &&
+        std::abs(beta) < MATE_SCORE - MATE_PLY_THRESHOLD && staticEval - 80 * depth >= beta) {
+        ctx.stats.rfpCutoffs++;
+        return staticEval - 80 * depth;
+    }
+
+    if (ctx.features.nullMove && nullAllowed && pruningNode && depth >= 3 &&
+        hasNonPawnMaterial(board, board.sideToMove()) && staticEval >= beta) {
         const int R = depth > 6 ? 3 : 2;
         ctx.stats.nullMoveTries++;
         std::vector<Move> nullPv;

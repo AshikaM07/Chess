@@ -129,6 +129,8 @@ struct CutoffStats {
     // of them beat alpha anyway and were searched again at full depth.
     uint64_t lmrReduced = 0;
     uint64_t lmrReSearches = 0;
+    // Reverse futility pruning: nodes failed high on the static eval alone.
+    uint64_t rfpCutoffs = 0;
 
     CutoffStats &operator+=(const CutoffStats &o) {
         all += o.all;
@@ -139,6 +141,7 @@ struct CutoffStats {
         nullMoveCutoffs += o.nullMoveCutoffs;
         lmrReduced += o.lmrReduced;
         lmrReSearches += o.lmrReSearches;
+        rfpCutoffs += o.rfpCutoffs;
         return *this;
     }
 };
@@ -152,6 +155,7 @@ struct Features {
     bool pvs = true;
     bool nullMove = true;  // unsound: off in the exact tests
     bool lmr = true;       // unsound: off in the exact tests
+    bool reverseFutility = true;  // unsound: off in the exact tests
 };
 
 struct SearchResult {
