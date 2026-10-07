@@ -3363,3 +3363,144 @@ search:
 4 of 4 caught. The window bug fails a ply earlier here than on the bench
 positions (depth 4 there), which fits: real positions have more moves
 scoring exactly alpha.
+
+## 2026-10-08 — Check extensions: rejected without a match
+
+**Design first** (DESIGN.md, 477b47c): a move that gives check is
+searched one ply deeper while ply < 2 × root depth. The code is on
+`experiment/check-extensions` (f635a8e, bench 495,066).
+
+**Cost:** bench nodes **+44% at depth 5 and +165% at depth 7** (342,651
+→ 495,066; 1,059,105 → 2,801,824). That's far past the predicted
++10-40%. On the 1,500 game positions at depth 6 the cost is smaller,
++23%; the bench positions are check-heavy.
+
+### The ply cap: a test gap, now closed
+
+Removing the cap at first broke no test and changed bench by −0.03%. So
+before anything else, how far lines actually go (deepest main-search
+ply, new `maxPly` stat), cap on vs. off:
+
+| Positions | Depth | Cap on | Cap off | Nodes on / off |
+|---|---|---|---|---|
+| 350 (bench + game) | 5 | 12 | 13 | 2,164,952 / 2,165,753 |
+| 350 | 6 | 14 | 16 | 5,547,691 / 5,556,738 |
+| 350 | 7 | 16 | 19 | 13,430,045 / 13,425,128 |
+
+**Why removing the cap barely mattered:** a check keeps the depth, but
+the reply usually doesn't give check, so depth still falls one ply in
+two. Lines end near 2R either way (R = root depth).
+- **With the cap, there's a hard bound.** Extensions stop at ply 2R,
+  where at most R plies of depth are left, so no line goes past 3R.
+- **Without it, only cross-checks escape the bound:** a check answered
+  by a move that also checks, where neither ply loses depth. Nothing
+  else in the main search limits ply: there's no repetition detection
+  and no main-search ply guard. Quiescence stops at 128.
+
+**Positions that reach the bound:** 3,000 random K+Q+R vs. K+Q+R
+positions at depth 5:
+
+| Cap | Searches past 3R | Deepest ply |
+|---|---|---|
+| On | 0 | 13 |
+| Off | 143 | 17 (3R = 15) |
+
+**So it's a test gap, not an equivalent mutant.** Changes:
+- **New test `CheckExtensionCapBoundsEveryLine`:** 8 of those
+  positions, depths 3-5. Every line must stay ≤ 3R and under the
+  128-ply array limit.
+- **Removing the cap now fails it,** and so does extending two plies.
+- **A hard ply guard in the main search** (`ply >= kMaxPly` → static
+  eval), as quiescence already has. It never fires in normal search:
+  bench is unchanged.
+
+**The other planted bugs:**
+
+| Planted bug | Caught by |
+|---|---|
+| Extend every move | tests and bench time out (300 s each) |
+| Extend non-checks instead | tests time out; bench 292M nodes |
+| Extend two plies | the cap test; bench 14× |
+
+**Running out of the 128-ply limit isn't possible either way.** It would
+take 3R ≥ 128, i.e. a root depth over 42, and the guard covers it anyway.
+
+### Two tests changed, and the gap that left
+
+Extensions changed what two existing tests measured. In both cases it was
+the test's own setup that broke, not the thing it tests.
+- **Horizon test:** it needs the search without quiescence to oscillate.
+  Extending Qxd8+ lets that search see Kxd8, which flattens the swing.
+  It now runs with extensions off.
+- **TT mate-distance test:** with extensions, LMR and the TT together, Q
+  first reports the checking mate in 4. The quiet mate in 3 shows up only
+  at depth 10. That's a later mate, never a wrong distance (no TT: depth
+  6; extensions off or LMR off: depth 5). The test checks the TT's ply
+  adjustment, so it now runs with every tree-changing feature off.
+- **The gap:** nothing then checked mate scores with every feature on.
+  **New test `MateScoresAreRealWithEveryFeatureOn`:** Q, R, P and the
+  doubled-rook mate, depths 1-8, with one table carried through. Every
+  mate score is proved by a small independent solver: the claimed
+  mating move must force mate within the claimed plies against every
+  defence, and a claimed loss must lose within its plies. Later mates
+  pass; false ones fail.
+- **Planted TT bugs:**
+
+| TT bug | Caught by |
+|---|---|
+| No mate adjustment on probe | the new test (and the distance test) |
+| Mate adjustment sign flipped | the new test (and the distance test) |
+| No mate adjustment on store | only the distance test |
+
+  The new test misses the store bug by design: it makes mates look
+  further away, which is a later but real mate.
+
+### Keep or drop: the tactical check, one thread
+
+**Same depth:** a different move in 5 of 50 bench positions (depth 7)
+and 179 of 1,500 game positions (depth 6).
+
+**Equal effort,** 500 game positions, scored against two depth-8
+references, one with extensions and one without, so neither side gets
+the reference's bias alone ("both" = matches both):
+
+| Search | Nodes | vs. no-extension ref | vs. extension ref | Both |
+|---|---|---|---|---|
+| Off, depth 5 | 2,014,351 | 350 | 343 | 328 |
+| Off, depth 6 | 4,279,381 | 394 | 378 | 363 |
+| Off, depth 7 | 8,054,401 | 430 | 407 | 394 |
+| Extensions, depth 6 | 5,401,727 | 397 | 392 | 372 |
+| Extensions, depth 7 | 11,035,252 | 420 | 434 | 403 |
+
+- **The yardstick:** without extensions, each doubling of nodes buys
+  about +33 on "both" (+35 from depth 5 to 6, +31 from 6 to 7).
+- **At depth 6,** extensions cost 26% more nodes, which would buy about
+  +11 as plain depth. They gained +9 on "both", and +3 against the
+  no-extension reference.
+- **At depth 7,** they cost 37% more, worth about +14. They gained +9 on
+  "both", and −10 against the no-extension reference.
+- **Only the extension reference favours them** (+14, +27), and that's
+  the biased one.
+
+**Decision: rejected, no match.** The extensions don't find more than
+the same nodes spent on depth, and they cost +44% / +165% bench nodes.
+That's the rule set before the check: no suite improvement means no
+SPRT.
+
+**Kept on main from the branch** (they don't depend on extensions):
+- the `maxPly` stat;
+- the main-search ply guard;
+- `MateScoresAreRealWithEveryFeatureOn`.
+
+Main's bench is unchanged (342,651).
+
+**Running total for Weeks 11-13:**
+
+| Step | Result | Decision |
+|---|---|---|
+| PVS | +12.5 ± 11.7 | inconclusive, kept |
+| Null move | +90.9 ± 20.7 | accepted |
+| LMR | +97.9 ± 19.8 | accepted |
+| Reverse futility | +41.9 ± 11.3 | accepted |
+| Futility | +23.8 ± 11.3 | stopped by the guard, kept |
+| Check extensions | no gain at equal effort in the tactical check | rejected, no match |
