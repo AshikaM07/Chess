@@ -294,6 +294,87 @@ So a reduced move can only become best after a full-depth search agrees.
   whether reductions are hiding quiet tactical moves (quiet threats,
   quiet defences), which the move-number rule can't tell apart.
 
+## Reverse futility and futility pruning (Weeks 11-13, step 4)
+
+Decided before writing the code.
+
+**Two features, two SPRTs.** The roadmap lists them together because
+both compare the static eval against the window near the leaves. They
+prune in opposite directions, though, and either can help while the
+other hurts. So, as for every eval term: reverse futility first (4a),
+then futility on top (4b), each against the previous main.
+
+**4a. Reverse futility pruning (static null move).** At a node whose
+static eval is already far above beta, assume no reply can bring it
+back below beta in the few plies left, and fail high without searching.
+- **When:**
+  - a non-PV node (null window);
+  - not the root;
+  - not in check;
+  - depth ≤ 5;
+  - beta not a mate score;
+  - eval − 80 · depth ≥ beta.
+- **Returns eval − 80 · depth**, not the raw eval: a fail-soft bound
+  that stays honest about how sure it is.
+- **The margin, 80 cp per ply,** is about the most the opponent can
+  usually win back per ply of search without a capture sequence that
+  quiescence would have seen anyway. Untuned, like every margin here.
+- **No pawn-ending guard.** It isn't a "pass": the side to move still
+  has its moves, and the bound is about material swings. Zugzwang hurts
+  it much less than null move.
+
+**4b. Futility pruning (frontier).** At a node whose static eval is so
+far below alpha that a quiet move can't plausibly raise it enough, skip
+the quiet moves and search only captures, promotions and checks.
+- **When:**
+  - a non-PV node;
+  - not in check;
+  - depth ≤ 2;
+  - alpha not a mate score;
+  - eval + margin ≤ alpha, with margin 150 at depth 1 and 300 at depth 2.
+- **What's skipped:** quiet moves that don't give check, never the first
+  move searched. A node never ends up with no move searched at all: if
+  every move was pruned, it returns the static eval as an upper bound
+  (fail low), since nothing it skipped was expected to reach alpha.
+- **Margins:** a quiet move changes the eval mainly through PSTs and
+  mobility, rarely by more than a pawn and a half in one move (150 cp).
+  Two plies get double.
+
+**Interaction with LMR and null move:** all of them act at non-PV nodes
+near the leaves. Reverse futility fires before null move and is
+cheaper (no search at all), so it will take over some of null move's
+cutoffs at depth 3-5. That's expected, and the bench stats show the
+null-move try count dropping. Futility skips moves LMR would only have
+reduced.
+
+**Tests (each):**
+- **The exact differential tests** run with both off.
+- **Firing counts** in bench (cutoffs for 4a, moves skipped for 4b).
+- **Tactical agreement** with the feature on vs. off at fixed depth, on
+  the bench positions and the 1,500 game positions.
+- **The mate tests** still pass. With beta and alpha mate scores
+  excluded, a mating attack can't be pruned away at the bound.
+- **Planted bugs:**
+  - in check allowed;
+  - at PV nodes;
+  - the margin sign flipped;
+  - (4b) captures skipped too;
+  - (4b) the "every move pruned" case returning −infinity.
+
+  The last one should break the mate and stalemate scoring or bench.
+
+**Predictions:**
+- **4a:**
+  - bench nodes −10 to −30%;
+  - null-move tries down noticeably;
+  - Elo +5 to +25.
+- **4b:**
+  - bench nodes −5 to −20%;
+  - Elo 0 to +15, the smallest of the six: LMR already cuts most of what
+    it would skip.
+- **If 4b comes out flat or negative,** it's rejected and kept on a
+  branch, like the eval terms that didn't pay.
+
 ## Evaluation (Weeks 9-10): sources, order, and how an eval gets tested
 
 Decided before writing the code.
