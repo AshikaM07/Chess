@@ -2842,3 +2842,132 @@ aren't in doubt.
 
 All SPRTs from here on use the new book at 8 threads, with the
 throttling guard.
+
+# Weeks 11-13: search
+
+## 2026-10-07 — Principal variation search
+
+**Design first** (DESIGN.md, b333eed): non-first moves get a null window
+(alpha, alpha + 1), with a full-window re-search when the score lands
+strictly inside (alpha, beta). PVS is exact, so the existing differential
+tests are its correctness test, unchanged. A `Search::Features` struct now
+holds the per-feature switches, so the exact tests can turn the unsound
+features off as they arrive.
+
+**Correctness** (4e2bb65):
+- **The differential tests all pass with PVS on.** That's static leaves
+  at depths 1-4, quiescence and quiescence+SEE at depths 1-2, each with
+  and without the TT and through iterative deepening: the same score
+  as the reference in all 150 searches per depth.
+- **4/4 planted bugs caught** by the static-leaves test:
+
+| Planted bug | First failure |
+|---|---|
+| No re-search | depth 3 |
+| Re-search with the null window again | depth 3 |
+| Re-search only on score ≥ beta | depth 3 |
+| Null window (alpha − 1, alpha) | depth 4 |
+
+  The last one survives to depth 4 because it's still a one-point
+  window. It's only wrong when a move scores exactly alpha.
+
+**Bench** (`bench N -pvs` turns it off in the same binary):
+
+| Depth | PVS off | PVS on | Change | Re-searched |
+|---|---|---|---|---|
+| 5 | 3,067,696 | 2,444,624 | −20.3% | 1.9% |
+| 6 | 11,914,020 | 9,267,137 | −22.2% | 1.7% |
+| 7 | 41,523,881 | 35,468,880 | −14.6% | 1.7% |
+
+Both node predictions held: a 10-30% saving, and under 10% re-searched.
+The saving doesn't grow with depth the way I wrote it would: depth 7
+saves less than depth 5 or 6. Not chased further. Null move and LMR
+change the tree far more and build on these null windows, so their
+numbers are the ones that matter.
+
+**SPRT:** **stopped on request at 1,360 games: inconclusive, kept.**
+
+| Elo | LLR | LOS | W / L / D | Pentanomial (0-2) | Time losses |
+|---|---|---|---|---|---|
+| +12.5 ± 11.7 | 0.97 of 2.94 | 98.2% | 387 / 338 / 635 | 23, 141, 320, 156, 40 | 0 |
+
+The match was paused once by the throttling guard and resumed (next
+entry). Search depth by block:
+
+| Games | 0-499 | 500-999 | 1,000-1,369 |
+|---|---|---|---|
+| Depth | 6.42 | 6.68 | 7.01 |
+| Time per move | 0.198 s | 0.196 s | 0.196 s |
+
+So no throttling: depth rose rather than fell. In the resumed part, the
+base engine's in-game speed held at 821k nps against an 859k baseline.
+
+**Kept under the inconclusive rule:** the midpoint is positive and the
+95% interval (+0.8 to +24.2) lies entirely above zero. It didn't reach
+the [0, 5] acceptance bound in the games played. The size sits at the
+low end of the +10 to +35 prediction, as expected from a 15-22% node
+saving.
+
+**Why stopped rather than run to a decision:** PVS is exact, so it can't
+be wrong, only small. Null move and LMR, the next two features, are
+built on its null windows, and their SPRTs are where the machine time
+pays. Stopped together with the cool-down before the null-move SPRT.
+
+## 2026-10-07 — The throttling guard stopped a healthy match
+
+The PVS SPRT was aborted by the throttling guard at game 1,005:
+
+| Sample | Bench nps | Share of baseline |
+|---|---|---|
+| Baseline (game 52) | 1,893,639 | 100% |
+| Game 506 | 960,455 | 50% |
+| Game 1,005 | 1,201,604 | 63% |
+
+**But the games hadn't slowed:**
+
+| Games | Depth | Time per move |
+|---|---|---|
+| 0-499 | 6.42 | 0.198 s |
+| 500-999 | 6.68 | 0.196 s |
+
+There were no time losses, the power scheme was still Performance, and an
+idle bench right after read 2.13M nps.
+
+**Two causes:**
+- **My mistake, the first low sample:** I was running builds, the
+  differential tests and best-move comparisons alongside the match, and
+  the guard's bench competed with them. From now on, nothing else runs
+  during a match.
+- **The guard measuring the wrong thing, the second:** nothing else was
+  running by then. This CPU (i7-13650HX) has 6 performance cores with
+  hyperthreading and 8 efficiency cores. With 8 match threads busy, a
+  one-off 1.5 s bench gets whatever is free, often an efficiency core or
+  the busy twin of a hyperthreaded core, at roughly 50-65% speed. The
+  sample measured where it landed, not the machine.
+
+**Fix** (ad9ed5e): the guard keeps the same rule (a baseline after 50
+games, a sample every 500, abort after two consecutive samples more than
+10% low), but samples the **base engine's own in-game nodes/second**,
+from per-move node counts that fastchess now writes to the PGN
+(`tools/match_nps.py`).
+- The base engine never changes during a run, so its in-game speed is
+  exactly what throttling would show up in.
+- Averaging over thousands of moves cancels out where each one was
+  scheduled.
+- The depth-by-block report stays as the after-match check.
+
+**The match was resumed, not restarted.** fastchess saved its state
+(1,000 games: 287 wins, 248 losses, 465 draws) in config.json, and
+`SPRT_RESUME=1` continues from it with the same engines, bounds and
+book. The first 1,000 games are valid by the depth table above, so
+discarding them would have thrown away 1.5 hours of clean data. The
+resumed part's guard baseline comes from its own first 50 games, since
+the earlier games had no node counts.
+
+**Also noticed: there's no repetition detection in search.** fastchess
+warned 208 times in the first 1,000 games that an engine's PV continued
+past a threefold repetition. The engine can't see a repetition draw
+coming, either to claim it when worse or avoid it when better. That's not
+in Weeks 11-13; it's flagged for after them. It's also why null move must
+count as irreversible once repetition detection exists (DESIGN.md, null
+move).
