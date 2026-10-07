@@ -488,6 +488,18 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
                (mv == ctx.killers[ply][0] || mv == ctx.killers[ply][1]);
     };
 
+    // Futility pruning (see DESIGN.md): one or two plies from the
+    // horizon, with the static eval so far below alpha that a quiet move
+    // isn't expected to make up the difference, quiet moves that don't
+    // give check are skipped. Never the first move searched.
+    constexpr int kFutilityMargin[3] = {0, 150, 300};
+    const bool futilityNode = ctx.features.futility && pruningNode && depth <= 2 &&
+                              std::abs(alpha) < MATE_SCORE - MATE_PLY_THRESHOLD &&
+                              staticEval + kFutilityMargin[depth] <= alpha;
+    const int futilityValue = futilityNode ? staticEval + kFutilityMargin[depth] : 0;
+    bool futilityPrunedAny = false;
+    int movesSearched = 0;
+
     int best = -INFINITY_SCORE;
     std::vector<Move> childPv;
     int plainQuietsSearched = 0;  // non-killer quiet moves searched so far at this node
@@ -495,6 +507,14 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
         const Move &m = moves[i];
         bool childOnPv = pvMoveFound && i == 0;
         board.makeMove(m);
+        if (futilityNode && movesSearched > 0 && isQuiet(m) &&
+            !board.inCheck(board.sideToMove())) {
+            board.unmakeMove();
+            ctx.stats.futilityPruned++;
+            futilityPrunedAny = true;
+            continue;
+        }
+        movesSearched++;
         auto searchChild = [&](int childDepth, int lo, int hi) {
             return -alphaBetaRec(board, childDepth, ply + 1, -hi, -lo, childPv, ctx, childOnPv);
         };
@@ -576,6 +596,9 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
         }
         if (isQuiet(m) && !isKillerHere(m)) plainQuietsSearched++;
     }
+    // A skipped move could have scored up to eval + margin (still at most
+    // alpha), so the node's fail-low bound can't be lower than that.
+    if (futilityPrunedAny && best < futilityValue) best = futilityValue;
 
     if (ctx.tt) {
         // Fail-soft: `best` is the exact value if it landed inside the

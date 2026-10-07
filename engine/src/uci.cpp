@@ -146,6 +146,7 @@ void loop() {
                 if (tok == "-null") features.nullMove = false;
                 if (tok == "-lmr") features.lmr = false;
                 if (tok == "-rfp") features.reverseFutility = false;
+                if (tok == "-futility") features.futility = false;
             }
             Bench::run(depth, features);
         } else if (cmd == "d") {
