@@ -136,9 +136,10 @@ while kill -0 "$FASTCHESS_PID" 2>/dev/null; do
     # then be resumed with SPRT_RESUME=1 once the plan is fixed.
     if [ "${SPRT_ALLOW_BATTERY:-0}" != "1" ] && command -v powershell.exe >/dev/null 2>&1; then
         SCHEME_NOW="$(powershell.exe -NoProfile -Command "powercfg /getactivescheme" 2>/dev/null |
-                      tr -d '' || true)"
+                      tr -d '\r' || true)"
         if [ -n "$SCHEME_NOW" ] && ! echo "$SCHEME_NOW" | grep -q "(Performance)"; then
-            echo "ABORT: power scheme changed mid-run: $SCHEME_NOW"                  "-- fix it, then resume with SPRT_RESUME=1."
+            echo "ABORT: power scheme changed mid-run: $SCHEME_NOW" \
+                 "-- fix it, then resume with SPRT_RESUME=1."
             kill "$FASTCHESS_PID" 2>/dev/null || true
             ABORTED=1
             break
