@@ -118,6 +118,105 @@ reference score.
   check whether the re-search rate is high (bad ordering at non-PV
   nodes) or the TT is losing PV entries to null-window bounds.
 
+## Null-move pruning (Weeks 11-13, step 2)
+
+Decided before writing the code.
+
+**What it does:** before searching any moves at a node, let the side to
+move pass. If the opponent, given a free move, still can't bring the
+score below beta in a reduced-depth search, the real position (where
+the side to move gets to move) is almost certainly at least as good, so
+the node fails high without searching a single real move. The
+assumption is that having the move is worth something. That's wrong in
+**zugzwang**, where every legal move makes things worse and passing
+would be the best "move". Then null move prunes a node that should fail
+low.
+
+**When it's tried (all must hold):**
+- **Not at the root, and not at a PV node** (only where beta = alpha + 1,
+  i.e. inside PVS's null windows). PV nodes are few, and exact values
+  there are what the PV is made of.
+- **Not in check.** Passing while in check is illegal, and the position
+  would have nothing in common with a real one.
+- **Depth ≥ 3**, so the reduced search has at least one ply before
+  quiescence.
+- **Not right after another null move.** Two passes in a row would just
+  be the same position searched shallower.
+- **Static eval ≥ beta.** If the side to move is already below beta,
+  passing is very unlikely to keep it above. This is the usual cheap
+  filter, and it saves the null search where it would almost always fail.
+- **The side to move has a knight, bishop, rook or queen.** This is
+  the zugzwang guard the roadmap asks for. Zugzwang decides most pawn
+  endings (opposition, triangulation, the trébuchet), and with only king
+  and pawns there's almost never a spare tempo move. With a piece there
+  usually is one, so passing is a fair approximation. The guard checks
+  the side that passes, since that's the side whose zugzwang matters.
+  No verification search for the remaining zugzwang cases (e.g. some
+  rook endings): it's a second mechanism with its own cost, and the
+  pawn-ending guard covers the common case.
+
+**Reduction: R = 2, or 3 at depth > 6** (Heinz's adaptive null move).
+After PVS, games reach roughly 7 plies, so both values are in play. A
+fixed R = 3 at depth 3-6 would drop the null search straight into
+quiescence (depth 0) and miss shallow threats. Week 15 or later can
+tune it.
+
+**The null search:** depth − 1 − R, window (−beta, −beta + 1), the
+opponent to move, en passant square cleared.
+- **If it returns ≥ beta, the node returns that score**, except a mate
+  score, which is clamped to beta. A "mate" found after a pass isn't a
+  mate that can actually be forced, so it mustn't be reported or
+  stored as one.
+- **No TT store for the null cutoff.** The node returns before it has a
+  best move, and storing a lower bound with no move is a decision to
+  measure later, not to mix into this one.
+
+**Board support:** `BitBoard::makeNullMove()` and `unmakeNullMove()`
+flip the side to move, clear the en passant square, update the hash
+incrementally, and push and pop the undo record like a real move.
+Everything else (pieces, castling rights, clocks) is untouched.
+
+**No repetition detection yet.** The search doesn't detect repetitions
+at all, so null moves can't create false repetitions. When repetition
+detection arrives, a null move must count as an irreversible move (no
+repetition across it).
+
+**Tests:**
+- **Null move on the board:** the incremental hash equals the
+  from-scratch hash and the hash of the same FEN with the side flipped
+  and en passant cleared; unmake restores the FEN and hash exactly,
+  including from a position with an en passant square.
+- **The exact differential tests** run with null move off (it can't
+  match a full-width search at fixed depth). With it on, they're
+  expected to differ somewhere, and how often is reported, not asserted.
+- **Zugzwang test:** pawn endings where the side to move is in zugzwang
+  (found by searching for positions where an unguarded null move
+  changes the score). With the guard, the search gives the same score
+  with null move on and off. **Planted bug:** removing the pawn-only
+  guard must make this test fail. If no such position can be found,
+  the guard is untestable and that's logged, not assumed.
+- **Mate positions:** the existing mate-in-N tests still pass with null
+  move on (a mate threat is exactly what a pass reveals, so they should).
+- **Tactical agreement:** best move with null move on vs. off at fixed
+  depth on the bench positions, reported as a rate. Disagreements aren't
+  bugs, but a low rate (under ~70%) would be checked by hand.
+- **More planted bugs:** null search with the full window (−beta,
+  −alpha) at PV nodes; no reduction (R = 0); null move allowed in
+  check. These are checked against the tests above and the bench node
+  count, since none of them changes an exact test.
+
+**Predictions:**
+- **Bench nodes (depth 5): −30 to −60%**, and a larger saving at depth
+  7, since the reduction pays more with depth.
+- **Null-move cutoff rate:** most tried null moves cut (well over half),
+  because the eval ≥ beta filter selects nodes that are already winning.
+- **Elo: +30 to +90** on [0, 5]. This is usually the largest single
+  search gain after alpha-beta and the TT, because it cuts whole subtrees
+  at the many nodes where one side is clearly ahead. If it's under +15,
+  check how often it fires (the guards may be too strict) and the
+  zugzwang mechanism in losses: lost pawn endings that the engine
+  without null move held.
+
 ## Evaluation (Weeks 9-10): sources, order, and how an eval gets tested
 
 Decided before writing the code.
