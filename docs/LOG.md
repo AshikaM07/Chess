@@ -3066,3 +3066,74 @@ power-limit cycling that Windows doesn't log is the likeliest.
   coarse for a match that finishes in 30 minutes, when a dip lasts ~250
   games. Raised for a decision (proposed: sample every 100 games), not
   changed.
+
+## 2026-10-07 — Late move reductions: +97.9, accepted
+
+**Design first** (DESIGN.md, 905dae0):
+- **Which moves:** quiet moves from move 4 onward. Never a capture,
+  promotion or killer; never in check or giving check.
+- **How much:** R = ⌊0.75 + ln(depth) · ln(move number) / 2.25⌋, with
+  the reduced depth kept at 1 or more.
+- **Re-search ladder:** reduced null-window search; then full depth,
+  null window; then the PVS full-window re-search.
+
+**Correctness** (3d8cf16, from branch `lmr`):
+- The exact differential tests pass with LMR off.
+- The fast tier passes with it on, mate tests included.
+
+**Bench:** **553,864 nodes at depth 5 against null move's 2,009,115
+(−72%)**. Only 0.3% of the 14,180 reduced moves needed the full-depth
+re-search.
+
+Both predictions were too conservative: −20 to −50% nodes, and under 15%
+re-searched. With 99% of interior cutoffs on the first move, late quiet
+moves almost never beat alpha, so the reductions almost never have to be
+undone.
+
+**Tactical check** (one thread, before the SPRT, as asked):
+
+| Check | Result |
+|---|---|
+| Same depth, bench positions (depth 7) | same move in 46 of 50, 84% fewer nodes |
+| Same depth, 1,500 game positions (depth 6) | same move in 1,109 (73.9%), 82% fewer nodes; just above the 70% line for hand checks |
+| The 391 disagreements, judged by no-LMR at depth 8 | sides with no-LMR 203 times, LMR 76, neither 112 |
+| Equal effort, 500 game positions: LMR depth 8 (28.3M nodes) vs no-LMR depth 6 (38.0M) | LMR matches the depth-8 reference in 368, no-LMR in 350 |
+
+At equal depth, LMR is effectively shallower and loses, as expected. With
+fewer nodes it agrees with the deeper search more often. Caveat: LMR at
+depth 8 shares the reference's nominal depth, which may flatter it a little.
+
+**SPRT** (8 threads, 500-position book, [0, 5]): **H1 accepted at 594
+games, +97.9 ± 19.8.**
+
+| Elo | nElo | LLR | W / L / D | Pentanomial (0-2) | Time losses | Wall time |
+|---|---|---|---|---|---|---|
+| +97.9 ± 19.8 | +145.4 ± 27.9 | 2.96 | 225 / 62 / 307 | 3, 33, 108, 104, 49 | 0 | 24 min |
+
+- **Machine steady:** the base engine's in-game speed stayed at
+  1.05-1.14M nps in every 50-game block (baseline 1.10M; the guard's
+  sample at game 503 read 100%).
+
+**Outside the +20 to +60 prediction, so checked before accepting:**
+- **Harness:**
+  - both engines used the same time per move (0.189 s and 0.195 s);
+  - no time losses;
+  - the base is the null-move binary that had just beaten PVS by +91.
+- **Mechanism:** at the same time per move, **LMR searched 11.98 plies
+  on average against 8.40**, 3.6 plies deeper. A gain of about +100 is
+  what that much extra depth buys at this level, so the result is the
+  depth showing up.
+- **Why the prediction was wrong:** it assumed that at today's depths
+  most reductions would be a single ply, and it was written before the
+  bench showed −72%. The node count, not the reduction size, was the
+  better guide.
+- **The nominal depth flatters LMR,** since its depth-12 search isn't a
+  full-width depth 12. The Elo is the real measure.
+
+**Running total for Weeks 11-13:**
+
+| Step | Result | Decision |
+|---|---|---|
+| PVS | +12.5 ± 11.7 | inconclusive, kept |
+| Null move | +90.9 ± 20.7 | accepted |
+| LMR | +97.9 ± 19.8 | accepted |
