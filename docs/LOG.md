@@ -3241,3 +3241,73 @@ base engine's in-game speed per 100 games, in thousands of nps:
 | Null move | +90.9 ± 20.7 | accepted |
 | LMR | +97.9 ± 19.8 | accepted |
 | Reverse futility | +41.9 ± 11.3 | accepted |
+
+## 2026-10-07 — Futility pruning: stopped by the throttle guard at ~980 games, kept
+
+**Design first** (DESIGN.md, d18d1c4, with reverse futility):
+- **When:** depth ≤ 2 at a non-PV node, not in check, alpha not a mate
+  score, and static eval + margin ≤ alpha (margin 150 at depth 1, 300 at
+  depth 2).
+- **What's skipped:** quiet moves that don't give check, never the first
+  move searched.
+- **One change from the note:** a node that skipped any move fails low at
+  no less than eval + margin. A skipped move could have scored up to
+  that, so a lower upper bound would be wrong. The note had a "returns
+  the static eval" rule for a node with every move pruned, but the first
+  move is never pruned, so that case can't occur.
+
+**Correctness** (04750cd, from branch `futility`):
+- **The exact differential tests pass with futility off.**
+- **Planted bugs:** only one is caught by a test.
+
+| Planted bug | Caught by |
+|---|---|
+| Margin sign flipped | the horizon test and a history test |
+| Captures skipped too | nothing: bench −6.8% |
+| First move pruned too | nothing: bench −0.006% |
+| Fail-low bound not raised | nothing: bench identical |
+| Allowed at PV nodes | nothing: bench −0.2% |
+
+  The fail-low bound changes no node count at depth 5 because the
+  parent sees a fail low either way. It only matters through stored TT
+  bounds, which nothing here tests.
+
+**Bench** (`bench N -futility` turns it off):
+
+| Depth | Futility off | Futility on | Change |
+|---|---|---|---|
+| 5 | 377,481 | 342,651 | −9.2% |
+| 7 | 1,260,008 | 1,059,105 | −15.9% |
+
+Inside the predicted −5 to −20%.
+
+**Tactical agreement:** the same move as without it in **50 of 50 bench
+positions (depth 7) and 1,500 of 1,500 game positions (depth 6)**, with
+16% fewer nodes. At fixed depth it never changed the move.
+
+**SPRT** (vs. reverse futility, [0, 5]): **stopped by the throttle guard
+at ~980 games, kept.**
+
+| Elo | nElo | LLR | W / L / D | Pentanomial (0-2) | Time losses |
+|---|---|---|---|---|---|
+| +23.8 ± 11.3 | +46.0 ± 21.8 | 1.74 of 2.94 | 179 / 112 / 687 | 3, 82, 260, 133, 11 | 0 |
+
+- **The guard stopped it at game 1,003:** two samples in a row more than
+  10% below its cool-machine baseline (76% and 75%).
+- **The SPRT hadn't decided,** but the 95% interval (+12.5 to +35.1)
+  already excludes zero. So it's kept under the inconclusive rule, on
+  the user's decision, not resumed.
+- **Above the predicted 0 to +15.**
+- **Mechanism:** at equal time (0.194 s per move each), the new engine
+  searched 11.90 plies on average against 11.56.
+- **Speed:** depth was steady by 500-game block (11.76, 11.72).
+
+**Running total for Weeks 11-13:**
+
+| Step | Result | Decision |
+|---|---|---|
+| PVS | +12.5 ± 11.7 | inconclusive, kept |
+| Null move | +90.9 ± 20.7 | accepted |
+| LMR | +97.9 ± 19.8 | accepted |
+| Reverse futility | +41.9 ± 11.3 | accepted |
+| Futility | +23.8 ± 11.3 | stopped by the guard, kept |
