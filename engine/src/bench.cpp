@@ -87,6 +87,9 @@ void run(int depth, const Search::Features &features) {
               << (features.reverseFutility ? "" : " (off)") << "\n";
     std::cout << "Futility        : " << stats.futilityPruned << " moves skipped"
               << (features.futility ? "" : " (off)") << "\n";
+    std::cout << "Aspiration      : " << stats.aspirationSearches << " windowed root searches, "
+              << stats.aspirationFailLow << " failed low, " << stats.aspirationFailHigh
+              << " failed high" << (features.aspiration ? "" : " (off)") << "\n";
     std::cout << "TT              : " << ttStats.probes << " probes, "
               << pctOf(ttStats.hits, ttStats.probes) << "% hit, "
               << pctOf(ttStats.cutoffs, ttStats.probes) << "% cut the node off, "

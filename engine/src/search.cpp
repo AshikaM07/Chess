@@ -617,6 +617,41 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
     return best;
 }
 
+// One iteration's root search (see DESIGN.md, aspiration windows). From
+// depth 5, it starts with a window of +-25 around the previous iteration's
+// score; a result on or outside the window is only a bound, so that side is
+// widened (score -+ delta, delta doubling; past 500, or for a mate score,
+// all the way to infinity) and the root searched again. Returns the score
+// of the last search, which lands strictly inside its window unless the
+// search was stopped. `pv` is that search's principal variation.
+int searchRoot(BitBoard &board, int depth, int prevScore, std::vector<Move> &pv,
+               SearchContext &ctx) {
+    constexpr int kStartDepth = 5;
+    constexpr int kInitialDelta = 25;
+    constexpr int kMaxDelta = 500;
+    auto isMate = [](int s) { return std::abs(s) > MATE_SCORE - MATE_PLY_THRESHOLD; };
+    if (!ctx.features.aspiration || depth < kStartDepth || isMate(prevScore)) {
+        return alphaBetaRec(board, depth, 0, -INFINITY_SCORE, INFINITY_SCORE, pv, ctx, true);
+    }
+    int delta = kInitialDelta;
+    int alpha = prevScore - delta, beta = prevScore + delta;
+    ctx.stats.aspirationSearches++;
+    while (true) {
+        int score = alphaBetaRec(board, depth, 0, alpha, beta, pv, ctx, true);
+        if (ctx.stop->load(std::memory_order_relaxed)) return score;
+        if (score <= alpha && alpha > -INFINITY_SCORE) {
+            ctx.stats.aspirationFailLow++;
+            alpha = (delta > kMaxDelta || isMate(score)) ? -INFINITY_SCORE : score - delta;
+        } else if (score >= beta && beta < INFINITY_SCORE) {
+            ctx.stats.aspirationFailHigh++;
+            beta = (delta > kMaxDelta || isMate(score)) ? INFINITY_SCORE : score + delta;
+        } else {
+            return score;
+        }
+        delta *= 2;
+    }
+}
+
 // Reserved out of every budget for the unwind back to think()'s loop plus
 // formatting and flushing "bestmove" -- without it, the internal deadline
 // and the GUI's deadline are the same clock read used twice, and there's
@@ -704,7 +739,7 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, Transp
 
         std::vector<Move> pv;
         ctx.prevPv = bestPv;
-        int score = alphaBetaRec(board, depth, 0, -INFINITY_SCORE, INFINITY_SCORE, pv, ctx, true);
+        int score = searchRoot(board, depth, bestScore, pv, ctx);
 
         if (stop.load(std::memory_order_relaxed)) {
             // Aborted partway through this depth (time up, or an explicit
@@ -805,7 +840,7 @@ SearchResult iterativeDeepening(BitBoard board, int depth, TranspositionTable *t
     for (int d = 1; d <= depth; d++) {
         std::vector<Move> pv;
         ctx.prevPv = bestPv;
-        result.score = alphaBetaRec(board, d, 0, -INFINITY_SCORE, INFINITY_SCORE, pv, ctx, true);
+        result.score = searchRoot(board, d, result.score, pv, ctx);
         bestPv = pv;
         if (bestPv.empty()) break;
     }

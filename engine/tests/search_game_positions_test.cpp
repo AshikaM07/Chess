@@ -149,3 +149,44 @@ TEST(SearchGamePositions, PvsOnAndOffAgreeAtDepth5) {
                 static_cast<unsigned long long>(offNodes),
                 offNodes ? 100.0 * (1.0 - static_cast<double>(onNodes) / offNodes) : 0.0);
 }
+
+// Aspiration windows (Weeks 11-13) are exact without a TT: a root search
+// whose score lands strictly inside its window returns the same value as a
+// full-window one, and every result on or outside the window is searched
+// again. So with every tree-changing feature off and no TT, iterative
+// deepening must return identical scores with aspiration on and off. The
+// windows start at depth 5, so the depth 1-4 tests never exercise them.
+// With a TT the claim isn't made: different windows leave different bounds
+// in the table (DESIGN.md).
+TEST(SearchGamePositions, AspirationOnAndOffAgreeWithoutTT) {
+    std::vector<std::string> fens = gamePositions();
+    ASSERT_EQ(fens.size(), 300u);
+    Search::Features on = exactFeatures(), off = exactFeatures();
+    on.aspiration = true;
+    off.aspiration = false;
+    for (int depth = 5; depth <= 6; depth++) {
+        // Depth 6 on the first 100 positions only, to keep the slow tier quick.
+        const size_t count = depth == 5 ? fens.size() : 100;
+        uint64_t onNodes = 0, offNodes = 0, windows = 0, fails = 0;
+        for (size_t i = 0; i < count; i++) {
+            SCOPED_TRACE("depth " + std::to_string(depth) + " game position " + std::to_string(i) +
+                         ": " + fens[i]);
+            BitBoard board;
+            ASSERT_TRUE(board.setFromFEN(fens[i]));
+            Search::SearchResult a = Search::iterativeDeepening(board, depth, nullptr, true, true, on);
+            Search::SearchResult b = Search::iterativeDeepening(board, depth, nullptr, true, true, off);
+            ASSERT_EQ(a.score, b.score);
+            onNodes += a.nodes;
+            offNodes += b.nodes;
+            windows += a.stats.aspirationSearches;
+            fails += a.stats.aspirationFailLow + a.stats.aspirationFailHigh;
+        }
+        EXPECT_GT(windows, 0u) << "aspiration never ran: the test exercises nothing";
+        std::printf("[game positions] depth %d, no TT: aspiration on == off on %zu positions "
+                    "(%llu vs %llu nodes; %llu windows, %llu fail-lows/highs)\n",
+                    depth, count, static_cast<unsigned long long>(onNodes),
+                    static_cast<unsigned long long>(offNodes),
+                    static_cast<unsigned long long>(windows), static_cast<unsigned long long>(fails));
+        std::fflush(stdout);
+    }
+}

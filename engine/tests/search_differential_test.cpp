@@ -237,3 +237,25 @@ TEST(SearchDifferential, TextbookQuiescenceMatchesFullWidthDefinition) {
         EXPECT_GE(verified, depth <= 1 ? 16 : 8) << "too few positions verified at depth " << depth;
     }
 }
+
+// Aspiration windows on the bench positions, depths 5-6: with every
+// tree-changing feature off and no TT, identical scores with aspiration on
+// and off (see search_game_positions_test.cpp for why that's exact).
+TEST(SearchDifferential, AspirationOnAndOffAgreeWithoutTT) {
+    Search::Features on = kExact, off = kExact;
+    on.aspiration = true;
+    off.aspiration = false;
+    uint64_t windows = 0;
+    for (int depth = 5; depth <= 6; depth++) {
+        for (size_t i = 0; i < kBenchPositions.size(); i++) {
+            SCOPED_TRACE("depth " + std::to_string(depth) + " position " + std::to_string(i));
+            BitBoard board;
+            ASSERT_TRUE(board.setFromFEN(kBenchPositions[i]));
+            Search::SearchResult a = Search::iterativeDeepening(board, depth, nullptr, true, true, on);
+            Search::SearchResult b = Search::iterativeDeepening(board, depth, nullptr, true, true, off);
+            ASSERT_EQ(a.score, b.score);
+            windows += a.stats.aspirationSearches;
+        }
+    }
+    EXPECT_GT(windows, 0u);
+}

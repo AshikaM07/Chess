@@ -136,6 +136,11 @@ struct CutoffStats {
     uint64_t futilityPruned = 0;
     // Deepest ply the main search (not quiescence) reached.
     int maxPly = 0;
+    // Aspiration windows: root searches started with a narrow window, and
+    // how many times one failed low or high and had to be searched again.
+    uint64_t aspirationSearches = 0;
+    uint64_t aspirationFailLow = 0;
+    uint64_t aspirationFailHigh = 0;
 
     CutoffStats &operator+=(const CutoffStats &o) {
         all += o.all;
@@ -149,6 +154,9 @@ struct CutoffStats {
         rfpCutoffs += o.rfpCutoffs;
         futilityPruned += o.futilityPruned;
         maxPly = std::max(maxPly, o.maxPly);
+        aspirationSearches += o.aspirationSearches;
+        aspirationFailLow += o.aspirationFailLow;
+        aspirationFailHigh += o.aspirationFailHigh;
         return *this;
     }
 };
@@ -164,6 +172,7 @@ struct Features {
     bool lmr = true;       // unsound: off in the exact tests
     bool reverseFutility = true;  // unsound: off in the exact tests
     bool futility = true;         // unsound: off in the exact tests
+    bool aspiration = true;       // exact without a TT; see DESIGN.md
 };
 
 struct SearchResult {
