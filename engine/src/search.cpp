@@ -215,6 +215,8 @@ struct SearchContext {
     // per game; bench and the tests pass a fresh one per search.
     History *history = nullptr;
     Features features;
+    // The current iteration's depth, for the check-extension cap.
+    int rootDepth = 0;
 };
 
 bool isQuiet(const Move &m) { return !m.isCapture() && !m.isPromotion(); }
@@ -386,6 +388,11 @@ int lmrReduction(int depth, int moveNumber) {
 int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::vector<Move> &pv,
                   SearchContext &ctx, bool onPv, bool nullAllowed = true) {
     pv.clear();
+    if (ply > ctx.stats.maxPly) ctx.stats.maxPly = ply;
+    // A hard limit, as quiescence has: the check-extension cap already
+    // bounds every line at 3 x the root depth, but nothing else in the main
+    // search does (no repetition detection), and per-ply arrays stop here.
+    if (ply >= kMaxPly) return Eval::evaluate(board);
     if (depth == 0 && ctx.quiescence) return quiescence(board, ply, alpha, beta, ctx);
 
     if ((++g_nodeCount & 0x3FF) == 0 &&
@@ -507,21 +514,29 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
         const Move &m = moves[i];
         bool childOnPv = pvMoveFound && i == 0;
         board.makeMove(m);
-        if (futilityNode && movesSearched > 0 && isQuiet(m) &&
-            !board.inCheck(board.sideToMove())) {
+        const bool givesCheck = board.inCheck(board.sideToMove());
+        if (futilityNode && movesSearched > 0 && isQuiet(m) && !givesCheck) {
             board.unmakeMove();
             ctx.stats.futilityPruned++;
             futilityPrunedAny = true;
             continue;
         }
         movesSearched++;
+        // Check extension (see DESIGN.md): a checking move is searched one
+        // ply deeper, as long as the line is shorter than twice the
+        // iteration's depth -- without that cap a perpetual check would
+        // never lose depth.
+        const int extension =
+            ctx.features.checkExtensions && givesCheck && ply < 2 * ctx.rootDepth ? 1 : 0;
+        if (extension) ctx.stats.checkExtensions++;
+        const int newDepth = depth - 1 + extension;
         auto searchChild = [&](int childDepth, int lo, int hi) {
             return -alphaBetaRec(board, childDepth, ply + 1, -hi, -lo, childPv, ctx, childOnPv);
         };
         auto stopped = [&] { return ctx.stop->load(std::memory_order_relaxed); };
         int score;
         if (i == 0) {
-            score = searchChild(depth - 1, alpha, beta);
+            score = searchChild(newDepth, alpha, beta);
         } else {
             // PVS: a later move only has to be shown no better than alpha,
             // which a null window does more cheaply (see DESIGN.md). At a
@@ -529,11 +544,10 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
             const int narrowBeta = ctx.features.pvs ? alpha + 1 : beta;
             // LMR: a late quiet move is first searched shallower. Never a
             // capture, promotion or killer, never in check or giving check;
-            // the reduced depth stays at least 1. The check test is last:
-            // it's the only condition that costs anything.
+            // the reduced depth stays at least 1.
             int reduction = 0;
             if (ctx.features.lmr && depth >= 3 && i >= 3 && !inCheck && isQuiet(m) &&
-                !isKillerHere(m) && !board.inCheck(board.sideToMove())) {
+                !isKillerHere(m) && !givesCheck) {
                 reduction = std::min(lmrReduction(depth, static_cast<int>(i) + 1), depth - 2);
             }
             if (narrowBeta != beta) ctx.stats.nullWindowSearches++;
@@ -544,16 +558,16 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
                 // before it can count.
                 if (score > alpha && !stopped()) {
                     ctx.stats.lmrReSearches++;
-                    score = searchChild(depth - 1, alpha, narrowBeta);
+                    score = searchChild(newDepth, alpha, narrowBeta);
                 }
             } else {
-                score = searchChild(depth - 1, alpha, narrowBeta);
+                score = searchChild(newDepth, alpha, narrowBeta);
             }
             // PVS: beat alpha without reaching beta -- its real value is
             // needed, so search it again with the full window.
             if (narrowBeta != beta && score > alpha && score < beta && !stopped()) {
                 ctx.stats.reSearches++;
-                score = searchChild(depth - 1, alpha, beta);
+                score = searchChild(newDepth, alpha, beta);
             }
         }
         board.unmakeMove();
@@ -700,6 +714,7 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, Transp
 
         std::vector<Move> pv;
         ctx.prevPv = bestPv;
+        ctx.rootDepth = depth;
         int score = alphaBetaRec(board, depth, 0, -INFINITY_SCORE, INFINITY_SCORE, pv, ctx, true);
 
         if (stop.load(std::memory_order_relaxed)) {
@@ -801,6 +816,7 @@ SearchResult iterativeDeepening(BitBoard board, int depth, TranspositionTable *t
     for (int d = 1; d <= depth; d++) {
         std::vector<Move> pv;
         ctx.prevPv = bestPv;
+        ctx.rootDepth = d;
         result.score = alphaBetaRec(board, d, 0, -INFINITY_SCORE, INFINITY_SCORE, pv, ctx, true);
         bestPv = pv;
         if (bestPv.empty()) break;
@@ -831,6 +847,7 @@ SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering,
     ctx.features = features;
     const TTStats ttBefore = tt ? tt->stats : TTStats{};
     if (rootOrdering) ctx.prevPv.push_back(*rootOrdering);
+    ctx.rootDepth = depth;
     int score = alphaBetaRec(board, depth, 0, -INFINITY_SCORE, INFINITY_SCORE, pv, ctx, true);
 
     SearchResult result;

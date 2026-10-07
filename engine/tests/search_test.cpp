@@ -217,12 +217,21 @@ TEST(TranspositionTable, AlwaysReplaceButFailLowKeepsTheMove) {
 // the true distance from the new root: P mates in 2 (3 plies), R is mated
 // in 2 (4 plies). Without the ply adjustment, P's stored mate reads as
 // 2 plies too far away, and R's as 1.
+//
+// Every tree-changing feature is off (Weeks 11-13): this tests the TT's ply
+// adjustment, which needs searches that find the shortest mate at a known
+// depth. With check extensions, LMR and the TT together, the engine first
+// finds a mate in 4 through checks and only finds the mate in 3 at depth 10
+// (docs/LOG.md, check extensions) -- a later mate, never a wrong distance.
 TEST(Search, TTMateDistanceIsRightWhenReusedAtAnotherPly) {
     using Search::MATE_SCORE;
+    Search::Features exact;
+    exact.nullMove = exact.lmr = exact.reverseFutility = exact.futility = false;
+    exact.checkExtensions = false;
     BitBoard q, r, p;
     ASSERT_TRUE(q.setFromFEN("3k4/8/8/8/4R3/1K6/4R3/8 w - - 0 1"));
     Search::TranspositionTable tt(16);
-    Search::SearchResult qr = Search::iterativeDeepening(q, 6, &tt);
+    Search::SearchResult qr = Search::iterativeDeepening(q, 6, &tt, true, true, exact);
     ASSERT_EQ(qr.score, MATE_SCORE - 5);
     ASSERT_EQ(moveToUCI(qr.bestMove), "e4e7");
 
@@ -248,7 +257,8 @@ TEST(Search, TTMateDistanceIsRightWhenReusedAtAnotherPly) {
 
         for (int depth = 1; depth <= 4; depth++) {
             Search::TranspositionTable warm = tt;  // same warmed table for every depth
-            Search::SearchResult res = Search::iterativeDeepening(c.board, depth, &warm);
+            Search::SearchResult res =
+                Search::iterativeDeepening(c.board, depth, &warm, true, true, exact);
             bool isMate = std::abs(res.score) > MATE_SCORE - Search::MATE_PLY_THRESHOLD;
             if (isMate || depth >= c.minDepthToSeeIt) {
                 EXPECT_EQ(res.score, c.trueScore) << "depth " << depth;
@@ -294,6 +304,11 @@ TEST(Search, QuiescenceRemovesHorizonOscillation) {
         {"3qk3/8/8/8/3N4/4P3/8/4K3 b - - 0 1", 900 - 320 - 100},  // Qxd4?? exd4, Black to move
         {"r1bqkbnr/pppp1ppp/2n5/4p3/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq - 0 3", 0},  // open centre
     };
+    // Check extensions off (Weeks 11-13): extending Qxd8+ lets the search
+    // without quiescence see Kxd8 too, which flattens the very swing this
+    // test needs as its baseline. Quiescence is what's being tested here.
+    Search::Features noExt;
+    noExt.checkExtensions = false;
     for (const Case &c : cases) {
         SCOPED_TRACE(c.fen);
         BitBoard board;
@@ -301,8 +316,8 @@ TEST(Search, QuiescenceRemovesHorizonOscillation) {
         std::string without, with;
         int loQ = INT32_MAX, hiQ = INT32_MIN, loNoQ = INT32_MAX, hiNoQ = INT32_MIN;
         for (int depth = 1; depth <= 5; depth++) {
-            int noQ = Search::alphaBeta(board, depth, nullptr, nullptr, false).score;
-            int q = Search::alphaBeta(board, depth, nullptr, nullptr, true).score;
+            int noQ = Search::alphaBeta(board, depth, nullptr, nullptr, false, true, noExt).score;
+            int q = Search::alphaBeta(board, depth, nullptr, nullptr, true, true, noExt).score;
             loQ = std::min(loQ, q), hiQ = std::max(hiQ, q);
             loNoQ = std::min(loNoQ, noQ), hiNoQ = std::max(hiNoQ, noQ);
             without += " " + std::to_string(noQ);
@@ -422,4 +437,144 @@ TEST(Search, FindsMateInTwoWithNullMoveOn) {
     Search::SearchResult r = Search::iterativeDeepening(board, 6, &tt);
     EXPECT_EQ(r.score, Search::MATE_SCORE - 3);
     EXPECT_GT(r.stats.nullMoveTries, 0u) << "null move never tried: the test exercises nothing";
+}
+
+// Check extensions (Weeks 11-13): a mate made of checks, found at a depth
+// where the search without the extension sees no mate at all. Q has a quiet
+// mate in 3 (1.Re7) and a checking mate in 4; at depth 4, with every other
+// tree-changing feature off and no TT, only the extension reaches the
+// checking mate. If this fails, checks aren't being extended.
+TEST(Search, CheckExtensionFindsAMateNoExtensionSeesAtDepthFour) {
+    BitBoard q;
+    ASSERT_TRUE(q.setFromFEN("3k4/8/8/8/4R3/1K6/4R3/8 w - - 0 1"));
+    Search::Features f;
+    f.nullMove = f.lmr = f.reverseFutility = f.futility = false;
+    f.checkExtensions = false;
+    Search::SearchResult without = Search::iterativeDeepening(q, 4, nullptr, true, true, f);
+    f.checkExtensions = true;
+    Search::SearchResult with = Search::iterativeDeepening(q, 4, nullptr, true, true, f);
+    const int mateThreshold = Search::MATE_SCORE - Search::MATE_PLY_THRESHOLD;
+    EXPECT_LT(without.score, mateThreshold) << "the test needs a depth where no mate is seen";
+    EXPECT_GT(with.score, mateThreshold) << "the extension didn't reach the checking mate";
+    EXPECT_GT(with.stats.checkExtensions, 0u);
+    EXPECT_EQ(without.stats.checkExtensions, 0u);
+}
+
+// The check-extension ply cap (Weeks 11-13). A check is extended only while
+// ply < 2 x root depth; past that, at most the remaining depth (<= the root
+// depth) is left, so no main-search line can go beyond 3 x the root depth.
+// Without the cap only a depth decrement on a non-checking move ends a line,
+// and cross-checks (a check answered by a checking move) don't decrement:
+// these positions, found among 3,000 random K+Q+R vs. K+Q+R positions, are
+// ones where the uncapped search goes past 3R (docs/LOG.md). Real-game and
+// bench positions never got there, which is why removing the cap used to
+// change nothing measurable.
+TEST(Search, CheckExtensionCapBoundsEveryLine) {
+    const char *fens[] = {
+        "8/4QR2/7r/1k1K4/8/8/8/6q1 b - - 0 1",
+        "Q7/6R1/4r3/5kq1/8/8/8/5K2 w - - 0 1",
+        "8/r7/4q3/1R6/8/3Q4/1K6/4k3 b - - 0 1",
+        "8/8/k1KR2r1/8/5q2/8/8/3Q4 w - - 0 1",
+        "8/8/Q7/7K/8/8/1qk2r2/6R1 b - - 0 1",
+        "8/8/8/8/8/k1K5/4r3/4QRq1 w - - 0 1",
+        "8/8/8/7k/8/1K4R1/1Q4q1/5r2 w - - 0 1",
+        "8/8/4K3/2Q5/4k3/1r4R1/8/3q4 w - - 0 1",
+    };
+    constexpr int kMaxPly = 128;  // search.cpp's per-ply array limit
+    for (const char *fen : fens) {
+        SCOPED_TRACE(fen);
+        BitBoard board;
+        ASSERT_TRUE(board.setFromFEN(fen));
+        for (int depth = 3; depth <= 5; depth++) {
+            Search::TranspositionTable tt(4);
+            Search::SearchResult r = Search::iterativeDeepening(board, depth, &tt);
+            EXPECT_GT(r.stats.checkExtensions, 0u);
+            EXPECT_LE(r.stats.maxPly, 3 * depth) << "depth " << depth;
+            EXPECT_LT(r.stats.maxPly, kMaxPly);
+        }
+    }
+}
+
+namespace {
+// Mate verification for the combined configuration (every search feature on,
+// TT on). forcesMate: can the side to move force checkmate within `plies`
+// plies? A small proof search, independent of the engine's pruning: at the
+// attacker's nodes some move must work (`first` is tried first), at the
+// defender's nodes every move must.
+bool forcesMate(BitBoard &board, int plies, const Move *first = nullptr);
+
+bool everyReplyIsMated(BitBoard &board, int plies) {
+    std::vector<Move> replies = board.generateLegalMoves();
+    if (replies.empty()) return board.inCheck(board.sideToMove());  // mate yes, stalemate no
+    if (plies <= 0) return false;
+    for (const Move &m : replies) {
+        board.makeMove(m);
+        bool ok = forcesMate(board, plies - 1);
+        board.unmakeMove();
+        if (!ok) return false;
+    }
+    return true;
+}
+
+bool forcesMate(BitBoard &board, int plies, const Move *first) {
+    if (plies <= 0) return false;
+    std::vector<Move> moves = board.generateLegalMoves();
+    if (first) {
+        auto it = std::find(moves.begin(), moves.end(), *first);
+        if (it == moves.end()) return false;
+        std::rotate(moves.begin(), it, it + 1);
+        moves.resize(1);  // only the given move counts
+    }
+    for (const Move &m : moves) {
+        board.makeMove(m);
+        bool ok = everyReplyIsMated(board, plies - 1);
+        board.unmakeMove();
+        if (ok) return true;
+    }
+    return false;
+}
+}  // namespace
+
+// Mate scores with every search feature on and the TT warm (Weeks 11-13).
+// TTMateDistanceIsRightWhenReusedAtAnotherPly checks exact distances with
+// the tree-changing features off; with them on, a later mate than the
+// shortest is allowed (docs/LOG.md, check extensions), but a mate that isn't
+// there is not. For every mate score returned: if the engine claims to mate
+// in N plies, its best move must force mate within N plies against every
+// defence; if it claims to be mated in N, every move it has must lose
+// within N. Q and its successors R, P (as in the distance test), searched
+// with one table carried along, plus the doubled-rook mate.
+TEST(Search, MateScoresAreRealWithEveryFeatureOn) {
+    using Search::MATE_SCORE;
+    BitBoard q, r, p, rooks;
+    ASSERT_TRUE(q.setFromFEN("3k4/8/8/8/4R3/1K6/4R3/8 w - - 0 1"));
+    ASSERT_TRUE(rooks.setFromFEN("2r3k1/5ppp/8/8/8/8/3R1PPP/3R2K1 w - - 0 1"));
+    r = q;
+    r.makeMove(uciMove(r, "e4e7"));
+    p = r;
+    p.makeMove(uciMove(p, "d8c8"));
+
+    Search::TranspositionTable tt(16);  // shared: warm from each search to the next
+    int mateScoresChecked = 0;
+    struct Case {
+        const char *name;
+        BitBoard *board;
+    };
+    for (const Case &c : {Case{"Q", &q}, Case{"R", &r}, Case{"P", &p}, Case{"doubled rooks", &rooks}}) {
+        for (int depth = 1; depth <= 8; depth++) {
+            SCOPED_TRACE(std::string(c.name) + " depth " + std::to_string(depth));
+            Search::SearchResult res = Search::iterativeDeepening(*c.board, depth, &tt);
+            int plies = MATE_SCORE - std::abs(res.score);
+            if (plies > Search::MATE_PLY_THRESHOLD) continue;  // not a mate score
+            mateScoresChecked++;
+            BitBoard b = *c.board;
+            if (res.score > 0) {
+                EXPECT_TRUE(forcesMate(b, plies, &res.bestMove))
+                    << "claims mate in " << plies << " plies with " << moveToUCI(res.bestMove);
+            } else {
+                EXPECT_TRUE(everyReplyIsMated(b, plies)) << "claims to be mated in " << plies;
+            }
+        }
+    }
+    EXPECT_GE(mateScoresChecked, 20) << "too few mate scores to test anything";
 }

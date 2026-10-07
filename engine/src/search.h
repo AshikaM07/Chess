@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include "bitboard.h"
@@ -133,6 +134,11 @@ struct CutoffStats {
     uint64_t rfpCutoffs = 0;
     // Futility pruning: quiet moves skipped at frontier nodes.
     uint64_t futilityPruned = 0;
+    // Check extensions: moves giving check searched a ply deeper.
+    uint64_t checkExtensions = 0;
+    // Deepest ply the main search (not quiescence) reached: the check
+    // extensions' ply cap must keep this below 2 x the root depth.
+    int maxPly = 0;
 
     CutoffStats &operator+=(const CutoffStats &o) {
         all += o.all;
@@ -145,6 +151,8 @@ struct CutoffStats {
         lmrReSearches += o.lmrReSearches;
         rfpCutoffs += o.rfpCutoffs;
         futilityPruned += o.futilityPruned;
+        checkExtensions += o.checkExtensions;
+        maxPly = std::max(maxPly, o.maxPly);
         return *this;
     }
 };
@@ -160,6 +168,7 @@ struct Features {
     bool lmr = true;       // unsound: off in the exact tests
     bool reverseFutility = true;  // unsound: off in the exact tests
     bool futility = true;         // unsound: off in the exact tests
+    bool checkExtensions = true;  // changes the tree: off in the exact tests
 };
 
 struct SearchResult {
