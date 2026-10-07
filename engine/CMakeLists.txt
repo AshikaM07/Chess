@@ -94,6 +94,10 @@ add_executable(perft_slow_tests
     tests/bitboard_perft_slow_gtest.cpp
     tests/bitboard_differential_test.cpp
     tests/search_differential_test.cpp
+    tests/search_game_positions_test.cpp
 )
 target_link_libraries(perft_slow_tests PRIVATE engine_core GTest::gtest_main)
+# Real-game positions for search_game_positions_test.cpp.
+target_compile_definitions(perft_slow_tests PRIVATE
+    TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
 gtest_discover_tests(perft_slow_tests PROPERTIES LABELS "slow" TIMEOUT 300)

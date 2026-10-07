@@ -3311,3 +3311,55 @@ at ~980 games, kept.**
 | LMR | +97.9 ± 19.8 | accepted |
 | Reverse futility | +41.9 ± 11.3 | accepted |
 | Futility | +23.8 ± 11.3 | stopped by the guard, kept |
+
+## 2026-10-08 — PVS's exactness, re-checked on real-game positions
+
+**Why:** every exactness check so far (Weeks 3-13) ran on the 50 bench
+positions, 44 of which come from one random-move game. They're mostly
+lopsided and rarely contain the close calls a null window acts on. For
+an exact feature like PVS, passing on the positions the engine actually
+meets matters more than its SPRT.
+
+**The positions:** `engine/tests/data/game_positions.epd`, 300
+positions, one per game, sampled from the PVS SPRT's games
+(`tools/sample_game_positions.py`, seed 20261007). They're between move
+10 and move 60, with the side to move not in check, and no duplicates.
+154 have Black to move and 146 White.
+
+**The test** (`search_game_positions_test.cpp`, slow tier): the engine
+with PVS on and every tree-changing feature off, against the reference
+negamax. It's checked plain, with a TT, and through iterative deepening
+with a TT: the same score, and any different move must reach the
+reference score.
+
+| Leaves | Depth | Positions matching | Best move (900 searches) | Reference nodes | Alpha-beta nodes |
+|---|---|---|---|---|---|
+| Static eval | 1 | 300 / 300 | 900 identical | 9,434 | 9,577 |
+| Static eval | 2 | 300 / 300 | 897 identical, 3 different-but-equal | 296,068 | 56,234 |
+| Static eval | 3 | 300 / 300 | 889 identical, 11 different-but-equal | 9,943,623 | 432,062 |
+| Static eval | 4 | 300 / 300 | 880 identical, 20 different-but-equal | 344,037,810 | 2,407,161 |
+| Quiescence + SEE | 1 | 300 / 300 | 894 identical, 6 different-but-equal | 81,925 | 22,792 |
+| Quiescence + SEE | 2 | 300 / 300 | 890 identical, 10 different-but-equal | 3,428,571 | 133,532 |
+
+- **Depth 4 takes 2 min 39 s.** It runs on request
+  (`GAME_POSITIONS_DEPTH=4`); the default stops at depth 3.
+- **PVS on vs. off, depth 5, quiescence + SEE, no TT:** identical scores
+  on all 300 positions, with 9.2% fewer nodes. That's a ply deeper than
+  the reference can reach in reasonable time.
+- **Ties are much more common here than on the bench positions** (0 of
+  150 there at static depth 4, 20 of 900 here). That's exactly why
+  these positions are a better test of move-ordering effects.
+
+**Planted bugs, against this test** (static leaves), on main's current
+search:
+
+| Planted bug | First failure |
+|---|---|
+| No re-search | depth 3, game position 12 |
+| Re-search with the null window again | depth 3, game position 12 |
+| Re-search only on score ≥ beta | depth 3, game position 12 |
+| Null window shifted to (alpha − 1, alpha) | depth 3, game position 20 |
+
+4 of 4 caught. The window bug fails a ply earlier here than on the bench
+positions (depth 4 there), which fits: real positions have more moves
+scoring exactly alpha.
