@@ -48,6 +48,18 @@ if [ "${SPRT_ALLOW_BATTERY:-0}" != "1" ] && command -v powershell.exe >/dev/null
         echo "or set SPRT_ALLOW_BATTERY=1 to run anyway." >&2
         exit 1
     fi
+    # The vendor's "Silent" scheme caps the fan and throttled a whole match
+    # (docs/LOG.md); it has also switched itself back on unnoticed. Require
+    # the "Performance" scheme (DESIGN.md, timed-match preconditions).
+    POWER_SCHEME="$(powershell.exe -NoProfile -Command "powercfg /getactivescheme" 2>/dev/null |
+                    tr -d '\r' || true)"
+    if [ -n "$POWER_SCHEME" ] && ! echo "$POWER_SCHEME" | grep -q "(Performance)"; then
+        echo "Refusing to start: active power scheme is not Performance:" >&2
+        echo "  $POWER_SCHEME" >&2
+        echo "Run 'powercfg /setactive <Performance GUID>' (see powercfg /list)," >&2
+        echo "or set SPRT_ALLOW_BATTERY=1 to skip the power checks." >&2
+        exit 1
+    fi
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
