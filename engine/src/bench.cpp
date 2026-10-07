@@ -9,7 +9,7 @@
 
 namespace Bench {
 
-void run(int depth) {
+void run(int depth, const Search::Features &features) {
     using Clock = std::chrono::steady_clock;
     uint64_t totalNodes = 0, totalQNodes = 0;
     Search::CutoffStats stats;
@@ -29,7 +29,7 @@ void run(int depth) {
         }
         tt.clear();
         auto start = Clock::now();
-        Search::SearchResult result = Search::iterativeDeepening(board, depth, &tt);
+        Search::SearchResult result = Search::iterativeDeepening(board, depth, &tt, true, true, features);
         searchTime += Clock::now() - start;
         ttStats += result.ttStats;
         uint64_t nodes = result.nodes;
@@ -74,6 +74,9 @@ void run(int depth) {
     report("Cutoffs (all)   : ", stats.all);
     report("Cutoffs (depth 2+): ", stats.interior);
     auto pctOf = [](uint64_t n, uint64_t d) { return d ? 100.0 * n / d : 0.0; };
+    std::cout << "PVS             : " << stats.nullWindowSearches << " null-window searches, "
+              << pctOf(stats.reSearches, stats.nullWindowSearches) << "% re-searched"
+              << (features.pvs ? "" : " (PVS off)") << "\n";
     std::cout << "TT              : " << ttStats.probes << " probes, "
               << pctOf(ttStats.hits, ttStats.probes) << "% hit, "
               << pctOf(ttStats.cutoffs, ttStats.probes) << "% cut the node off, "

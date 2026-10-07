@@ -4,6 +4,11 @@
 // performance gets compared against. See docs/LOG.md for the baseline
 // number and docs/DESIGN.md for why the position set is fixed rather than
 // regenerated each run.
+#include "search.h"
+
 namespace Bench {
-void run(int depth);
+// `features` lets one binary compare a search feature on and off
+// ("bench 5 -pvs"); the bench number in commit messages is always with
+// everything on.
+void run(int depth, const Search::Features &features = {});
 }

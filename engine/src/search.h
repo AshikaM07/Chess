@@ -116,12 +116,28 @@ struct CutoffCounts {
 struct CutoffStats {
     CutoffCounts all;
     CutoffCounts interior;  // nodes with depth >= 2 remaining
+    // PVS (Weeks 11-13): null-window searches of non-first moves at nodes
+    // with an open window, and how many of them failed high inside the
+    // window and had to be searched again with the full one.
+    uint64_t nullWindowSearches = 0;
+    uint64_t reSearches = 0;
 
     CutoffStats &operator+=(const CutoffStats &o) {
         all += o.all;
         interior += o.interior;
+        nullWindowSearches += o.nullWindowSearches;
+        reSearches += o.reSearches;
         return *this;
     }
+};
+
+// Search features that can be switched off (Weeks 11-13). Everything is on
+// by default, which is what play and bench use; tests switch off the ones
+// that would stop the search matching negamaxReference exactly (see
+// DESIGN.md, "Search (Weeks 11-13)"). PVS is exact, so the differential
+// tests keep it on; its switch exists so bench can measure its saving.
+struct Features {
+    bool pvs = true;
 };
 
 struct SearchResult {
@@ -171,7 +187,7 @@ SearchResult negamaxReference(BitBoard board, int depth,
 // SEE. Both for tests only; play always uses both.
 SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering = nullptr,
                        TranspositionTable *tt = nullptr, bool quiescence = true,
-                       bool seePruning = true);
+                       bool seePruning = true, const Features &features = {});
 
 // Iterative deepening from depth 1 to `depth` with no clock -- the same
 // search think() plays with (including move ordering carried from one
@@ -180,6 +196,7 @@ SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering = nul
 // up in the bench node count. `tt` as for alphaBeta(); bench passes one,
 // cleared before each position.
 SearchResult iterativeDeepening(BitBoard board, int depth, TranspositionTable *tt = nullptr,
-                                bool quiescence = true, bool seePruning = true);
+                                bool quiescence = true, bool seePruning = true,
+                                const Features &features = {});
 
 }  // namespace Search

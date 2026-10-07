@@ -138,7 +138,13 @@ void loop() {
             // algorithm now, not a smaller/faster version of the same one.
             int depth = 5;
             iss >> depth;
-            Bench::run(depth);
+            // Optional "-feature" tokens switch one search feature off, to
+            // measure it in a single binary (e.g. "bench 5 -pvs").
+            Search::Features features;
+            for (std::string tok; iss >> tok;) {
+                if (tok == "-pvs") features.pvs = false;
+            }
+            Bench::run(depth, features);
         } else if (cmd == "d") {
             // Not part of the UCI spec, but a near-universal engine
             // convention (Stockfish, etc.) for eyeballing board state

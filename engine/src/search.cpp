@@ -213,6 +213,7 @@ struct SearchContext {
     // Owned by the caller (see History in search.h): the UCI loop keeps one
     // per game; bench and the tests pass a fresh one per search.
     History *history = nullptr;
+    Features features;
 };
 
 bool isQuiet(const Move &m) { return !m.isCapture() && !m.isPromotion(); }
@@ -429,7 +430,23 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
         const Move &m = moves[i];
         bool childOnPv = pvMoveFound && i == 0;
         board.makeMove(m);
-        int score = -alphaBetaRec(board, depth - 1, ply + 1, -beta, -alpha, childPv, ctx, childOnPv);
+        int score;
+        if (i == 0 || !ctx.features.pvs || beta - alpha == 1) {
+            score = -alphaBetaRec(board, depth - 1, ply + 1, -beta, -alpha, childPv, ctx, childOnPv);
+        } else {
+            // PVS: a later move only has to be shown no better than alpha,
+            // which a null window does more cheaply. If it beats alpha
+            // without reaching beta, its real value is needed: search it
+            // again with the full window (see DESIGN.md).
+            ctx.stats.nullWindowSearches++;
+            score = -alphaBetaRec(board, depth - 1, ply + 1, -alpha - 1, -alpha, childPv, ctx,
+                                  childOnPv);
+            if (score > alpha && score < beta && !ctx.stop->load(std::memory_order_relaxed)) {
+                ctx.stats.reSearches++;
+                score = -alphaBetaRec(board, depth - 1, ply + 1, -beta, -alpha, childPv, ctx,
+                                      childOnPv);
+            }
+        }
         board.unmakeMove();
 
         if (ctx.stop->load(std::memory_order_relaxed)) {
@@ -653,7 +670,7 @@ static TTStats ttStatsSince(const TranspositionTable *tt, const TTStats &before)
 }
 
 SearchResult iterativeDeepening(BitBoard board, int depth, TranspositionTable *tt,
-                                bool quiescence, bool seePruning) {
+                                bool quiescence, bool seePruning, const Features &features) {
     g_nodeCount = 0;
     std::atomic<bool> stop{false};
     SearchContext ctx;
@@ -664,6 +681,7 @@ SearchResult iterativeDeepening(BitBoard board, int depth, TranspositionTable *t
     ctx.tt = tt;
     ctx.quiescence = quiescence;
     ctx.seePruning = seePruning;
+    ctx.features = features;
     const TTStats ttBefore = tt ? tt->stats : TTStats{};
 
     SearchResult result;
@@ -685,7 +703,8 @@ SearchResult iterativeDeepening(BitBoard board, int depth, TranspositionTable *t
 }
 
 SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering,
-                       TranspositionTable *tt, bool quiescence, bool seePruning) {
+                       TranspositionTable *tt, bool quiescence, bool seePruning,
+                       const Features &features) {
     g_nodeCount = 0;
     std::atomic<bool> stop{false};
     std::vector<Move> pv;
@@ -697,6 +716,7 @@ SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering,
     ctx.tt = tt;
     ctx.quiescence = quiescence;
     ctx.seePruning = seePruning;
+    ctx.features = features;
     const TTStats ttBefore = tt ? tt->stats : TTStats{};
     if (rootOrdering) ctx.prevPv.push_back(*rootOrdering);
     int score = alphaBetaRec(board, depth, 0, -INFINITY_SCORE, INFINITY_SCORE, pv, ctx, true);
