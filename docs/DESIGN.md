@@ -217,6 +217,83 @@ repetition across it).
   zugzwang mechanism in losses: lost pawn endings that the engine
   without null move held.
 
+## Late move reductions (Weeks 11-13, step 3)
+
+Decided before writing the code.
+
+**What it does:** with good ordering, moves late in the list rarely turn
+out best. The cutoff stats say the first move cuts at about 99% of
+interior cut nodes. So late, quiet moves are searched to a reduced depth
+first, inside PVS's null window. Only if one of them unexpectedly beats
+alpha is it searched again at full depth. A wrong reduction costs one
+re-search. A right one saves most of a subtree.
+
+**Which moves are reduced (all must hold):**
+- **Depth ≥ 3 at the node**, so the reduced search is at least one ply.
+- **Move number ≥ 4** (index 3 onwards, counting from 0). The first
+  three, normally the hash move, the best captures and the killers, are
+  always searched in full.
+- **Quiet:** not a capture or promotion. Captures are ordered by MVV-LVA
+  and already filtered by SEE in quiescence. A late capture is usually a
+  losing one, but those are what tactics are made of, and reducing them
+  is a separate decision.
+- **Not a killer.** Killers are ordered early anyway. This only matters
+  when captures push them past index 3.
+- **The node isn't in check** (every evasion matters, and there are few),
+  **and the move doesn't give check.** Checks are the forcing moves that
+  reductions most often get wrong. Step 5 extends them, so reducing them
+  here would fight that.
+- **At PV and non-PV nodes alike.** At a PV node, reductions apply only
+  to the null-window searches PVS already makes for non-first moves.
+
+**How much: R = ⌊0.75 + ln(depth) · ln(move number) / 2.25⌋**, the
+logarithmic table most engines use in some form. It's 1 for most
+reductions at current game depths and reaches 2-3 for very late moves
+at depth 7+. The reduced depth is clamped to at least 1, so a reduction
+never drops a move straight into quiescence. The constants are untuned;
+Week 15 or later can tune them. No history-based adjustment: that's a
+second variable.
+
+**Re-search ladder (the exactness of everything above this point):**
+1. a reduced-depth null-window search;
+2. if it beats alpha, the same move at full depth, null window;
+3. if that beats alpha too and is below beta, the PVS full-window
+   re-search, as now.
+
+So a reduced move can only become best after a full-depth search agrees.
+
+**Tests:**
+- **The exact differential tests** run with LMR off.
+- **Reduction and re-search counts** in bench: how many moves were
+  reduced, and what share needed the full-depth re-search.
+- **Tactical agreement:** the best move with LMR on vs. off at the same
+  fixed depth on the bench positions. Disagreement is expected
+  sometimes, and it's reported as a rate. Below ~70% gets checked by
+  hand.
+- **The mate tests** still pass with LMR on.
+- **Planted bugs**, judged by these measurements and the bench node
+  count (none can break an exact test):
+  - no re-search after a reduced fail-high;
+  - captures reduced too;
+  - moves that give check reduced;
+  - reduced while in check;
+  - the first move reduced.
+
+  The no-re-search bug should show up as a large drop in tactical
+  agreement, not just in nodes. If it doesn't, the agreement test is too
+  weak to judge the others.
+
+**Predictions:**
+- **Bench nodes (depth 5): −20 to −50%** on top of null move, more at
+  depth 7. Most late quiet moves at depth 3-5 nodes get R = 1.
+- **Re-search rate: under 15%** of reduced moves. Above that, ordering
+  among quiet moves is worse than the cutoff stats suggest.
+- **Elo: +20 to +60** on [0, 5]. It's the other big pruning gain after
+  null move, but at today's depths most reductions are a single ply. If
+  it's under +10, compare tactical agreement in lost games and check
+  whether reductions are hiding quiet tactical moves (quiet threats,
+  quiet defences), which the move-number rule can't tell apart.
+
 ## Evaluation (Weeks 9-10): sources, order, and how an eval gets tested
 
 Decided before writing the code.
