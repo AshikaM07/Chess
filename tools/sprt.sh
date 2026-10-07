@@ -130,6 +130,20 @@ LOW_SAMPLES=0
 ABORTED=0
 while kill -0 "$FASTCHESS_PID" 2>/dev/null; do
     sleep 20
+    # ASUS Armoury Crate switches the plan to Silent on its own (twice so
+    # far, logged as event 12 by UserModePowerService). Checked every loop,
+    # not just at the start: a mid-run switch stops the match, which can
+    # then be resumed with SPRT_RESUME=1 once the plan is fixed.
+    if [ "${SPRT_ALLOW_BATTERY:-0}" != "1" ] && command -v powershell.exe >/dev/null 2>&1; then
+        SCHEME_NOW="$(powershell.exe -NoProfile -Command "powercfg /getactivescheme" 2>/dev/null |
+                      tr -d '' || true)"
+        if [ -n "$SCHEME_NOW" ] && ! echo "$SCHEME_NOW" | grep -q "(Performance)"; then
+            echo "ABORT: power scheme changed mid-run: $SCHEME_NOW"                  "-- fix it, then resume with SPRT_RESUME=1."
+            kill "$FASTCHESS_PID" 2>/dev/null || true
+            ABORTED=1
+            break
+        fi
+    fi
     FINISHED=$(( $(pgn_games) - PGN_START ))
     if [ "$FINISHED" -ge "$NEXT_CHECK" ]; then
         if [ -z "$BASELINE_NPS" ]; then
@@ -167,7 +181,7 @@ if command -v python >/dev/null 2>&1 && [ -f "$PGN_FILE" ]; then
     python "$SCRIPT_DIR/depth_by_block.py" "$PGN_FILE" || true
 fi
 if [ "$ABORTED" = "1" ]; then
-    echo "RESULT INVALID: aborted by the throttling guard."
+    echo "RESULT INVALID: aborted by the throttling or power-scheme guard."
     exit 2
 fi
 
