@@ -2971,3 +2971,98 @@ coming, either to claim it when worse or avoid it when better. That's not
 in Weeks 11-13; it's flagged for after them. It's also why null move must
 count as irreversible once repetition detection exists (DESIGN.md, null
 move).
+
+## 2026-10-07 — Null-move pruning: +90.9, accepted
+
+**Design first** (DESIGN.md, 46b0403). Null move is tried only:
+- at null-window nodes;
+- at depth ≥ 3;
+- not in check;
+- with static eval ≥ beta;
+- when the side to move has a knight, bishop, rook or queen (the
+  zugzwang guard).
+
+R is 2, or 3 at depth > 6. A mate score from the null search is clamped
+to beta, and there's no TT store for the null cutoff.
+
+**Correctness** (f1bc1aa, from branch `null-move`):
+- **Board null move tested:** the hash matches both the from-scratch
+  hash and the hash of the same FEN with the side flipped and en
+  passant cleared; unmake restores the FEN and hash exactly.
+- **The exact differential tests pass with null move off.** They now
+  take a `Search::Features` with every unsound feature switched off.
+- **Pawn endings:** 10 king-and-pawn positions (opposition,
+  Lasker-Reichhelm, blocked pawns) search identically with null move on
+  and off at depth 9.
+- **A mate in two at depth 6** is still found, with null move tried.
+
+**Planted bugs:**
+
+| Bug | Caught by |
+|---|---|
+| No pawn-ending guard | the pawn-ending test: score changed in 5 of 10 positions |
+| Null move allowed in check | bench crashes (the opponent captures the king); no unit test catches it |
+| No reduction (R = 0) | bench only: +78% nodes |
+| Null move at PV nodes too | nothing: +5 bench nodes |
+| Two nulls in a row allowed | nothing, even at depth 7 |
+| Mate score not clamped | nothing: no bench position reaches a mate |
+
+Two of these are structural rather than gaps:
+- **Two nulls in a row can't happen yet.** The eval has no tempo term,
+  so after a pass the opponent's eval is exactly −(ours) ≤ −beta, and
+  its own "eval ≥ beta" filter fails. The explicit rule only matters
+  once a tempo term exists.
+- **The PV-node bug barely changes anything:** at PV nodes, static
+  eval ≥ beta is rare.
+
+**Bench** (`bench N -null` turns it off):
+
+| Depth | Null off | Null on | Change | Cut rate |
+|---|---|---|---|---|
+| 5 | 2,444,624 | 2,009,115 | **−17.8%** | 60% of tries cut |
+| 6 | 9,267,137 | 5,381,486 | −41.9% | 83% |
+| 7 | 35,468,880 | 15,161,354 | −57.3% | 84% |
+
+**The depth-5 node prediction (−30 to −60%) was wrong.** At depth 5 few
+nodes have the depth ≥ 3 that null move needs below a non-PV parent.
+Depths 6-7 landed inside the range, and the saving grows with depth as
+predicted.
+
+**Tactical agreement** (same fixed depth, null on vs. off):
+- bench positions at depth 7: same move in 50 of 50;
+- 1,500 game positions at depth 6: same move in 1,419 (94.6%), with half
+  the nodes.
+
+**SPRT** (8 threads, 500-position book, [0, 5]): **H1 accepted at 688
+games, +90.9 ± 20.7.**
+
+| Elo | nElo | LLR | W / L / D | Pentanomial (0-2) | Time losses | Wall time |
+|---|---|---|---|---|---|---|
+| +90.9 ± 20.7 | +119.3 ± 26.0 | 2.97 | 293 / 117 / 278 | 11, 49, 103, 115, 66 | 0 | 29 min |
+
+It sits at the top edge of the +30 to +90 prediction.
+
+**The machine slowed twice during it, and the guard only half-saw it.**
+Both engines' in-game speed per 50-game block:
+
+| Games | 0-99 | 100-349 | 350-449 | 450-549 | 550-688 |
+|---|---|---|---|---|---|
+| Base nps | 720-805k | **376-476k** | 603-876k | **364-572k** | 933-964k |
+| Depth | 7.4-7.8 | 6.8-7.1 | 7.3-7.8 | 6.8-7.1 | 7.8 |
+
+The slow stretches were 20:40-20:50 and 20:55-20:58. The power scheme
+stayed Performance on AC power, nothing else of mine was running, and
+the event log shows no firmware-throttling events (Kernel-Processor-Power)
+and no Defender activity in that window. The cause is unexplained;
+power-limit cycling that Windows doesn't log is the likeliest.
+- **The guard took one low sample (66% at game 508).** The match
+  decided before the next was due.
+- **The 500-game depth blocks averaged the dips away** (7.15, 7.58).
+- **Why the result stands:** both engines slowed together, so the
+  comparison is fair and the accept decision is safe (LLR past the bound,
+  LOS 100%). But the games ran at a mix of effective depths, 6.8-7.8
+  plies, so +91 is less exact than its error bar says.
+- **What this shows about the guard:** one sample per 500 games is too
+  coarse for a match that finishes in 30 minutes, when a dip lasts ~250
+  games. Raised for a decision (proposed: sample every 100 games), not
+  changed.
