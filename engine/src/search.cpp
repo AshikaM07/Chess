@@ -386,6 +386,10 @@ int lmrReduction(int depth, int moveNumber) {
 int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::vector<Move> &pv,
                   SearchContext &ctx, bool onPv, bool nullAllowed = true) {
     pv.clear();
+    if (ply > ctx.stats.maxPly) ctx.stats.maxPly = ply;
+    // A hard limit, as quiescence has: nothing else bounds a main-search
+    // line (no repetition detection), and per-ply arrays stop here.
+    if (ply >= kMaxPly) return Eval::evaluate(board);
     if (depth == 0 && ctx.quiescence) return quiescence(board, ply, alpha, beta, ctx);
 
     if ((++g_nodeCount & 0x3FF) == 0 &&

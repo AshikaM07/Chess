@@ -423,3 +423,87 @@ TEST(Search, FindsMateInTwoWithNullMoveOn) {
     EXPECT_EQ(r.score, Search::MATE_SCORE - 3);
     EXPECT_GT(r.stats.nullMoveTries, 0u) << "null move never tried: the test exercises nothing";
 }
+
+namespace {
+// Mate verification for the combined configuration (every search feature on,
+// TT on). forcesMate: can the side to move force checkmate within `plies`
+// plies? A small proof search, independent of the engine's pruning: at the
+// attacker's nodes some move must work (`first` is tried first), at the
+// defender's nodes every move must.
+bool forcesMate(BitBoard &board, int plies, const Move *first = nullptr);
+
+bool everyReplyIsMated(BitBoard &board, int plies) {
+    std::vector<Move> replies = board.generateLegalMoves();
+    if (replies.empty()) return board.inCheck(board.sideToMove());  // mate yes, stalemate no
+    if (plies <= 0) return false;
+    for (const Move &m : replies) {
+        board.makeMove(m);
+        bool ok = forcesMate(board, plies - 1);
+        board.unmakeMove();
+        if (!ok) return false;
+    }
+    return true;
+}
+
+bool forcesMate(BitBoard &board, int plies, const Move *first) {
+    if (plies <= 0) return false;
+    std::vector<Move> moves = board.generateLegalMoves();
+    if (first) {
+        auto it = std::find(moves.begin(), moves.end(), *first);
+        if (it == moves.end()) return false;
+        std::rotate(moves.begin(), it, it + 1);
+        moves.resize(1);  // only the given move counts
+    }
+    for (const Move &m : moves) {
+        board.makeMove(m);
+        bool ok = everyReplyIsMated(board, plies - 1);
+        board.unmakeMove();
+        if (ok) return true;
+    }
+    return false;
+}
+}  // namespace
+
+// Mate scores with every search feature on and the TT warm (Weeks 11-13).
+// TTMateDistanceIsRightWhenReusedAtAnotherPly checks exact distances with
+// the TT's ply adjustment; with every feature on, a later mate than the
+// shortest is allowed (pruning can delay finding it; docs/LOG.md, check
+// extensions), but a mate that isn't there is not. For every mate score returned: if the engine claims to mate
+// in N plies, its best move must force mate within N plies against every
+// defence; if it claims to be mated in N, every move it has must lose
+// within N. Q and its successors R, P (as in the distance test), searched
+// with one table carried along, plus the doubled-rook mate.
+TEST(Search, MateScoresAreRealWithEveryFeatureOn) {
+    using Search::MATE_SCORE;
+    BitBoard q, r, p, rooks;
+    ASSERT_TRUE(q.setFromFEN("3k4/8/8/8/4R3/1K6/4R3/8 w - - 0 1"));
+    ASSERT_TRUE(rooks.setFromFEN("2r3k1/5ppp/8/8/8/8/3R1PPP/3R2K1 w - - 0 1"));
+    r = q;
+    r.makeMove(uciMove(r, "e4e7"));
+    p = r;
+    p.makeMove(uciMove(p, "d8c8"));
+
+    Search::TranspositionTable tt(16);  // shared: warm from each search to the next
+    int mateScoresChecked = 0;
+    struct Case {
+        const char *name;
+        BitBoard *board;
+    };
+    for (const Case &c : {Case{"Q", &q}, Case{"R", &r}, Case{"P", &p}, Case{"doubled rooks", &rooks}}) {
+        for (int depth = 1; depth <= 8; depth++) {
+            SCOPED_TRACE(std::string(c.name) + " depth " + std::to_string(depth));
+            Search::SearchResult res = Search::iterativeDeepening(*c.board, depth, &tt);
+            int plies = MATE_SCORE - std::abs(res.score);
+            if (plies > Search::MATE_PLY_THRESHOLD) continue;  // not a mate score
+            mateScoresChecked++;
+            BitBoard b = *c.board;
+            if (res.score > 0) {
+                EXPECT_TRUE(forcesMate(b, plies, &res.bestMove))
+                    << "claims mate in " << plies << " plies with " << moveToUCI(res.bestMove);
+            } else {
+                EXPECT_TRUE(everyReplyIsMated(b, plies)) << "claims to be mated in " << plies;
+            }
+        }
+    }
+    EXPECT_GE(mateScoresChecked, 20) << "too few mate scores to test anything";
+}

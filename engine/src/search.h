@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include "bitboard.h"
@@ -133,6 +134,8 @@ struct CutoffStats {
     uint64_t rfpCutoffs = 0;
     // Futility pruning: quiet moves skipped at frontier nodes.
     uint64_t futilityPruned = 0;
+    // Deepest ply the main search (not quiescence) reached.
+    int maxPly = 0;
 
     CutoffStats &operator+=(const CutoffStats &o) {
         all += o.all;
@@ -145,6 +148,7 @@ struct CutoffStats {
         lmrReSearches += o.lmrReSearches;
         rfpCutoffs += o.rfpCutoffs;
         futilityPruned += o.futilityPruned;
+        maxPly = std::max(maxPly, o.maxPly);
         return *this;
     }
 };
