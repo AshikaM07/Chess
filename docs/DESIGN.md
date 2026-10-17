@@ -3,6 +3,107 @@
 Why things are built the way they are, not what they do — the code and
 `docs/LOG.md` cover the what. One entry per decision that wasn't obvious.
 
+## Repetition detection and the fifty-move rule
+
+Decided before writing the code.
+
+**The gap:** the search has never known that a repeated position is a
+draw.
+- **In the PVS SPRT,** fastchess warned 208 times in 1,000 games that an
+  engine's PV continued past a threefold repetition.
+- **When ahead,** the engine can walk into a draw it doesn't see coming.
+- **When behind,** it can't aim for a perpetual check or a repetition it
+  could force.
+- **Two features depend on it:** null move's note (an irreversible
+  boundary) and the check-extension entry (cross-check lines with
+  nothing to end them) both deferred to this.
+
+**What counts as a draw in search:**
+- **A repetition: the current position occurred before, with the same
+  side to move, since the last irreversible move.** Twofold, not
+  threefold: inside the search, if a position can be repeated once, the
+  side that wants the draw can usually repeat it again. Waiting for the
+  third occurrence wastes depth finding out. This applies equally to
+  positions inside the search tree and positions from the game's history
+  before the root (the moves sent with `position ... moves`). It's the
+  common engine convention, simpler than separate rules for each.
+- **The fifty-move rule:** halfmove clock ≥ 100 is a draw, unless the
+  side to move is checkmated (mate takes precedence, as in the rules).
+- **Score 0.** No contempt (a draw valued below 0 for the stronger side);
+  that's a second variable, for later.
+- **Never at the root.** The root must return a move. Its children that
+  repeat a game position score 0, which is how the engine sees "this move
+  allows a draw".
+- **Not in quiescence.** Captures and promotions are irreversible. The
+  only quiet moves there are evasions in check, and the ply cap already
+  bounds those.
+
+**How:**
+- **`BitBoard::isRepetition()`** scans the undo history, which already
+  stores each earlier position's hash. It looks back 2, 4, 6... plies
+  (same side to move) as far as the halfmove clock: nothing before the
+  last capture or pawn move can recur. That costs at most clock/2 hash
+  comparisons per node, and usually very few.
+- **A null move is an irreversible boundary:** `makeNullMove` sets the
+  halfmove clock to 0 (unmake restores it). So a scan never reaches
+  across a pass, and a null-move line can't fake a repetition with the
+  real line above it. The fifty-move count also restarts there, which
+  is harmless in search.
+- **The check sits in `alphaBetaRec`, after the hard ply guard** and
+  before the TT probe. A drawn position is never looked up or stored.
+- **Its own switch,** `Features::repetition`, off in the exact
+  differential tests. The reference negamax has no repetition rule, and
+  within 4 plies a knight out and back by both sides already reaches one.
+  It stays untouched (the "negamaxReference stays" entry).
+
+**The TT caveat, stated:** a draw score depends on the path, not just
+the position. A position searched once inside a repeating line stores a
+0 that's wrong when it's reached by another path, and the opposite. All
+engines with a TT live with this graph-history interaction. The draw
+isn't stored at the repeated node itself, but its parents' bounds can
+carry it. This isn't fixed here, only noted.
+
+**Tests:**
+- **Board level:**
+  - Nf3 Nf6 Ng1 Ng8 repeats the start position for White to move;
+  - one move earlier it doesn't;
+  - a pawn move in between stops the scan;
+  - a null move is a boundary;
+  - the halfmove clock reads correctly through a null move and its
+    unmake.
+- **Fifty-move rule:**
+  - clock 99, then a quiet move: draw;
+  - a mate delivered on the hundredth half-move still scores as mate.
+- **Search:**
+  - **Perpetual check:** a side down a queen with a perpetual available
+    scores 0 at depths where the line closes. Without detection, it
+    scores the material deficit.
+  - **The other side:** when a move would repeat a game position, the
+    winning side avoids it. The `position ... moves` history makes that
+    move score 0, and a better one exists.
+- **Planted bugs:**
+  - wrong parity (scan steps of 1);
+  - the scan crossing an irreversible move;
+  - a null move not being a boundary;
+  - a draw at the root (no move returned);
+  - the fifty-move rule off by one (99 or 101);
+  - mate not taking precedence at clock 100.
+- **The exact differential tests** run with repetition off.
+- **Pre-SPRT check:** how often the engine now reports a 0 in positions
+  from the PVS SPRT games where fastchess flagged a PV through a
+  repetition.
+
+**Prediction:**
+- **Bench nodes:** small, within ±5%. Repetitions are rare in bench
+  positions searched from scratch with no game history.
+- **SPRT** [0, 5] at 10+0.1: **+10 to +40.** The 208 warnings per 1,000
+  games show the blind spot is hit often. Most of the gain should come
+  from not walking into draws from winning positions, and some from
+  finding perpetuals.
+- **The draw rate should drop for the side that's ahead,** checked in
+  the games: the share of games drawn by threefold repetition when the
+  new engine's last score before the draw was above +100.
+
 ## Search (Weeks 11-13): what each feature is allowed to change, and how each is tested
 
 Decided before writing any of the code.
