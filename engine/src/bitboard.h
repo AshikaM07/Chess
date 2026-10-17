@@ -67,6 +67,9 @@ public:
     // UCI "position ... moves" sequence is made with makeMove.
     bool isRepetition() const;
     int halfmoveClock() const { return halfmoveClock_; }
+    // True if the last move made was a null move (its undo record holds the
+    // default Move, a1a1, which no real move can be).
+    bool lastMoveWasNull() const { return !history_.empty() && history_.back().move == Move{}; }
 
     bool isSquareAttacked(Square s, Color bySide) const;
     // Every piece of either color attacking `s`, with sliders' rays
