@@ -3654,3 +3654,144 @@ deeper searches. There was no suite with known answers.
   depth shallower, so only the timed numbers compare engines.
 - **From here on, WAC at 1 s is a standard pre-SPRT check for any search
   change,** next to bench and the exact tests.
+
+## 2026-10-17 — Repetition detection and the fifty-move rule: +69.2, accepted
+
+**Design first** (DESIGN.md, 0360217). Rules:
+- **Repetition:** a draw (score 0) when the current position, with the same
+  side to move, occurred before since the last irreversible move. That's
+  twofold, and it covers the game history before the root as well as the
+  tree.
+- **Fifty-move rule:** a draw from halfmove clock 100, unless the side to
+  move is checkmated.
+- **Where it applies:** never at the root and not in quiescence. The check
+  comes before the TT probe, so a drawn node is neither looked up nor stored.
+- **Null move:** resets the halfmove clock, so no scan reaches across a pass.
+
+**Correctness** (74fab84, from branch `repetition`):
+- **Exact tests:** all 9 slow-tier exact tests pass with repetition off. The
+  reference has no draw rule, so `Features::repetition` is off there.
+- **Fast tier:** 87 tests pass.
+- **Bench:** 338,584, against 338,594 with `-repetition`.
+
+**New tests:**
+- **Board level:**
+  - knights out and back repeat the start position;
+  - the same placement with the other side to move isn't a repetition (a
+    queen triangle, since knights only return in an even number of moves);
+  - a null move is a boundary (a seven-move queen triangle after a pass,
+    from clock 20, so a missing reset would show);
+  - the halfmove clock is restored after a null move.
+- **Search:**
+  - fifty-move draw at exactly 100 (depth 1 pins it; deeper searches reach
+    101 as well);
+  - mate on the hundredth half-move still scores as mate;
+  - the losing side takes a repetition from the game history;
+  - the winning side avoids one.
+
+**Planted bugs:**
+
+| Planted bug | Failing tests in the run |
+|---|---|
+| Scan ignores the halfmove clock | `NullMoveIsARepetitionBoundary` |
+| Null move not a boundary (no clock reset) | `NullMoveIsARepetitionBoundary`, `NullMoveRestoresTheHalfmoveClock` |
+| Draw at the root too | `LosingSideTakesARepetitionFromTheGameHistory`, `WinningSideAvoidsARepetitionFromTheGameHistory` |
+| Fifty-move rule at 99 | `FiftyMoveRuleDrawsAtTheHundredthHalfMove` |
+| Fifty-move rule at 101 | `FiftyMoveRuleDrawsAtTheHundredthHalfMove` (after adding its depth-1 check: at depth 4 alone it passed) |
+| Mate doesn't take precedence | `MateOnTheHundredthHalfMoveIsStillMate` |
+| **Odd distances only** (`back = 1; back += 2`) | `KnightsOutAndBackRepeatTheStartPosition`, `RepetitionNeedsTheSameSideToMove`, `LosingSideTakesARepetitionFromTheGameHistory` |
+| **All distances** (`back = 1; back += 1`) | none: **equivalent mutant** |
+
+- **The two parity bugs behave differently.** The odd-only version never
+  matches anything, so repetition detection silently turns off, and three
+  tests catch it. `WinningSideAvoidsARepetitionFromTheGameHistory` doesn't
+  fail for it: with detection off, the winning side still prefers another
+  move.
+- **The all-distances version is harmless.** It checks odd distances as
+  well as even ones, but the hash includes the side to move, so an odd
+  distance can never match. Every result is unchanged, so it's an
+  equivalent mutant.
+- **Two test gaps turned up and were closed:**
+  - the null-boundary test started at clock 0, where a missing reset
+    changes nothing;
+  - the fifty-move test searched only at depth 4.
+
+**The 274 positions where fastchess flagged a PV through a threefold
+repetition** (the PVS SPRT's games), replayed at depth 8, one thread, TT
+cleared between positions:
+- **Scoring 0:** the new engine 139, main 0.
+- **(a)** none of the 135 non-zero scores has a PV that still contains a
+  repetition by the engine's own rule.
+- **(b)** all 48 "behind, repeat at ply 1" positions score ≥ 0, every one
+  exactly 0. No failures, so no pruning rerun was needed.
+- **(c)** scoring 0, by whose PV it was and where the repeat fell:
+
+| Warned engine was... | Repeat at ply 1 | Ply 2-8 | Ply 9+ |
+|---|---|---|---|
+| Ahead (≥ +100) | 55 / 98 | 0 / 1 | 0 / 21 |
+| Near equal | 34 / 40 | 2 / 2 | 0 / 4 |
+| Behind (≤ −100) | 48 / 48 | 0 / 11 | 0 / 49 |
+
+- **Near equal:** 36 of 46 score 0 (78%).
+- **The deep cases (repeat at ply 9+) at depth 12:** 5 of 74 reach 0 (4
+  near equal, 1 ahead), and none of the 49 "behind". **The horizon
+  explanation isn't supported.** Those PVs were the old engine's guess at
+  both sides' play, with both sides blind to repetition. A repeat 12-18
+  plies into such a line doesn't mean it can be forced. With draw-aware
+  search, the side that's ahead steers away, so the non-zero score is the
+  expected result, not a miss.
+- **Not followed up:** 55 of the 98 "ahead, ply 1" positions also score
+  0. That fits the old engine's advantage being illusory, or the opponent
+  forcing the repetition. It wasn't checked position by position.
+
+**Pre-SPRT, WAC at 1 s:** 282 of 300 (main 283).
+
+**The first SPRT attempt is not counted.** It stopped at 184 games, +65.0
+± 28.6. It ran at 8 threads in a power state that had changed shortly
+before. Armoury Crate had been on Silent from login until the user's
+switch at 19:53, before the match started. It was stopped to restart under
+the user's settings, and had reached 202 games (+69.7 ± 27.7) by the time
+its processes were killed. Its games are not part of the result below.
+
+**New harness check before the counted run:** `tools/power_check.ps1`
+(362d66c). `sprt.sh` refuses to start unless all of these hold, and stops
+the match if one changes at a guard sample:
+- on AC power;
+- the Windows plan is Performance;
+- **Armoury Crate is in Performance mode:** its registry value
+  `ThrottleModeOnAC` is 2.
+- **lid open, by proxy:** the internal display is active.
+
+The Armoury mapping comes from Armoury's own service log:
+
+| Time | Armoury `Mode` | Thermal policy | Windows plan |
+|---|---|---|---|
+| 19:49 (login) | 1 | 2 | Silent |
+| 19:53:29 (user switches to Performance) | 2 | 0 | Performance |
+
+Reading the hardware value directly needs administrator rights.
+
+**SPRT** (8 threads, [0, 5], capped at 1,000 games): **H1 accepted at 702
+games, +69.2 ± 15.0.**
+
+| Elo | nElo | LLR | W / L / D | Pentanomial (0-2) | Time losses | Wall time |
+|---|---|---|---|---|---|---|
+| +69.2 ± 15.0 | +121.5 ± 25.7 | 2.96 | 203 / 65 / 434 | 2, 39, 153, 133, 24 | 0 | 29 min |
+
+- **Machine:** both engines held 0.99-1.13M nps per 100 games. The guard
+  baseline was 1,095,265 after 600 s of load (games 205-255). The match
+  decided before the second sample. Power checks passed before and after.
+
+**Outside the +10 to +40 prediction, so checked:**
+- **Harness:** the same time per move (0.182 s and 0.183 s) and the same
+  depth (13.45 and 13.44 plies). The gain isn't depth.
+- **Mechanism:**
+  - **All 487 repetition warnings came from the base engine.** The new
+    engine's PVs never ran through a threefold repetition.
+  - **399 of the 704 games were drawn by threefold repetition.** In 132 of
+    them, the base engine's own last score was +100 or better: it walked
+    into a draw while ahead. That happened to the new engine 0 times.
+  - **The design note's prediction** ("fewer draws thrown away when
+    ahead") holds, and the effect is larger than expected.
+
+**Merged:** the SPRT is positive, and checks (a) and (b) pass.
