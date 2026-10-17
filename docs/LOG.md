@@ -3939,3 +3939,99 @@ planted-bug table):
 
 **Merged:** fbb850e (counters, fix, in-check guard), 52b6f25 (the clamp
 test). Bench: 340,484.
+
+# Week 14: time management
+
+## 2026-10-18 — 14a, soft and hard limits: +90.5, accepted
+
+**Design first** (DESIGN.md, 73d6e53). The old single budget (time / 30 +
+increment / 2, minus a fixed 50 ms) was both the iteration limit and the
+abort point. Now:
+- **Soft limit:** the same formula without the 50 ms subtraction. No new
+  iteration starts past half of it, and the search stops between
+  iterations once it's used.
+- **Hard limit:** the in-search abort, at 3 × soft, capped at (time − move
+  overhead) / 4.
+- **Low-time floor:** below 1 s left, soft ≤ time / 20 and hard ≤ time / 8.
+- **`movestogo`** is honoured: time / (movestogo + 2).
+- **`Move Overhead` is a UCI option** (default 50 ms). The `setoption`
+  parser now accepts multi-word option names.
+
+**Found while designing it: the old budget collapsed at low time.** With
+a 1 s clock and a 10 ms increment, time / 30 + inc / 2 is about 21 ms, and
+the fixed 50 ms subtraction floored it at 1 ms.
+
+**Tests** (939ff42, branch `time-14a`):
+- **`timeBudget` properties** over 9 clocks × 4 increments × 3 overheads:
+  - soft ≥ 1;
+  - soft ≤ hard;
+  - hard ≤ (time − overhead) / 4;
+  - the low-time floor.
+- **`movestogo`, movetime, infinite, depth, and Black's clock.**
+- **A short clock:** `go wtime 100` answers in at most 5 ms over 10
+  searches. The bound is 50 ms (100 ms minus the 50 ms overhead).
+- **Planted bugs, 6 of 6 caught:**
+  - hard limit not capped;
+  - overhead not taken off the hard limit;
+  - no low-time floor;
+  - soft not clamped to hard;
+  - `movestogo` ignored;
+  - movetime overhead ignored.
+- **Bench unchanged:** 340,484.
+
+**Stress at 1+0.01** (8 threads, 1,000 games each, the full power checks):
+
+| Match | Time losses | Time per move | Depth |
+|---|---|---|---|
+| Before: main vs. main | 0 | 2.2 ms | 5.8 |
+| After: 14a vs. main | 0 | 24.8 ms (14a) vs. 1.3 ms (main) | 9.1 vs. 4.4 |
+
+- **The after match was decided almost at once:** 14a won 358, lost 1,
+  drew 7. H1 accepted at 366 games, +762.
+- **What that shows:** how much of its clock the old scheme threw away at
+  fast time controls. It isn't a realistic Elo. Neither scheme ever lost
+  on time.
+
+**SPRT at 10+0.1, [-3, 1] ("not harmful"), capped at 1,000 games: H1
+accepted at 832 games, +90.5 ± 18.5.**
+
+| Elo | nElo | LLR | W / L / D | Pentanomial (0-2) | Time losses | Wall time |
+|---|---|---|---|---|---|---|
+| +90.5 ± 18.5 | +120.9 ± 23.6 | 2.96 | 363 / 151 / 318 | 15, 46, 147, 128, 80 | 0 | 45 min |
+
+- **Machine:** the base engine held 1.06-1.13M nps per 100 games. Power
+  checks passed.
+
+**Far outside the 0 ± 5 prediction, so checked:**
+
+| | 14a | Main |
+|---|---|---|
+| Average time per move | 205 ms | 173 ms |
+| Longest move | 1,137 ms | 337 ms |
+| Average depth | 13.99 | 13.70 |
+
+| Moves | 14a: depth, ms per move | Main: depth, ms per move |
+|---|---|---|
+| 1-20 | 12.10, 292 | 11.58, 229 |
+| 21-40 | 13.51, 208 | 13.17, 175 |
+| 41-60 | 14.97, 161 | 14.77, 145 |
+| 61-80 | 15.38, 138 | 15.38, 127 |
+| 81-120 | 16.78, 118 | 16.86, 114 |
+
+- **Moves longer than 320 ms: 13.9% for 14a against 1.3% for main.**
+  Longer than 400 ms: 7.5% against 0%.
+- **Main isn't collapsing late in the game:** it holds 100-127 ms per move
+  from move 61 on.
+- **The mechanism:** main capped every move at its soft budget (333 ms
+  early on), and it doesn't start an iteration past 166 ms. So it rarely
+  aborts, but it also rarely spends more than about a third of a second,
+  however much clock it has. 14a lets a started iteration finish, up to
+  the hard limit, on about 1 move in 7, mostly in the first 40 moves.
+  There it searches about half a ply deeper, in the phase where these
+  games are decided. Main banks the time instead, and banked time is
+  worth nothing at the end of a game.
+- **Why the prediction was wrong:** I treated the soft limit, which is
+  barely changed, as what mattered, and missed that the old abort point
+  was the soft budget itself.
+
+**Merged.**
