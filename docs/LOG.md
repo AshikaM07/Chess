@@ -3590,3 +3590,67 @@ starts at depth 5, so these tests are new.
 **Known gap, flagged for later:** there's no repetition detection in
 search. fastchess warned 208 times in 1,000 games that a PV ran through
 a threefold repetition.
+
+## 2026-10-17 — LMR's planted bugs (run late), and a tactical suite
+
+### LMR planted bugs: missed before its SPRT, run now
+
+LMR's design note listed planted bugs, and I went from its tactical check
+straight to the SPRT without running them. They were run now on main's
+current code (3d8cf16's LMR, under everything since). The checks:
+- the fast tests;
+- bench at depth 5 (338,594 unmutated);
+- best-move agreement with unmutated main on the 1,500 game positions at
+  depth 6;
+- WAC at depth 8 (main: 227 of 300).
+
+| Planted bug | Tests | Bench | Same move as main | WAC, depth 8 |
+|---|---|---|---|---|
+| No re-search after a reduced fail-high | none fail | −1.0% | 93.7% | 226 |
+| Captures reduced too | none fail | −14.8% | 99.3% | 225 |
+| Checking moves reduced | none fail | −5.4% | 97.2% | **205 (−22)** |
+| Reduced while in check | none fail | −0.4% | 99.1% | 226 |
+| Early moves reduced (from move 2) | none fail | −0.7% | 95.3% | 226 |
+| Reduced depth not clamped | none fail | +0.9% | 91.7% | 228 |
+
+- **Only "checking moves reduced" is clearly caught,** by WAC.
+- **The design note set the bar:** if the no-re-search bug didn't show a
+  large agreement drop, the agreement check was too weak to judge the
+  others. It shows 93.7%, about what the real LMR change itself did to
+  agreement, so it's too weak. That bug matters little in practice
+  anyway: only 0.3% of reductions are re-searched.
+- **The unclamped reduction is mild by construction.** The log table
+  never reduces by more than depth − 1, so dropping the clamp only lets a
+  reduced move go straight to quiescence instead of depth 1.
+- **This is a real gap in LMR's testing, logged rather than closed.**
+  The SPRT (+97.9) measured the whole feature. These bugs would each cost
+  or save a few percent of nodes or tactics, which only an SPRT per bug
+  could size. None of them crashes or corrupts a score.
+
+### WAC, a tactical suite with known solutions
+
+Until now the "tactical checks" compared engines with each other and with
+deeper searches. There was no suite with known answers.
+- **The suite:** `tools/wacnew.epd`, Win at Chess, 300 positions, the
+  revised-solution edition, from github.com/fsmosca/chess-artist
+  (EPD/wacnew.epd).
+- **The runner:** `tools/run_epd.py`. Fixed depth or fixed time, one
+  search per position after `ucinewgame`. Solved if the move is a `bm`
+  move (or not the `am` move).
+
+**At 1 s per move,** one thread, idle machine, Performance plan:
+
+| Engine | Solved |
+|---|---|
+| Main (after Weeks 11-13) | **283 / 300** |
+| Before Weeks 11-13 (bench 3,067,696) | 257 / 300 |
+| Check extensions (the rejected build) | 279 / 300 |
+
+- **Check extensions:** that build solves 5 positions main misses and
+  misses 9 main solves. That's consistent with rejecting it, with one
+  caveat: the build lacks aspiration windows.
+- **At fixed depth,** main solves 187 at depth 6 and 227 at depth 8. The
+  pre-Weeks-11 engine solves 222 at depth 6. Pruning makes a nominal
+  depth shallower, so only the timed numbers compare engines.
+- **From here on, WAC at 1 s is a standard pre-SPRT check for any search
+  change,** next to bench and the exact tests.
