@@ -3795,3 +3795,90 @@ games, +69.2 ± 15.0.**
     ahead") holds, and the effect is larger than expected.
 
 **Merged:** the SPRT is positive, and checks (a) and (b) pass.
+
+## 2026-10-17 — Counter tests for LMR and null move, and the bug they found
+
+**Why:** LMR's planted bugs (logged above) slipped past every test, and
+best-move agreement turned out too weak to judge them. Null move's table
+had three bugs caught only by bench or by nothing.
+
+**What:** invariant counters in the search (branch `counters`). Each one
+records a raw fact at the moment a move is reduced or a null move is
+tried, computed separately from the condition that allowed it. A planted
+bug in the condition then shows up as a non-zero count.
+- **LMR:**
+  - a capture or promotion reduced;
+  - a killer reduced;
+  - a checking move reduced;
+  - a move reduced at a node in check;
+  - one of the first three moves reduced;
+  - a reduced depth below 1;
+  - a reduced move that beat alpha without a full-depth re-search.
+- **Null move:**
+  - a try in check;
+  - a try at a PV node;
+  - a try with only king and pawns;
+  - a try right after another null move;
+  - a reduction other than R = 2 / 3;
+  - a null cutoff that returned a mate score.
+
+**Tests:**
+- **`LmrAndNullMoveInvariantsHoldOnBenchPositions`:** all 50 bench
+  positions at depth 7, single thread. Every counter must be 0, while
+  81,373 reductions and 2,498 null moves happen.
+- **`NullMoveOnFindsAMateThatReallyMates`:** Black mates the exposed white
+  king in three (1...Bc5+). Null move is tried along the way, and the move
+  played is proved to force mate by the independent solver.
+
+**The first run found a real bug: 59 null-move cutoffs returned a mate
+score.** Null move was tried against a mate-score beta. Its clamp turns a
+mate found after a pass into beta, but beta was then itself a mate bound,
+which the design rules out: a mate found after a pass can't be forced.
+Reverse futility already skipped mate-score betas; null move never did.
+- **Fix:** null move is skipped when |beta| is a mate score.
+- **The cost to two tests:** null move is no longer tried in the
+  doubled-rook mate. Once the mate is found, every window is a mate score.
+  `FindsMateInTwoWithNullMoveOn` keeps its score check, and the
+  null-move-tried check moved to the Bc5+ position.
+- **Bench: 338,584 → 340,484 (+0.6%).**
+- **WAC at 1 s:** 275 vs. main's 277 on the same machine state. Main had
+  scored 282 earlier the same day, so timing noise is about ±5.
+- **WAC at depth 8:** 229 for both, the same 229 positions.
+
+**A second change: null move in check is counted and skipped, not made.**
+Planted, it crashed the test binary (the opponent captures the king)
+before any assertion could report. Correct code never takes that branch
+(bench unchanged), and the planted bug is now a counted assertion.
+
+**Planted bugs, failing tests in the run:**
+
+| Planted bug | Failing test | Counter fired |
+|---|---|---|
+| LMR: no re-search after a reduced fail-high | invariants | `lmrBeatAlphaNoReSearch` 177 |
+| LMR: captures reduced | invariants | `lmrReducedCapture` 3,677 |
+| LMR: killers reduced | invariants | `lmrReducedKiller` 946 |
+| LMR: checking moves reduced | invariants | `lmrReducedCheck` 1,565 |
+| LMR: reduced while in check | invariants | `lmrReducedInCheck` 538 |
+| LMR: early moves reduced (from move 2) | invariants | `lmrReducedEarly` 577 |
+| LMR: reduced depth not clamped | invariants | `lmrReducedTooDeep` 33,835 |
+| Null: no pawn-ending guard | `NullMoveNeverFiresInPawnEndings` | none (bench has no pawn-only null tries) |
+| Null: allowed in check | invariants | `nullTriedInCheck` 772 |
+| Null: allowed at PV nodes | invariants | `nullTriedAtPv` 141 |
+| Null: no reduction (R = 0) | invariants | `nullWrongReduction` 2,781 |
+| Null: tried against a mate-score beta (the fix reverted) | invariants | `nullCutoffMateScore` 59 |
+| Null: two nulls in a row allowed | none | none |
+| Null: mate score not clamped | none | none |
+
+**12 of 14 caught.** The two that aren't:
+- **Two nulls in a row is an equivalent mutant while the eval has no
+  tempo term.** After a pass the side-to-move eval is exactly the
+  negation, so eval ≥ beta at the parent means the child's eval is ≤ −beta,
+  which fails the child's own eval ≥ beta filter. A second null can never
+  be tried. It becomes catchable the day a tempo term exists.
+- **Mate score not clamped is a gap, not a proof.** With the clamp
+  removed, no null-move search returned a mate score in any test position,
+  nor in all 300 WAC positions at depth 7 (13,608 null tries). The clamp
+  never acted, so its removal is untested.
+
+**Status:** committed on `counters`. **Not merged:** the mate-beta fix
+changes the search, so it waits for a non-regression SPRT.
