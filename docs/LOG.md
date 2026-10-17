@@ -3882,3 +3882,60 @@ before any assertion could report. Correct code never takes that branch
 
 **Status:** committed on `counters`. **Not merged:** the mate-beta fix
 changes the search, so it waits for a non-regression SPRT.
+
+## 2026-10-17 — Counter tests merged: no SPRT, correctness fix
+
+**Merged without an SPRT, on the user's decision: no SPRT, because it's a
+correctness fix and [-3, 1] can't resolve the effect.** The fix skips
+null move against a mate-score beta. It touches only nodes searched
+inside mate-score windows, which are a small part of any game and decide
+nothing that hasn't already been decided by a mate score. A
+non-regression SPRT would need far more games than the effect could ever
+show up in.
+
+**Checks before merging** (the previous entry has the counters and the
+planted-bug table):
+1. **How often the bug fired:** the 59 mate-score null cutoffs were **2.1%
+   of all null-move attempts on bench** (2,798 tries at depth 7, before the
+   fix), and 4.5% of the 1,314 null-move cutoffs.
+2. **Mates, null move on, main vs. the fixed build:** iterative deepening
+   to depth 10 on the 4 test mates plus all 300 WAC positions.
+   - **68 positions** report a mate in either build. In **all 68**, the
+     fixed build finds it at the same depth as main: none later, none
+     earlier.
+   - **The test mates, first depth reporting mate:**
+
+| Position | Main | Fixed |
+|---|---|---|
+| Q (mate in 3) | depth 5 | depth 5 |
+| Doubled rooks (mate in 2) | depth 1 | depth 1 |
+| Back rank (mate in 1) | depth 1 | depth 1 |
+| Bc5+ (mate in 3) | depth 5 | depth 5 |
+
+   - **Proofs:** every one of the fixed build's mates of up to 9 plies, 67
+     in all, was proved by a python-chess proof search: the move played
+     forces mate within the claimed plies against every defence. The one
+     longer mate wasn't checked.
+3. **WAC at 1 s, one thread: 275 of 300.**
+   - Main scored 277 in the same session, and 282 earlier in the day, so
+     timing noise is about ±5.
+   - At depth 8, both builds solve the same 229 positions.
+4. **The unclamped null-mate bug is reachable: a test gap, now closed.**
+   - **Not reached on:** bench, WAC at depth 7 and depth 9, the 1,500 game
+     positions at depth 8, or 3,000 random K+Q+R vs. K+Q+R positions. That
+     covered 395,000+ null tries with the clamp removed, and no null-move
+     search ever returned a mate score.
+   - **Reached on positions from the last 30 plies of the 1,571 games that
+     ended in mate** (9,426 sampled): 6 mate-score cutoffs in 4 positions.
+     All four are king and rook against a lone king, where the mating net
+     holds even after a pass.
+   - **New test `NullMoveClampsMateScoresWhereThePassStillMates`:** those
+     four at depth 7. It fails with the clamp removed and passes with it.
+   - **Planted bugs now caught: 13 of 14.** The one left is two nulls in a
+     row, equivalent while the eval has no tempo term.
+5. **The depth-12 replay of the deep repetition cases:** horizon
+   explanation not supported (repetition entry above). 5 of 74 reach 0 at
+   depth 12, and none of the 49 "behind".
+
+**Merged:** fbb850e (counters, fix, in-check guard), 52b6f25 (the clamp
+test). Bench: 340,484.
