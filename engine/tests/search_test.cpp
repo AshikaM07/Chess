@@ -645,3 +645,29 @@ TEST(Search, NullMoveOnFindsAMateThatReallyMates) {
     EXPECT_TRUE(forcesMate(board, plies, &r.bestMove))
         << moveToUCI(r.bestMove) << " doesn't force mate in " << plies << " plies";
 }
+
+// The null-move mate clamp, on positions that reach it. In king-and-rook
+// against king, the mating net holds even if the stronger side passes, so
+// a null-move search can come back with a mate score against an ordinary
+// beta. The clamp must turn that into beta. These four were found among
+// 9,426 positions from the last 30 plies of games that ended in mate: with
+// the clamp removed, each produces a null cutoff that returns a mate score
+// (docs/LOG.md, counter tests). Bench, WAC and 1,500 game positions never
+// reach it.
+TEST(Search, NullMoveClampsMateScoresWhereThePassStillMates) {
+    const char *fens[] = {
+        "5R2/8/8/8/6K1/8/6k1/8 b - - 0 1",
+        "8/8/8/1k1K4/2R5/8/8/8 b - - 0 1",
+        "8/8/8/8/4r3/2k5/4K3/8 w - - 0 1",
+        "8/4k3/2K5/4R3/8/8/8/8 b - - 0 1",
+    };
+    for (const char *fen : fens) {
+        SCOPED_TRACE(fen);
+        BitBoard board;
+        ASSERT_TRUE(board.setFromFEN(fen));
+        Search::TranspositionTable tt(16);
+        Search::SearchResult r = Search::iterativeDeepening(board, 7, &tt);
+        EXPECT_GT(r.stats.nullMoveTries, 0u);
+        EXPECT_EQ(r.stats.nullCutoffMateScore, 0u);
+    }
+}
