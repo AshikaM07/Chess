@@ -25,8 +25,22 @@ struct Limits {
     int depth = 0;        // go depth N; 0 = not set
     int movetimeMs = 0;    // go movetime N; 0 = not set
     int wtimeMs = 0, btimeMs = 0, wincMs = 0, bincMs = 0;
+    int movesToGo = 0;     // go movestogo N; 0 = not set (sudden death or increment)
     bool infinite = false;
+    // The UCI "Move Overhead" option: time reserved out of every limit for
+    // the GUI's and the OS's latency (DESIGN.md, time management).
+    int moveOverheadMs = 50;
 };
+
+// Week 14a: how long a move may take. The soft limit is the target: no new
+// iteration starts past half of it, and the search stops between iterations
+// once it's used. The hard limit is the guarantee: the search aborts there
+// mid-iteration. 0 means no limit (depth, infinite, or no clock).
+struct TimeBudget {
+    int softMs = 0;
+    int hardMs = 0;
+};
+TimeBudget timeBudget(const Limits &limits, Color side);
 
 // History heuristic table: history[color][from][to] scores quiet moves by
 // how often (and how deep) they caused beta cutoffs. Unlike killers, which

@@ -65,8 +65,12 @@ void handlePosition(std::istringstream &iss) {
     }
 }
 
+// The "Move Overhead" option (ms), copied into every search's limits.
+int g_moveOverheadMs = 50;
+
 Search::Limits parseGo(std::istringstream &iss) {
     Search::Limits limits;
+    limits.moveOverheadMs = g_moveOverheadMs;
     std::string token;
     while (iss >> token) {
         if (token == "depth") iss >> limits.depth;
@@ -75,6 +79,7 @@ Search::Limits parseGo(std::istringstream &iss) {
         else if (token == "btime") iss >> limits.btimeMs;
         else if (token == "winc") iss >> limits.wincMs;
         else if (token == "binc") iss >> limits.bincMs;
+        else if (token == "movestogo") iss >> limits.movesToGo;
         else if (token == "infinite") limits.infinite = true;
     }
     return limits;
@@ -104,19 +109,31 @@ void loop() {
             std::cout << "id author Ashika Maje\n";
             std::cout << "option name Hash type spin default "
                       << Search::TranspositionTable::kDefaultMb << " min 1 max 1024\n";
+            std::cout << "option name Move Overhead type spin default 50 min 0 max 1000\n";
             std::cout << "uciok\n" << std::flush;
         } else if (cmd == "isready") {
             std::cout << "readyok\n" << std::flush;
         } else if (cmd == "setoption") {
-            // "setoption name Hash value N" is the only option so far.
+            // "setoption name <name> value <value>"; names can have spaces
+            // ("Move Overhead"), so everything between "name" and "value"
+            // is the name.
             std::string token, name, value;
+            bool inName = false;
             while (iss >> token) {
-                if (token == "name") iss >> name;
-                else if (token == "value") iss >> value;
+                if (token == "name") {
+                    inName = true;
+                } else if (token == "value") {
+                    inName = false;
+                    iss >> value;
+                } else if (inName) {
+                    name += (name.empty() ? "" : " ") + token;
+                }
             }
             if (name == "Hash" && !value.empty()) {
                 stopAndJoin();
                 g_tt.resize(std::clamp(std::atoi(value.c_str()), 1, 1024));
+            } else if (name == "Move Overhead" && !value.empty()) {
+                g_moveOverheadMs = std::clamp(std::atoi(value.c_str()), 0, 1000);
             }
         } else if (cmd == "ucinewgame") {
             stopAndJoin();

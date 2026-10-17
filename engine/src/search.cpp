@@ -698,28 +698,41 @@ int searchRoot(BitBoard &board, int depth, int prevScore, std::vector<Move> &pv,
     }
 }
 
-// Reserved out of every budget for the unwind back to think()'s loop plus
-// formatting and flushing "bestmove" -- without it, the internal deadline
-// and the GUI's deadline are the same clock read used twice, and there's
-// no time left for anything that has to happen *after* the search decides
-// to stop. Small in absolute terms, but it's what turns "stop with zero
-// slack" into "stop with room to actually finish."
-constexpr int SAFETY_MARGIN_MS = 50;
+}  // namespace
 
-// Not adaptive yet (no tracking of how many moves are actually left, no
-// panic time, no pondering) -- a fixed fraction of what's left plus most
-// of the increment, refined once time management itself is the lesson.
-int timeBudgetMs(const Limits &limits, Color side) {
-    if (limits.movetimeMs > 0) return std::max(limits.movetimeMs - SAFETY_MARGIN_MS, 1);
-    if (limits.infinite || limits.depth > 0) return 0;  // depth/explicit stop decide instead
+// Week 14a (DESIGN.md, time management). The soft limit is the old budget
+// without its fixed 50 ms subtraction (that's now the move overhead, taken
+// off the hard limit, which is what actually has to finish in time); the
+// hard limit is 3x the soft limit, never more than a quarter of what's
+// left after the overhead. Below 1 s left, both are capped harder
+// (time/20, time/8). Movetime is used as given, minus the overhead.
+TimeBudget timeBudget(const Limits &limits, Color side) {
+    const int overhead = std::max(limits.moveOverheadMs, 0);
+    TimeBudget tb;
+    if (limits.movetimeMs > 0) {
+        tb.softMs = tb.hardMs = std::max(limits.movetimeMs - overhead, 1);
+        return tb;
+    }
+    if (limits.infinite || limits.depth > 0) return tb;  // depth/explicit stop decide instead
 
-    int myTime = (side == WHITE) ? limits.wtimeMs : limits.btimeMs;
-    int myInc = (side == WHITE) ? limits.wincMs : limits.bincMs;
-    if (myTime <= 0) return 0;
+    const int myTime = (side == WHITE) ? limits.wtimeMs : limits.btimeMs;
+    const int myInc = (side == WHITE) ? limits.wincMs : limits.bincMs;
+    if (myTime <= 0) return tb;
 
-    int budget = std::max(myTime / 30 + myInc / 2, 10);
-    return std::max(budget - SAFETY_MARGIN_MS, 1);
+    const int usable = std::max(myTime - overhead, 1);
+    const int base = limits.movesToGo > 0 ? myTime / (limits.movesToGo + 2) : myTime / 30;
+    int soft = base + myInc / 2;
+    int hard = std::min(3 * soft, usable / 4);
+    if (myTime < 1000) {  // low-time floor: no long iteration takes the last of the clock
+        soft = std::min(soft, myTime / 20);
+        hard = std::min(hard, myTime / 8);
+    }
+    tb.hardMs = std::max(hard, 1);
+    tb.softMs = std::clamp(soft, 1, tb.hardMs);
+    return tb;
 }
+
+namespace {
 
 std::string pvToString(const std::vector<Move> &pv) {
     std::string out;
@@ -748,7 +761,11 @@ std::string scoreToUCI(int score) {
 void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, TranspositionTable &tt,
            History &history) {
     auto start = Clock::now();
-    int budgetMs = timeBudgetMs(limits, board.sideToMove());
+    const TimeBudget tb = timeBudget(limits, board.sideToMove());
+    // The search itself aborts at the hard limit; the soft limit decides
+    // between iterations.
+    const int budgetMs = tb.hardMs;
+    const int softMs = tb.softMs;
     int maxDepth = limits.depth > 0 ? limits.depth : 64;
 
     g_nodeCount = 0;
@@ -776,11 +793,11 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, Transp
         // in-search check alone only bounds the overshoot of whichever
         // iteration is currently running, not whether starting it was a
         // good idea.
-        if (budgetMs > 0 && depth > 1) {
+        if (softMs > 0 && depth > 1) {
             auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                                   Clock::now() - start)
                                   .count();
-            if (elapsedMs > budgetMs / 2) break;
+            if (elapsedMs > softMs / 2) break;
         }
 
         std::vector<Move> pv;
@@ -805,7 +822,7 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, Transp
                    << " pv " << pvToString(bestPv) << "\n"
                    << std::flush;
 
-        if (timeUp(start, budgetMs)) break;
+        if (timeUp(start, softMs)) break;
         if (bestPv.empty()) break;  // checkmate/stalemate at the root: nothing to deepen into
     }
 

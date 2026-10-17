@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
@@ -670,4 +671,81 @@ TEST(Search, NullMoveClampsMateScoresWhereThePassStillMates) {
         EXPECT_GT(r.stats.nullMoveTries, 0u);
         EXPECT_EQ(r.stats.nullCutoffMateScore, 0u);
     }
+}
+
+// Week 14a: soft and hard time limits (DESIGN.md, time management).
+TEST(TimeBudget, SoftWithinHardAndHardWithinAQuarterOfWhatsLeft) {
+    for (int time : {50, 100, 300, 999, 1000, 5000, 10000, 60000, 600000}) {
+        for (int inc : {0, 10, 100, 1000}) {
+            for (int overhead : {0, 50, 200}) {
+                SCOPED_TRACE("time " + std::to_string(time) + " inc " + std::to_string(inc) +
+                             " overhead " + std::to_string(overhead));
+                Search::Limits l;
+                l.wtimeMs = l.btimeMs = time;
+                l.wincMs = l.bincMs = inc;
+                l.moveOverheadMs = overhead;
+                Search::TimeBudget tb = Search::timeBudget(l, WHITE);
+                EXPECT_GE(tb.softMs, 1);
+                EXPECT_LE(tb.softMs, tb.hardMs);
+                EXPECT_LE(tb.hardMs, std::max(1, (time - overhead) / 4));
+                if (time < 1000) {  // the low-time floor
+                    EXPECT_LE(tb.softMs, std::max(1, time / 20));
+                    EXPECT_LE(tb.hardMs, std::max(1, time / 8));
+                }
+            }
+        }
+    }
+}
+
+TEST(TimeBudget, MovesToGoMovetimeAndNoClock) {
+    Search::Limits l;
+    l.wtimeMs = l.btimeMs = 60000;
+    Search::TimeBudget sudden = Search::timeBudget(l, WHITE);
+    EXPECT_EQ(sudden.softMs, 60000 / 30);
+    l.movesToGo = 10;
+    EXPECT_EQ(Search::timeBudget(l, WHITE).softMs, 60000 / 12) << "time / (movestogo + 2)";
+
+    Search::Limits mt;
+    mt.movetimeMs = 1000;
+    mt.moveOverheadMs = 50;
+    Search::TimeBudget m = Search::timeBudget(mt, WHITE);
+    EXPECT_EQ(m.softMs, 950);
+    EXPECT_EQ(m.hardMs, 950);
+
+    Search::Limits inf;
+    inf.infinite = true;
+    EXPECT_EQ(Search::timeBudget(inf, WHITE).hardMs, 0);
+    Search::Limits depth;
+    depth.depth = 5;
+    EXPECT_EQ(Search::timeBudget(depth, WHITE).hardMs, 0);
+
+    // Black's clock is used for Black.
+    Search::Limits b;
+    b.wtimeMs = 100000;
+    b.btimeMs = 3000;
+    EXPECT_EQ(Search::timeBudget(b, BLACK).softMs, 3000 / 30);
+}
+
+// The real thing: with 100 ms on the clock and the default 50 ms overhead,
+// think() must answer well inside the 50 ms that are really there. Worst of
+// five runs from the start position and a middlegame.
+TEST(TimeBudget, ThinkAnswersInsideAShortClock) {
+    using Clock = std::chrono::steady_clock;
+    long long worst = 0;
+    for (const char *fen : {"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                            "r1bq1rk1/pp2bppp/2n1pn2/3p4/2PP4/2N1PN2/PP3PPP/R2QKB1R w KQ - 0 9"}) {
+        BitBoard board;
+        ASSERT_TRUE(board.setFromFEN(fen));
+        for (int i = 0; i < 5; i++) {
+            Search::Limits l;
+            l.wtimeMs = l.btimeMs = 100;
+            auto t0 = Clock::now();
+            std::string out = captureThink(board, l);
+            long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count();
+            worst = std::max(worst, ms);
+            EXPECT_NE(out.find("bestmove"), std::string::npos);
+        }
+    }
+    EXPECT_LT(worst, 50) << "worst " << worst << " ms";
+    std::printf("  go wtime 100: worst %lld ms over 10 searches\n", worst);
 }
