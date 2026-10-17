@@ -3,6 +3,105 @@
 Why things are built the way they are, not what they do — the code and
 `docs/LOG.md` cover the what. One entry per decision that wasn't obvious.
 
+## Time management (Week 14)
+
+Decided before writing the code.
+
+**What exists:**
+- **One budget per move:** time / 30 + increment / 2, minus a fixed 50 ms
+  safety margin.
+- **It serves as both soft and hard limit.** No new iteration starts once
+  half of it is used, and the search aborts when all of it is.
+- **Nothing more:** no `movestogo`, and nothing that reacts to how the
+  search is going.
+- **Track record:** every SPRT so far ran at 10+0.1 with **0 time
+  losses**, so the current scheme is safe at that time control. It's also
+  crude. A stable position spends as long as a sharp one, and a move that
+  just changed gets no extra time.
+
+**Two steps, each with its own design check and SPRT, in this order:**
+
+### 14a. The time-loss margin: separate soft and hard limits, and a move overhead
+
+- **Two limits instead of one:**
+  - **Soft limit:** the current budget. No new iteration starts past
+    half of it, as now.
+  - **Hard limit:** the in-search abort, at 3 × the soft limit, but never
+    more than (remaining time − move overhead) / 4. Splitting them is what
+    14b needs: early stop and extension both act on the soft limit, and
+    the hard limit is the guarantee.
+- **`Move Overhead` becomes a UCI option** (default 50 ms, range 0-1000),
+  replacing the fixed constant. It's subtracted from every limit. The
+  GUI's and the OS's latency vary by machine, and this is the
+  conventional knob for it.
+- **`movestogo` is honoured:** time / (movestogo + 2) instead of time /
+  30 when given. That's for repeating time controls; fastchess at 10+0.1
+  never sends it.
+- **Low-time floor:** below 1 s left, the soft limit is capped at time /
+  20 and the hard limit at time / 8. Then a long iteration can't take the
+  last of the clock.
+
+**Tests:**
+- **`timeBudget` unit tests:**
+  - soft ≤ hard;
+  - hard ≤ (remaining − overhead) / 4;
+  - both positive;
+  - the low-time floor applies;
+  - `movestogo` changes the soft limit;
+  - movetime and infinite are unaffected.
+- **A UCI test:** `go wtime 100 btime 100 winc 0 binc 0` returns
+  `bestmove` within 100 ms − overhead. Several runs, the worst reported.
+- **Stress match, the real check:** 1+0.01 at 8 threads, 1,000 games,
+  time losses counted, **before and after**. 10+0.1 can't show a margin
+  problem: none has happened there.
+
+**Prediction:**
+- **At 10+0.1: no Elo change** (0 ± 5). The soft limit is unchanged and the
+  hard limit only matters in rare long iterations.
+- **SPRT: [-3, 1], "not harmful".**
+- **The stress match should show the difference:** the current engine
+  will lose some games on time at 1+0.01, and 14a should lose none. If the
+  current engine already loses none, 14a is insurance, logged as such.
+
+### 14b. Stable-best-move early stop, and extension when the move changes
+
+- **Stability counter:** after each completed iteration, count how many
+  consecutive iterations have kept the same best move.
+- **The scale:** the soft limit is multiplied by a factor from that count.
+  - **Unchanged for 1, 2, 3, 4+ iterations:** × 1.0, 0.8, 0.65, 0.5. A
+    move that keeps winning the search doesn't need the full budget.
+  - **Just changed:** × 1.3. The search is unsettled, so more time is
+    worth it, up to the hard limit.
+  - **Score dropped by more than 50 cp since the previous iteration:**
+    another × 1.2, for a position going wrong.
+- **The check stays where it is:** "no new iteration past half the
+  scaled soft limit". The hard limit from 14a is untouched, so nothing
+  here can cause a time loss.
+- **From depth 6 only:** below that, the best move changes too often to
+  mean anything.
+- **The factors are conventional and untuned,** like every margin here.
+  Week 15 or later can tune them.
+
+**Tests:**
+- **Unit tests of the scale function:** monotone in stability; the
+  extension for a changed move; the score-drop extension; never above
+  the hard limit.
+- **Behaviour check (no match):** on the 300 game positions with a fixed
+  clock (`go wtime 10000 winc 100`), the average time used per move. It
+  should fall in stable positions and rise when the best move changes
+  between iterations. The engine's own info lines tell which positions
+  are which.
+- **Stress match** at 1+0.01: still no time losses.
+
+**Prediction:**
+- **SPRT [0, 5] at 10+0.1: +10 to +25.**
+- **Where it comes from:** the time saved on easy moves goes to the hard
+  ones later in the same game, and the extension buys depth exactly where
+  the best move is unsettled.
+- **If it's under +5:** check the average time per move against the
+  current engine. If it spends less overall, the saved time isn't being
+  used, which is a factor problem, not a concept problem.
+
 ## Repetition detection and the fifty-move rule
 
 Decided before writing the code.
