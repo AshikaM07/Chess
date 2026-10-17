@@ -13,6 +13,7 @@
 #include <sstream>
 #include <string>
 #include "../src/eval.h"
+#include "../src/bench_positions.h"
 #include "../src/search.h"
 
 namespace {
@@ -421,7 +422,10 @@ TEST(Search, FindsMateInTwoWithNullMoveOn) {
     Search::TranspositionTable tt(4);
     Search::SearchResult r = Search::iterativeDeepening(board, 6, &tt);
     EXPECT_EQ(r.score, Search::MATE_SCORE - 3);
-    EXPECT_GT(r.stats.nullMoveTries, 0u) << "null move never tried: the test exercises nothing";
+    // Null move isn't tried here any more: the mate is found by depth 3, and
+    // from then on every window is a mate score, where null move is skipped
+    // (counter tests, docs/LOG.md). NullMoveOnFindsAMateThatReallyMates
+    // covers null move on a mating search.
 }
 
 namespace {
@@ -577,4 +581,93 @@ TEST(Search, WinningSideAvoidsARepetitionFromTheGameHistory) {
     Search::SearchResult r = Search::iterativeDeepening(board, 4);
     EXPECT_NE(moveToUCI(r.bestMove), "a1b1");
     EXPECT_GT(r.score, 500);
+}
+
+// LMR and null-move invariants (counter tests). The search counts each
+// reduction or null move that breaks a rule, from facts recorded apart from
+// the condition that allowed it; over every bench position at depth 7 all
+// of those counts must be 0, while reductions and null moves did happen.
+//   LMR: never a capture or promotion, a killer, a checking move, a move at
+//   a node in check, or one of the first three moves; the reduced depth is
+//   at least 1 (reduction <= depth - 2); a reduced move that beats alpha is
+//   always searched again at full depth.
+//   Null move: never in check, never at a PV node, never with only king and
+//   pawns, never right after another null move; R is 2, or 3 at depth > 6;
+//   a null cutoff never returns a mate score.
+void expectSearchInvariants(const Search::CutoffStats &s) {
+    EXPECT_GT(s.lmrReduced, 0u) << "no reductions: the LMR checks test nothing";
+    EXPECT_GT(s.nullMoveTries, 0u) << "no null moves: the null-move checks test nothing";
+    EXPECT_EQ(s.lmrReducedCapture, 0u);
+    EXPECT_EQ(s.lmrReducedKiller, 0u);
+    EXPECT_EQ(s.lmrReducedCheck, 0u);
+    EXPECT_EQ(s.lmrReducedInCheck, 0u);
+    EXPECT_EQ(s.lmrReducedEarly, 0u);
+    EXPECT_EQ(s.lmrReducedTooDeep, 0u);
+    EXPECT_EQ(s.lmrBeatAlphaNoReSearch, 0u);
+    EXPECT_EQ(s.nullTriedInCheck, 0u);
+    EXPECT_EQ(s.nullTriedAtPv, 0u);
+    EXPECT_EQ(s.nullTriedPawnsOnly, 0u);
+    EXPECT_EQ(s.nullTriedAfterNull, 0u);
+    EXPECT_EQ(s.nullWrongReduction, 0u);
+    EXPECT_EQ(s.nullCutoffMateScore, 0u);
+}
+
+TEST(Search, LmrAndNullMoveInvariantsHoldOnBenchPositions) {
+    Search::CutoffStats total;
+    for (const std::string &fen : kBenchPositions) {
+        BitBoard board;
+        ASSERT_TRUE(board.setFromFEN(fen));
+        Search::TranspositionTable tt(16);
+        total += Search::iterativeDeepening(board, 7, &tt).stats;
+    }
+    expectSearchInvariants(total);
+    std::printf("  invariants over 50 bench positions, depth 7: %llu reductions (%llu re-searched), "
+                "%llu null moves (%llu cut)\n",
+                static_cast<unsigned long long>(total.lmrReduced),
+                static_cast<unsigned long long>(total.lmrReSearches),
+                static_cast<unsigned long long>(total.nullMoveTries),
+                static_cast<unsigned long long>(total.nullMoveCutoffs));
+}
+
+// Null move in a mating attack: Black mates the exposed white king in three
+// (starting 1...Bc5+). Null move is tried in the search (before the mate is
+// found, while windows are still ordinary scores), and the move played
+// really forces mate within the claimed number of plies (proved by
+// forcesMate, independent of the engine's pruning).
+TEST(Search, NullMoveOnFindsAMateThatReallyMates) {
+    BitBoard board;
+    ASSERT_TRUE(board.setFromFEN("r1b1kb1r/pppp1ppp/5q2/4n3/3KP3/2N3PN/PPP4P/R1BQ1B1R b kq - 0 1"));
+    Search::TranspositionTable tt(16);
+    Search::SearchResult r = Search::iterativeDeepening(board, 8, &tt);
+    EXPECT_GT(r.stats.nullMoveTries, 0u);
+    const int plies = Search::MATE_SCORE - r.score;
+    ASSERT_GT(r.score, Search::MATE_SCORE - Search::MATE_PLY_THRESHOLD) << "no mate found";
+    EXPECT_TRUE(forcesMate(board, plies, &r.bestMove))
+        << moveToUCI(r.bestMove) << " doesn't force mate in " << plies << " plies";
+}
+
+// The null-move mate clamp, on positions that reach it. In king-and-rook
+// against king, the mating net holds even if the stronger side passes, so
+// a null-move search can come back with a mate score against an ordinary
+// beta. The clamp must turn that into beta. These four were found among
+// 9,426 positions from the last 30 plies of games that ended in mate: with
+// the clamp removed, each produces a null cutoff that returns a mate score
+// (docs/LOG.md, counter tests). Bench, WAC and 1,500 game positions never
+// reach it.
+TEST(Search, NullMoveClampsMateScoresWhereThePassStillMates) {
+    const char *fens[] = {
+        "5R2/8/8/8/6K1/8/6k1/8 b - - 0 1",
+        "8/8/8/1k1K4/2R5/8/8/8 b - - 0 1",
+        "8/8/8/8/4r3/2k5/4K3/8 w - - 0 1",
+        "8/4k3/2K5/4R3/8/8/8/8 b - - 0 1",
+    };
+    for (const char *fen : fens) {
+        SCOPED_TRACE(fen);
+        BitBoard board;
+        ASSERT_TRUE(board.setFromFEN(fen));
+        Search::TranspositionTable tt(16);
+        Search::SearchResult r = Search::iterativeDeepening(board, 7, &tt);
+        EXPECT_GT(r.stats.nullMoveTries, 0u);
+        EXPECT_EQ(r.stats.nullCutoffMateScore, 0u);
+    }
 }

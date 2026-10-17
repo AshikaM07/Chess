@@ -144,6 +144,25 @@ struct CutoffStats {
     // Nodes scored as draws by repetition or by the fifty-move rule.
     uint64_t repetitionDraws = 0;
     uint64_t fiftyMoveDraws = 0;
+    // Invariant counters (tests assert they stay 0). LMR: reductions of a
+    // move that must never be reduced, a reduced depth below 1, and a
+    // reduced move that beat alpha without a full-depth re-search.
+    uint64_t lmrReducedCapture = 0;
+    uint64_t lmrReducedKiller = 0;
+    uint64_t lmrReducedCheck = 0;
+    uint64_t lmrReducedInCheck = 0;
+    uint64_t lmrReducedEarly = 0;     // among the first three moves
+    uint64_t lmrReducedTooDeep = 0;   // reduced depth < 1
+    uint64_t lmrBeatAlphaNoReSearch = 0;
+    // Null move: tries in check, at PV nodes, without a non-pawn piece, right
+    // after another null move, with a reduction other than R = 2 / 3, and
+    // null cutoffs that returned a mate score.
+    uint64_t nullTriedInCheck = 0;
+    uint64_t nullTriedAtPv = 0;
+    uint64_t nullTriedPawnsOnly = 0;
+    uint64_t nullTriedAfterNull = 0;
+    uint64_t nullWrongReduction = 0;
+    uint64_t nullCutoffMateScore = 0;
 
     CutoffStats &operator+=(const CutoffStats &o) {
         all += o.all;
@@ -162,6 +181,19 @@ struct CutoffStats {
         aspirationFailHigh += o.aspirationFailHigh;
         repetitionDraws += o.repetitionDraws;
         fiftyMoveDraws += o.fiftyMoveDraws;
+        lmrReducedCapture += o.lmrReducedCapture;
+        lmrReducedKiller += o.lmrReducedKiller;
+        lmrReducedCheck += o.lmrReducedCheck;
+        lmrReducedInCheck += o.lmrReducedInCheck;
+        lmrReducedEarly += o.lmrReducedEarly;
+        lmrReducedTooDeep += o.lmrReducedTooDeep;
+        lmrBeatAlphaNoReSearch += o.lmrBeatAlphaNoReSearch;
+        nullTriedInCheck += o.nullTriedInCheck;
+        nullTriedAtPv += o.nullTriedAtPv;
+        nullTriedPawnsOnly += o.nullTriedPawnsOnly;
+        nullTriedAfterNull += o.nullTriedAfterNull;
+        nullWrongReduction += o.nullWrongReduction;
+        nullCutoffMateScore += o.nullCutoffMateScore;
         return *this;
     }
 };

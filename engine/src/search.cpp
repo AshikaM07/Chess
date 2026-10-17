@@ -460,21 +460,39 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
         return staticEval - 80 * depth;
     }
 
+    // Never against a mate-score beta, as for reverse futility: a cutoff
+    // there would return a mate bound found only after a pass (the clamp
+    // below returns beta, which is then itself a mate score).
     if (ctx.features.nullMove && nullAllowed && pruningNode && depth >= 3 &&
+        std::abs(beta) < MATE_SCORE - MATE_PLY_THRESHOLD &&
         hasNonPawnMaterial(board, board.sideToMove()) && staticEval >= beta) {
         const int R = depth > 6 ? 3 : 2;
         ctx.stats.nullMoveTries++;
-        std::vector<Move> nullPv;
-        board.makeNullMove();
-        int score = -alphaBetaRec(board, depth - 1 - R, ply + 1, -beta, -beta + 1, nullPv, ctx,
-                                  false, false);
-        board.unmakeNullMove();
-        if (ctx.stop->load(std::memory_order_relaxed)) return 0;
-        if (score >= beta) {
-            ctx.stats.nullMoveCutoffs++;
-            // A mate found after a pass can't actually be forced: don't
-            // report or propagate it as one.
-            return score >= MATE_SCORE - MATE_PLY_THRESHOLD ? beta : score;
+        // Passing in check would let the opponent take the king; the
+        // conditions above already exclude it. If they ever don't, the pass
+        // is counted (a test asserts 0) and not made, rather than crashing.
+        const bool passInCheck = board.inCheck(board.sideToMove());
+        if (passInCheck) ctx.stats.nullTriedInCheck++;
+        if (beta - alpha > 1) ctx.stats.nullTriedAtPv++;
+        if (!hasNonPawnMaterial(board, board.sideToMove())) ctx.stats.nullTriedPawnsOnly++;
+        if (board.lastMoveWasNull()) ctx.stats.nullTriedAfterNull++;
+        if (R != (depth > 6 ? 3 : 2)) ctx.stats.nullWrongReduction++;
+        if (!passInCheck) {
+            std::vector<Move> nullPv;
+            board.makeNullMove();
+            int score = -alphaBetaRec(board, depth - 1 - R, ply + 1, -beta, -beta + 1, nullPv, ctx,
+                                      false, false);
+            board.unmakeNullMove();
+            if (ctx.stop->load(std::memory_order_relaxed)) return 0;
+            if (score >= beta) {
+                ctx.stats.nullMoveCutoffs++;
+                // A mate found after a pass can't actually be forced: don't
+                // report or propagate it as one.
+                const int value = score >= MATE_SCORE - MATE_PLY_THRESHOLD ? beta : score;
+                if (std::abs(value) > MATE_SCORE - MATE_PLY_THRESHOLD)
+                    ctx.stats.nullCutoffMateScore++;
+                return value;
+            }
         }
     }
 
@@ -559,13 +577,25 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
             if (narrowBeta != beta) ctx.stats.nullWindowSearches++;
             if (reduction > 0) {
                 ctx.stats.lmrReduced++;
+                if (m.isCapture() || m.isPromotion()) ctx.stats.lmrReducedCapture++;
+                if (ply < SearchContext::kMaxPly &&
+                    (m == ctx.killers[ply][0] || m == ctx.killers[ply][1]))
+                    ctx.stats.lmrReducedKiller++;
+                if (board.inCheck(board.sideToMove())) ctx.stats.lmrReducedCheck++;
+                if (inCheck) ctx.stats.lmrReducedInCheck++;
+                if (i < 3) ctx.stats.lmrReducedEarly++;
+                if (depth - 1 - reduction < 1) ctx.stats.lmrReducedTooDeep++;
                 score = searchChild(depth - 1 - reduction, alpha, narrowBeta);
+                const bool reducedBeatAlpha = score > alpha && !stopped();
+                bool reSearched = false;
                 // Beat alpha at reduced depth: it must agree at full depth
                 // before it can count.
                 if (score > alpha && !stopped()) {
                     ctx.stats.lmrReSearches++;
+                    reSearched = true;
                     score = searchChild(depth - 1, alpha, narrowBeta);
                 }
+                if (reducedBeatAlpha && !reSearched) ctx.stats.lmrBeatAlphaNoReSearch++;
             } else {
                 score = searchChild(depth - 1, alpha, narrowBeta);
             }
