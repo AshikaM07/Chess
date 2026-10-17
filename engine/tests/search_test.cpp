@@ -507,3 +507,74 @@ TEST(Search, MateScoresAreRealWithEveryFeatureOn) {
     }
     EXPECT_GE(mateScoresChecked, 20) << "too few mate scores to test anything";
 }
+
+// Draw rules in the search (DESIGN.md, repetition and the fifty-move rule).
+namespace {
+void playMoves(BitBoard &board, std::initializer_list<const char *> moves) {
+    for (const char *m : moves) board.makeMove(uciMove(board, m));
+}
+Search::Features withoutDrawRules() {
+    Search::Features f;
+    f.repetition = false;
+    return f;
+}
+}  // namespace
+
+// White Kb2 Qa1 vs. Black Kh8, clock 99. No mate in one, no capture, no
+// pawn: every White move reaches half-move 100, a draw. One ply short (98)
+// it's an ordinary queen-up position.
+TEST(Search, FiftyMoveRuleDrawsAtTheHundredthHalfMove) {
+    BitBoard board;
+    ASSERT_TRUE(board.setFromFEN("7k/8/8/8/8/8/1K6/Q7 w - - 99 80"));
+    // Depth 1 pins the limit to exactly 100: a deeper search would also
+    // reach 101 one ply later and draw there.
+    EXPECT_EQ(Search::iterativeDeepening(board, 1).score, 0);
+    EXPECT_EQ(Search::iterativeDeepening(board, 4).score, 0);
+    EXPECT_GT(Search::iterativeDeepening(board, 4, nullptr, true, true, withoutDrawRules()).score, 500);
+
+    ASSERT_TRUE(board.setFromFEN("7k/8/8/8/8/8/1K6/Q7 w - - 98 80"));
+    EXPECT_GT(Search::iterativeDeepening(board, 1).score, 500) << "half-move 99 is no draw yet";
+}
+
+// Mate takes precedence over the fifty-move rule: a mate on the hundredth
+// half-move (Qa8# or Qg7#) is checkmate, not a draw.
+TEST(Search, MateOnTheHundredthHalfMoveIsStillMate) {
+    BitBoard board;
+    ASSERT_TRUE(board.setFromFEN("6k1/8/6K1/8/8/8/8/Q7 w - - 99 80"));
+    Search::SearchResult r = Search::iterativeDeepening(board, 3);
+    EXPECT_EQ(r.score, Search::MATE_SCORE - 1);
+    // Qa8# and Qg7# both mate; whichever is played must be checkmate.
+    board.makeMove(r.bestMove);
+    EXPECT_TRUE(board.inCheck(board.sideToMove()) && board.generateLegalMoves().empty())
+        << moveToUCI(r.bestMove) << " doesn't mate";
+}
+
+// The game history counts, not just the search tree. White Kb2 Qa1, Black
+// Kh8. After 1.Qb1 Kg8 2.Qa1 Kh8 3.Qb1, Black (a queen down) is to move;
+// 3...Kg8 would repeat the position after 1...Kg8 -- a draw by the
+// engine's rule, its best result by far. Without detection it's just a lost
+// position.
+TEST(Search, LosingSideTakesARepetitionFromTheGameHistory) {
+    BitBoard board;
+    ASSERT_TRUE(board.setFromFEN("7k/8/8/8/8/8/1K6/Q7 w - - 0 1"));
+    playMoves(board, {"a1b1", "h8g8", "b1a1", "g8h8", "a1b1"});
+    Search::SearchResult with = Search::iterativeDeepening(board, 4);
+    EXPECT_EQ(with.score, 0);
+    EXPECT_EQ(moveToUCI(with.bestMove), "h8g8");
+    EXPECT_GT(with.stats.repetitionDraws, 0u);
+    Search::SearchResult without =
+        Search::iterativeDeepening(board, 4, nullptr, true, true, withoutDrawRules());
+    EXPECT_LT(without.score, -500);
+}
+
+// The same history from the winning side: after 1.Qb1 Kg8 2.Qa1 Kh8,
+// White is to move and 3.Qb1 would repeat the position after 1.Qb1. White
+// must not choose it, and must still score its material.
+TEST(Search, WinningSideAvoidsARepetitionFromTheGameHistory) {
+    BitBoard board;
+    ASSERT_TRUE(board.setFromFEN("7k/8/8/8/8/8/1K6/Q7 w - - 0 1"));
+    playMoves(board, {"a1b1", "h8g8", "b1a1", "g8h8"});
+    Search::SearchResult r = Search::iterativeDeepening(board, 4);
+    EXPECT_NE(moveToUCI(r.bestMove), "a1b1");
+    EXPECT_GT(r.score, 500);
+}

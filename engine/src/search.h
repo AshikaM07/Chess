@@ -141,6 +141,9 @@ struct CutoffStats {
     uint64_t aspirationSearches = 0;
     uint64_t aspirationFailLow = 0;
     uint64_t aspirationFailHigh = 0;
+    // Nodes scored as draws by repetition or by the fifty-move rule.
+    uint64_t repetitionDraws = 0;
+    uint64_t fiftyMoveDraws = 0;
 
     CutoffStats &operator+=(const CutoffStats &o) {
         all += o.all;
@@ -157,6 +160,8 @@ struct CutoffStats {
         aspirationSearches += o.aspirationSearches;
         aspirationFailLow += o.aspirationFailLow;
         aspirationFailHigh += o.aspirationFailHigh;
+        repetitionDraws += o.repetitionDraws;
+        fiftyMoveDraws += o.fiftyMoveDraws;
         return *this;
     }
 };
@@ -173,6 +178,7 @@ struct Features {
     bool reverseFutility = true;  // unsound: off in the exact tests
     bool futility = true;         // unsound: off in the exact tests
     bool aspiration = true;       // exact without a TT; see DESIGN.md
+    bool repetition = true;       // draw rules; off in the exact tests (the reference has none)
 };
 
 struct SearchResult {

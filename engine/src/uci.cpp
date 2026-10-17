@@ -148,6 +148,7 @@ void loop() {
                 if (tok == "-rfp") features.reverseFutility = false;
                 if (tok == "-futility") features.futility = false;
                 if (tok == "-aspiration") features.aspiration = false;
+                if (tok == "-repetition") features.repetition = false;
             }
             Bench::run(depth, features);
         } else if (cmd == "d") {

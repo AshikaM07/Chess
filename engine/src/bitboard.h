@@ -60,6 +60,14 @@ public:
     void makeNullMove();
     void unmakeNullMove();
 
+    // True if the current position, with the same side to move, occurred
+    // earlier since the last irreversible move (capture, pawn move, or a
+    // null move, which resets the halfmove clock): the search's draw by
+    // repetition. Covers the game history before the search too, since the
+    // UCI "position ... moves" sequence is made with makeMove.
+    bool isRepetition() const;
+    int halfmoveClock() const { return halfmoveClock_; }
+
     bool isSquareAttacked(Square s, Color bySide) const;
     // Every piece of either color attacking `s`, with sliders' rays
     // computed through `occupied` instead of the real occupancy -- so SEE

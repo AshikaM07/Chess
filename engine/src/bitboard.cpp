@@ -692,14 +692,28 @@ void BitBoard::makeNullMove() {
     epSquare_ = NO_SQUARE;
     sideToMove_ = (sideToMove_ == WHITE) ? BLACK : WHITE;
     zobristHash_ ^= Zobrist::sideToMoveKey;
+    // A pass is an irreversible boundary for repetition detection: no scan
+    // reaches across it (DESIGN.md, repetition). Restored by the unmake.
+    halfmoveClock_ = 0;
 }
 
 void BitBoard::unmakeNullMove() {
     const BBUndoInfo &undo = history_.back();
     sideToMove_ = (sideToMove_ == WHITE) ? BLACK : WHITE;
     epSquare_ = undo.epSquare;
+    halfmoveClock_ = undo.halfmoveClock;
     zobristHash_ = undo.zobristHash;
     history_.pop_back();
+}
+
+bool BitBoard::isRepetition() const {
+    // history_[n - k] holds the hash of the position k plies ago. Same side
+    // to move means even k; nothing older than the halfmove clock can recur.
+    const int n = static_cast<int>(history_.size());
+    for (int back = 2; back <= halfmoveClock_ && back <= n; back += 2) {
+        if (history_[n - back].zobristHash == zobristHash_) return true;
+    }
+    return false;
 }
 
 void BitBoard::unmakeMove() {

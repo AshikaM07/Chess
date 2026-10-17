@@ -390,6 +390,22 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
     // A hard limit, as quiescence has: nothing else bounds a main-search
     // line (no repetition detection), and per-ply arrays stop here.
     if (ply >= kMaxPly) return Eval::evaluate(board);
+    // Draws by rule (DESIGN.md, repetition). Never at the root, which must
+    // return a move; before the TT, so a drawn node is neither probed nor
+    // stored. At the fifty-move limit a checkmate still counts as mate.
+    if (ctx.features.repetition && ply > 0) {
+        if (board.isRepetition()) {
+            ctx.stats.repetitionDraws++;
+            return 0;
+        }
+        if (board.halfmoveClock() >= 100) {
+            if (board.inCheck(board.sideToMove()) && board.generateLegalMoves().empty()) {
+                return -(MATE_SCORE - ply);
+            }
+            ctx.stats.fiftyMoveDraws++;
+            return 0;
+        }
+    }
     if (depth == 0 && ctx.quiescence) return quiescence(board, ply, alpha, beta, ctx);
 
     if ((++g_nodeCount & 0x3FF) == 0 &&

@@ -42,6 +42,7 @@ Search::Features exactFeatures(bool pvs = true) {
     f.lmr = false;
     f.reverseFutility = false;
     f.futility = false;
+    f.repetition = false;
     return f;
 }
 

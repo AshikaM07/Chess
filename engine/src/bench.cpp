@@ -90,6 +90,9 @@ void run(int depth, const Search::Features &features) {
     std::cout << "Aspiration      : " << stats.aspirationSearches << " windowed root searches, "
               << stats.aspirationFailLow << " failed low, " << stats.aspirationFailHigh
               << " failed high" << (features.aspiration ? "" : " (off)") << "\n";
+    std::cout << "Draw rules      : " << stats.repetitionDraws << " repetitions, "
+              << stats.fiftyMoveDraws << " fifty-move draws"
+              << (features.repetition ? "" : " (off)") << "\n";
     std::cout << "TT              : " << ttStats.probes << " probes, "
               << pctOf(ttStats.hits, ttStats.probes) << "% hit, "
               << pctOf(ttStats.cutoffs, ttStats.probes) << "% cut the node off, "

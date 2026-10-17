@@ -55,6 +55,7 @@ Search::Features exactFeatures() {
     f.lmr = false;
     f.reverseFutility = false;
     f.futility = false;
+    f.repetition = false;
     return f;
 }
 const Search::Features kExact = exactFeatures();
