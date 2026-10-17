@@ -831,6 +831,17 @@ the result mixes two conditions and means neither. That happened
      background load, a deeper throttle), not the normal warm-up.
    - **The power plan is checked every 20 s** during a match. ASUS
      Armoury Crate switches it to Silent on its own.
+   - **All power preconditions (`tools/power_check.ps1`)** are checked
+     before the match, which refuses to start if any fails, and again at
+     every guard sample, which stops the match:
+     - on AC power;
+     - Windows plan Performance;
+     - **Armoury Crate in Performance mode:** `ThrottleModeOnAC = 2`
+       under `HKLM\SOFTWARE\ASUS\Armoury Crate Service\ThrottlePlugin\ROG ATKStatus`.
+       Here 1 = Silent and 2 = Performance, a mapping read from Armoury's
+       own service log (docs/LOG.md, repetition SPRT);
+     - **lid open, by proxy:** the internal panel is an active display.
+       There is no lid sensor readable without administrator rights.
 6. **After the match:** time losses counted, and average depth per
    500-game block reported, flagging any block more than 0.5 ply below
    the first (`tools/depth_by_block.py`).

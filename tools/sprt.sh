@@ -23,6 +23,10 @@
 #     Weeks 5-6). This does NOT stop a closed laptop lid or a manual sleep.
 #   - After the match, any time losses are counted and reported loudly
 #     instead of being buried in the log.
+#   - Power preconditions (tools/power_check.ps1): on AC, Windows plan
+#     Performance, ASUS Armoury Crate in Performance mode, lid open
+#     (internal display active). Refuses to start otherwise, and stops
+#     the match if any of them changes at a throttle-guard sample.
 #   - On a laptop, it refuses to start while running on battery: a
 #     throttled CPU cost a pilot match 20 time losses in 86 games and timed
 #     out the slow perft tests (docs/LOG.md, king safety). Override with
@@ -53,30 +57,26 @@
 #     to ~70% speed after 13 minutes; 8 held for 30), not every core.
 set -euo pipefail
 
-if [ "${SPRT_ALLOW_BATTERY:-0}" != "1" ] && command -v powershell.exe >/dev/null 2>&1; then
-    # Win32_Battery.BatteryStatus: 1 = discharging; no battery = no output.
-    BATTERY_STATUS="$(powershell.exe -NoProfile -Command \
-        "(Get-CimInstance Win32_Battery).BatteryStatus" 2>/dev/null | tr -d '\r' || true)"
-    if [ "$BATTERY_STATUS" = "1" ]; then
-        echo "Refusing to start: running on battery (CPU likely throttled). Plug in," >&2
-        echo "or set SPRT_ALLOW_BATTERY=1 to run anyway." >&2
-        exit 1
-    fi
-    # The vendor's "Silent" scheme caps the fan and throttled a whole match
-    # (docs/LOG.md); it has also switched itself back on unnoticed. Require
-    # the "Performance" scheme (DESIGN.md, timed-match preconditions).
-    POWER_SCHEME="$(powershell.exe -NoProfile -Command "powercfg /getactivescheme" 2>/dev/null |
-                    tr -d '\r' || true)"
-    if [ -n "$POWER_SCHEME" ] && ! echo "$POWER_SCHEME" | grep -q "(Performance)"; then
-        echo "Refusing to start: active power scheme is not Performance:" >&2
-        echo "  $POWER_SCHEME" >&2
-        echo "Run 'powercfg /setactive <Performance GUID>' (see powercfg /list)," >&2
-        echo "or set SPRT_ALLOW_BATTERY=1 to skip the power checks." >&2
-        exit 1
-    fi
-fi
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Power preconditions (tools/power_check.ps1): on AC, Windows plan
+# Performance, Armoury Crate in Performance mode, lid open (internal display
+# active). Checked before the match and again at every throttle-guard
+# sample. SPRT_ALLOW_BATTERY=1 skips them.
+power_ok() {
+    [ "${SPRT_ALLOW_BATTERY:-0}" = "1" ] && return 0
+    command -v powershell.exe >/dev/null 2>&1 || return 0
+    POWER_REPORT="$(powershell.exe -NoProfile -ExecutionPolicy Bypass -File \
+        "$(cygpath -w "$SCRIPT_DIR/power_check.ps1" 2>/dev/null || echo "$SCRIPT_DIR/power_check.ps1")" \
+        2>&1 | tr -d '\r')"
+    [ "$POWER_REPORT" = "OK" ]
+}
+if ! power_ok; then
+    echo "Refusing to start: power preconditions not met:" >&2
+    echo "$POWER_REPORT" | sed 's/^/  /' >&2
+    echo "Fix them (DESIGN.md, timed-match preconditions), or set SPRT_ALLOW_BATTERY=1." >&2
+    exit 1
+fi
 
 NEW_ENGINE="${1:?usage: sprt.sh <new_engine> <base_engine> [elo0] [elo1] [tc] [book]}"
 BASE_ENGINE="${2:?usage: sprt.sh <new_engine> <base_engine> [elo0] [elo1] [tc] [book]}"
@@ -86,6 +86,9 @@ TC="${5:-10+0.1}"
 BOOK="${6:-$SCRIPT_DIR/openings_balanced.epd}"
 
 CONCURRENCY="${SPRT_CONCURRENCY:-8}"
+# SPRT_MAX_GAMES caps the match (default 4000); an undecided SPRT at the cap
+# is logged with its interval as it stands.
+MAX_GAMES="${SPRT_MAX_GAMES:-4000}"
 LOG_FILE="${SPRT_LOG:-sprt.log}"
 
 KEEPAWAKE_PID=""
@@ -121,7 +124,7 @@ else
         -openings file="$BOOK" format=epd order=random \
         -each tc="$TC" \
         -sprt elo0="$ELO0" elo1="$ELO1" alpha=0.05 beta=0.05 \
-        -rounds 2000 -games 2 -repeat \
+        -rounds $((MAX_GAMES / 2)) -games 2 -repeat \
         -concurrency "$CONCURRENCY" \
         -pgnout file="$PGN_FILE" nodes=true > "$LOG_FILE" 2>&1 &
 fi
@@ -156,6 +159,14 @@ while kill -0 "$FASTCHESS_PID" 2>/dev/null; do
         # Baseline: the warmed-up machine's speed, over the last 50 games
         # finished once it has been under load for WARMUP_S seconds.
         if [ $(( $(date +%s) - START_TIME )) -ge "$WARMUP_S" ] && [ "$FINISHED" -ge 50 ]; then
+            if ! power_ok; then
+                echo "ABORT: power preconditions changed mid-run at game $FINISHED:"
+                echo "$POWER_REPORT" | sed 's/^/  /'
+                echo "  Fix them, then resume with SPRT_RESUME=1."
+                kill "$FASTCHESS_PID" 2>/dev/null || true
+                ABORTED=1
+                break
+            fi
             BASELINE_NPS="$(match_nps $((FINISHED - 50)) "$FINISHED")"
             echo "throttle guard: baseline $BASELINE_NPS nps (base engine, in-game) over games" \
                  "$((FINISHED - 50))-$FINISHED, after ${WARMUP_S}s of load"
@@ -164,6 +175,14 @@ while kill -0 "$FASTCHESS_PID" 2>/dev/null; do
             NEXT_CHECK=$((FINISHED + 500))
         fi
     elif [ "$FINISHED" -ge "$NEXT_CHECK" ]; then
+        if ! power_ok; then
+            echo "ABORT: power preconditions changed mid-run at game $FINISHED:"
+            echo "$POWER_REPORT" | sed 's/^/  /'
+            echo "  Fix them, then resume with SPRT_RESUME=1."
+            kill "$FASTCHESS_PID" 2>/dev/null || true
+            ABORTED=1
+            break
+        fi
         NPS="$(match_nps "$LAST_CHECK" "$FINISHED")"
         echo "throttle guard: $NPS nps over games $LAST_CHECK-$FINISHED ($((100 * NPS / BASELINE_NPS))% of baseline)"
         if [ $((NPS * 10)) -lt $((BASELINE_NPS * 9)) ]; then
