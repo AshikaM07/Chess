@@ -398,6 +398,12 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
             ctx.stats.repetitionDraws++;
             return 0;
         }
+        // No mate is possible in these material balances at all, so no
+        // checkmate can take priority over this draw.
+        if (board.isInsufficientMaterial()) {
+            ctx.stats.insufficientMaterialDraws++;
+            return 0;
+        }
         if (board.halfmoveClock() >= 100) {
             if (board.inCheck(board.sideToMove()) && board.generateLegalMoves().empty()) {
                 return -(MATE_SCORE - ply);

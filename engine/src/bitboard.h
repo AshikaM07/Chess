@@ -66,6 +66,11 @@ public:
     // repetition. Covers the game history before the search too, since the
     // UCI "position ... moves" sequence is made with makeMove.
     bool isRepetition() const;
+    // True only for the material balances where no sequence of legal moves
+    // can ever mate: K vs K, K+B vs K, K+N vs K, and K+B vs K+B with both
+    // bishops on the same colour (Week 14c). Anything merely "probably
+    // drawn" (K+N+N vs K, opposite-coloured bishops) is false.
+    bool isInsufficientMaterial() const;
     int halfmoveClock() const { return halfmoveClock_; }
     // True if the last move made was a null move (its undo record holds the
     // default Move, a1a1, which no real move can be).

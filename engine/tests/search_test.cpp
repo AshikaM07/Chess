@@ -749,3 +749,33 @@ TEST(TimeBudget, ThinkAnswersInsideAShortClock) {
     EXPECT_LT(worst, 50) << "worst " << worst << " ms";
     std::printf("  go wtime 100: worst %lld ms over 10 searches\n", worst);
 }
+
+// Week 14c: insufficient material in the search. K+N vs K: every child is a
+// certain draw, so the root scores exactly 0 (the root itself is never
+// scored as a draw, it still returns a move). Without the draw rules the
+// knight is worth its material.
+TEST(Search, InsufficientMaterialScoresZero) {
+    BitBoard board;
+    ASSERT_TRUE(board.setFromFEN("8/8/4k3/8/8/3KN3/8/8 w - - 0 1"));
+    Search::SearchResult r = Search::iterativeDeepening(board, 4);
+    EXPECT_EQ(r.score, 0);
+    EXPECT_TRUE(r.hasMove);
+    EXPECT_GT(r.stats.insufficientMaterialDraws, 0u);
+    EXPECT_GT(Search::iterativeDeepening(board, 4, nullptr, true, true, withoutDrawRules()).score, 100);
+
+    // A near miss stays a normal search: K+N+N vs K scores its material.
+    ASSERT_TRUE(board.setFromFEN("8/8/4k3/8/8/3KNN2/8/8 w - - 0 1"));
+    EXPECT_GT(Search::iterativeDeepening(board, 4).score, 100);
+}
+
+// A capture into a certain draw is scored as one. White (K+B) is a rook
+// down against Black (K+R), but Bxa2 takes the rook and leaves K+B vs K: a
+// certain draw, which the side that's behind should take, and score as 0.
+TEST(Search, CaptureIntoInsufficientMaterialIsADraw) {
+    BitBoard board;
+    // White Kc1 Bb1, Black Ke8 Ra2: Bxa2 wins the rook and reaches K+B vs K.
+    ASSERT_TRUE(board.setFromFEN("4k3/8/8/8/8/8/r7/1BK5 w - - 0 1"));
+    Search::SearchResult r = Search::iterativeDeepening(board, 3);
+    EXPECT_EQ(moveToUCI(r.bestMove), "b1a2");
+    EXPECT_EQ(r.score, 0);
+}

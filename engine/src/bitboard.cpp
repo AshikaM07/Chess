@@ -706,6 +706,23 @@ void BitBoard::unmakeNullMove() {
     history_.pop_back();
 }
 
+bool BitBoard::isInsufficientMaterial() const {
+    // Any pawn, rook or queen can still mate (or promote to something that can).
+    const uint64_t heavy = pieces_[WHITE_PAWN] | pieces_[BLACK_PAWN] | pieces_[WHITE_ROOK] |
+                           pieces_[BLACK_ROOK] | pieces_[WHITE_QUEEN] | pieces_[BLACK_QUEEN];
+    if (heavy) return false;
+    const uint64_t wn = pieces_[WHITE_KNIGHT], bn = pieces_[BLACK_KNIGHT];
+    const uint64_t wb = pieces_[WHITE_BISHOP], bb = pieces_[BLACK_BISHOP];
+    const int minors = __builtin_popcountll(wn | bn | wb | bb);
+    if (minors <= 1) return true;  // K vs K, K+B vs K, K+N vs K
+    // K+B vs K+B, both bishops on the same colour; no knights.
+    if (minors == 2 && !(wn | bn) && __builtin_popcountll(wb) == 1 && __builtin_popcountll(bb) == 1) {
+        constexpr uint64_t kDarkSquares = 0xAA55AA55AA55AA55ULL;
+        return ((wb & kDarkSquares) != 0) == ((bb & kDarkSquares) != 0);
+    }
+    return false;
+}
+
 bool BitBoard::isRepetition() const {
     // history_[n - k] holds the hash of the position k plies ago. Same side
     // to move means even k; nothing older than the halfmove clock can recur.

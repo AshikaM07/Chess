@@ -158,6 +158,7 @@ struct CutoffStats {
     // Nodes scored as draws by repetition or by the fifty-move rule.
     uint64_t repetitionDraws = 0;
     uint64_t fiftyMoveDraws = 0;
+    uint64_t insufficientMaterialDraws = 0;
     // Invariant counters (tests assert they stay 0). LMR: reductions of a
     // move that must never be reduced, a reduced depth below 1, and a
     // reduced move that beat alpha without a full-depth re-search.
@@ -195,6 +196,7 @@ struct CutoffStats {
         aspirationFailHigh += o.aspirationFailHigh;
         repetitionDraws += o.repetitionDraws;
         fiftyMoveDraws += o.fiftyMoveDraws;
+        insufficientMaterialDraws += o.insufficientMaterialDraws;
         lmrReducedCapture += o.lmrReducedCapture;
         lmrReducedKiller += o.lmrReducedKiller;
         lmrReducedCheck += o.lmrReducedCheck;
@@ -224,7 +226,8 @@ struct Features {
     bool reverseFutility = true;  // unsound: off in the exact tests
     bool futility = true;         // unsound: off in the exact tests
     bool aspiration = true;       // exact without a TT; see DESIGN.md
-    bool repetition = true;       // draw rules; off in the exact tests (the reference has none)
+    bool repetition = true;       // all draw rules (repetition, fifty moves, insufficient
+                                  // material); off in the exact tests (the reference has none)
 };
 
 struct SearchResult {

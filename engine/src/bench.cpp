@@ -91,7 +91,8 @@ void run(int depth, const Search::Features &features) {
               << stats.aspirationFailLow << " failed low, " << stats.aspirationFailHigh
               << " failed high" << (features.aspiration ? "" : " (off)") << "\n";
     std::cout << "Draw rules      : " << stats.repetitionDraws << " repetitions, "
-              << stats.fiftyMoveDraws << " fifty-move draws"
+              << stats.fiftyMoveDraws << " fifty-move draws, " << stats.insufficientMaterialDraws
+              << " insufficient material"
               << (features.repetition ? "" : " (off)") << "\n";
     std::cout << "TT              : " << ttStats.probes << " probes, "
               << pctOf(ttStats.hits, ttStats.probes) << "% hit, "

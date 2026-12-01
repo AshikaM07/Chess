@@ -216,3 +216,52 @@ TEST(BitBoardSpecialRules, NullMoveRestoresTheHalfmoveClock) {
     EXPECT_EQ(board.halfmoveClock(), 37);
     EXPECT_EQ(board.toFEN(), "7k/8/8/8/8/8/8/3Q3K w - - 37 60");
 }
+
+// Week 14c: insufficient material, only where no legal sequence can mate.
+TEST(BitBoardSpecialRules, InsufficientMaterialOnlyInTheFourCertainCases) {
+    struct Case {
+        const char *fen;
+        bool insufficient;
+        const char *what;
+    } cases[] = {
+        {"8/8/4k3/8/8/3K4/8/8 w - - 0 1", true, "K vs K"},
+        {"8/8/4k3/8/8/3KB3/8/8 w - - 0 1", true, "K+B vs K"},
+        {"8/8/4kb2/8/8/3K4/8/8 b - - 0 1", true, "K vs K+B (Black's bishop)"},
+        {"8/8/4k3/8/8/3KN3/8/8 w - - 0 1", true, "K+N vs K"},
+        {"8/8/4kn2/8/8/3K4/8/8 w - - 0 1", true, "K vs K+N (Black's knight)"},
+        // c1 and f4 are both dark squares.
+        {"8/8/4k3/8/5b2/3K4/8/2B5 w - - 0 1", true, "K+B vs K+B, same colour"},
+        // Near misses: not certain draws, so not drawn here.
+        {"8/8/4k3/8/8/3KNN2/8/8 w - - 0 1", false, "K+N+N vs K"},
+        // c1 dark, f5 light.
+        {"8/8/4k3/5b2/8/3K4/8/2B5 w - - 0 1", false, "K+B vs K+B, opposite colours"},
+        {"8/8/4k3/8/8/3KP3/8/8 w - - 0 1", false, "K+P vs K"},
+        {"8/8/4k3/8/8/3KR3/8/8 w - - 0 1", false, "K+R vs K"},
+        {"8/8/4kn2/8/8/3KB3/8/8 w - - 0 1", false, "K+B vs K+N"},
+        {"8/8/4k3/8/5B2/3K4/8/2B5 w - - 0 1", false, "K+B+B vs K (same colour; not in the certain list)"},
+    };
+    for (const Case &c : cases) {
+        SCOPED_TRACE(c.what);
+        BitBoard board;
+        ASSERT_TRUE(board.setFromFEN(c.fen));
+        EXPECT_EQ(board.isInsufficientMaterial(), c.insufficient);
+    }
+}
+
+// A repetition reached by a different move order (a transposition): after
+// 1.Nf3 Nf6 2.Nc3 Nc6 the knights go home in another order and come back out
+// in another order again, reaching the position after move 2 a second time.
+// Detection compares hashes, so the route doesn't matter.
+TEST(BitBoardSpecialRules, RepetitionReachedThroughATransposition) {
+    BitBoard board;
+    board.setStartPos();
+    play(board, {"g1f3", "g8f6", "b1c3", "b8c6"});
+    const uint64_t afterMoveTwo = board.hash();
+    play(board, {"c3b1", "c6b8", "f3g1", "f6g8"});  // back home: the start position, repeated
+    EXPECT_TRUE(board.isRepetition());
+    play(board, {"b1c3", "b8c6"});
+    EXPECT_FALSE(board.isRepetition()) << "this exact position (only the c-knights out) is new";
+    play(board, {"g1f3", "g8f6"});
+    ASSERT_EQ(board.hash(), afterMoveTwo);
+    EXPECT_TRUE(board.isRepetition()) << "same position as after 2...Nc6, reached in another order";
+}
