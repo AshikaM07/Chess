@@ -4186,3 +4186,70 @@ not counted).
 
 **Open, for the user:** the charger connection. Every dropout today came
 with `IsAC: 0` in Armoury's log.
+
+## 2026-12-02 — 14c-1, insufficient material: merged, no SPRT
+
+**No SPRT: correctness fix, [−3, 1] cannot resolve the effect (0 bench
+hits, true effect ≈ 0).** Merged on the tests, on the user's decision.
+
+**What it does:** a certain draw (score 0) for exactly four material
+balances:
+- K vs K;
+- K+B vs K;
+- K+N vs K;
+- K+B vs K+B with both bishops on the same colour.
+
+No legal sequence of moves can mate in any of these. Everything only
+"probably drawn" is left to the search. The check sits with the other
+draw rules: never at the root, and before the TT. No mate is possible in
+these balances, so there's no mate priority to handle. The draw-rules
+switch turns it off in the exact tests.
+
+**Step 1 changed the plan.** Repetition and the fifty-move rule already
+existed (74fab84, +69.2 ± 15.0, logged 2026-10-17). So 14c was split:
+- **14c-1:** insufficient material, plus a transposition test;
+- **14c-2:** the repetition rule for positions from before the root.
+
+**Test evidence** (ebfcc7c):
+- **The four certain cases,** for both colours where it matters.
+- **Six near misses that must not be draws:**
+  - K+N+N vs K;
+  - opposite-coloured bishops;
+  - K+P vs K;
+  - K+R vs K;
+  - K+B vs K+N;
+  - K+B+B vs K.
+- **Search level:**
+  - K+N vs K scores 0 at the root while still returning a move (without
+    the draw rules, more than +100);
+  - K+N+N vs K still scores its material;
+  - Bxa2, winning the last rook into K+B vs K, is chosen and scored 0.
+- **A repetition reached through a transposition:** the same position
+  after 2...Nc6, reached again by another move order.
+- **Planted bugs, 5 of 5 caught:**
+  - opposite-coloured bishops counted as a draw;
+  - bishop colours compared the wrong way;
+  - K+N+N vs K counted;
+  - pawns ignored;
+  - the search not using the check.
+- **Perft and the exact tests unchanged:** slow tier 22 of 22, fast tier
+  97 of 97.
+- **Bench unchanged: 340,484.** It reports 0 insufficient-material draws:
+  no bench position reaches these balances.
+
+**Partial SPRT** ([−3, 1], 10+0.1), stopped by decision:
+- **698 games when the decision was taken:** 0.0 ± 17.9, LLR 0.02.
+- **764 games when it was stopped:** −1.8 ± 17.4, LLR −0.04. Pentanomial
+  28, 85, 156, 89, 24; 0 time losses.
+- **The run itself was clean:** in-game speed at 97% of the 1.25M nps
+  baseline, no sleeps. It was paused once by another mains dropout
+  (23:57:28 and 23:57:45) and resumed from fastchess's saved state.
+- **Why it can't decide:** with an effect of about zero, LLR moved 0.02
+  in 700 games, and passing [−3, 1] would take tens of thousands of games.
+
+**Sanity batch at 1+0.01** (200 games vs. main):
+- **0 illegal moves, 0 crashes or disconnects, 0 time losses.**
+- **Results:** 71 White mates, 56 Black mates, 44 threefold, 16
+  insufficient material, 10 fifty-move, 3 stalemate.
+
+**Merged.**
