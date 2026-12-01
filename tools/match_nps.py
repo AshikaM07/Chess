@@ -20,6 +20,11 @@ thousands of moves average out where each one happened to be scheduled.
 import re
 import sys
 
+# No move at the time controls used here can take this long; one that does
+# was frozen by a suspended machine (docs/LOG.md, 14c-1), and would wreck
+# the average. sprt.sh aborts such a run anyway.
+MAX_MOVE_SECONDS = 30.0
+
 MOVE_COMMENT = re.compile(r"\{[^}]*?\s([\d.]+)s,[^}]*?\bn=(\d+)[^}]*\}")
 
 
@@ -46,6 +51,8 @@ def engine_nps(path, name, first=0, last=None):
         mine_parity = 0 if (white.group(1) == name) != black_first else 1
         for i, (secs, n) in enumerate(comments):
             if i % 2 == mine_parity:
+                if float(secs) > MAX_MOVE_SECONDS:
+                    continue  # a frozen move (the machine slept), not a search
                 nodes += int(n)
                 seconds += float(secs)
     return int(nodes / seconds) if seconds > 0 else 0

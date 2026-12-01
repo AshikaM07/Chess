@@ -137,22 +137,33 @@ NEXT_CHECK=50
 LAST_CHECK=0
 LOW_SAMPLES=0
 ABORTED=0
+LAST_TICK=$(date +%s)
 while kill -0 "$FASTCHESS_PID" 2>/dev/null; do
     sleep 20
-    # ASUS Armoury Crate switches the plan to Silent on its own (twice so
-    # far, logged as event 12 by UserModePowerService). Checked every loop,
-    # not just at the start: a mid-run switch stops the match, which can
-    # then be resumed with SPRT_RESUME=1 once the plan is fixed.
-    if [ "${SPRT_ALLOW_BATTERY:-0}" != "1" ] && command -v powershell.exe >/dev/null 2>&1; then
-        SCHEME_NOW="$(powershell.exe -NoProfile -Command "powercfg /getactivescheme" 2>/dev/null |
-                      tr -d '\r' || true)"
-        if [ -n "$SCHEME_NOW" ] && ! echo "$SCHEME_NOW" | grep -q "(Performance)"; then
-            echo "ABORT: power scheme changed mid-run: $SCHEME_NOW" \
-                 "-- fix it, then resume with SPRT_RESUME=1."
-            kill "$FASTCHESS_PID" 2>/dev/null || true
-            ABORTED=1
-            break
-        fi
+    # The machine was suspended (Modern Standby) if far more than the 20 s
+    # slept has passed: every running game froze mid-move, and those moves'
+    # times are meaningless. On 2026-12-01 a run slept for 459 s, 585 s and
+    # 1 h 55 min without any other guard noticing (docs/LOG.md, 14c-1).
+    NOW=$(date +%s)
+    if [ $((NOW - LAST_TICK)) -gt 90 ]; then
+        echo "ABORT: the machine was suspended for about $((NOW - LAST_TICK - 20)) s mid-run" \
+             "(sleep / Modern Standby). This run is invalid; restart it once the machine stays awake."
+        kill "$FASTCHESS_PID" 2>/dev/null || true
+        ABORTED=1
+        break
+    fi
+    LAST_TICK=$NOW
+    # Every power precondition, every loop (tools/power_check.ps1): Armoury
+    # Crate switches the plan to Silent on its own, and a brief mains dropout
+    # (four on 2026-12-01) switches it for a second or two. A failure stops
+    # the match, which can be resumed with SPRT_RESUME=1 once it's fixed.
+    if ! power_ok; then
+        echo "ABORT: power preconditions changed mid-run at game $(( $(pgn_games) - PGN_START )):"
+        echo "$POWER_REPORT" | sed 's/^/  /'
+        echo "  Fix them, then resume with SPRT_RESUME=1."
+        kill "$FASTCHESS_PID" 2>/dev/null || true
+        ABORTED=1
+        break
     fi
     FINISHED=$(( $(pgn_games) - PGN_START ))
     if [ -z "$BASELINE_NPS" ]; then

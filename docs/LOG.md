@@ -4129,3 +4129,60 @@ thread, each position classified by 14a's own last three iterations):
 |---|---|---|
 | 14a. Soft/hard limits, move overhead, `movestogo`, low-time floor | +90.5 ± 18.5 at 10+0.1 ([-3, 1], 832 games); 0 time losses at 1+0.01 | accepted |
 | 14b. Stable-best-move early stop | −30.7 ± 15.0 at 10+0.1 ([0, 5], 1,000 games) | rejected (`experiment/time-14b`) |
+
+## 2026-12-01 — 14c-1's first two SPRTs: both invalid (mains dropouts, then sleep); harness hardened
+
+Two runs of the 14c-1 SPRT ([-3, 1], 10+0.1) failed for reasons outside
+the engine. Neither result counts.
+
+**Run 1: stopped by the power guard at 42 games** (−41.6 ± 70.4, not
+counted).
+- **What happened:** the plan switched to Silent mid-run. Armoury Crate's
+  service log shows four **mains-power dropouts** of about a second each,
+  at 20:49:55, 20:49:56, 20:50:00 and 20:55:28 (`PowerStatus` 1 → 0,
+  `IsAC: 0`).
+- **Each one went the same way:** Armoury applied its battery mode
+  (`ThrottleModeOnDC = 1`, Silent), then Performance again when AC
+  returned.
+- **The guard's 20-second plan check caught the first switch,** as
+  designed.
+- **The likely cause is physical:** a loose charger connection.
+
+**Run 2, restarted fresh: invalid; stopped at 98 games** (+21.3 ± 56.0,
+not counted).
+- **What happened:** the machine went into Windows Modern Standby several
+  times with the lid open. Kernel-Power events 506 (entry) and 507 (exit)
+  show it, with entry reasons 5, 28, 55 and 16777220.
+- **The suspensions:** about 459 s around 21:00, 585 s around 21:08, then
+  **1 h 55 min, from 21:17:29 to 23:12:50.**
+- **In the games:** every game running at the time froze on one move,
+  recorded as 459 s, 585 s and 6,913 s "moves" inside games of normal
+  length. All eight concurrent games show the same frozen time, so this
+  was the machine, not the engines.
+- **Several of the entries also show `PowerStateAc=false`:** the same
+  mains dropouts as in run 1.
+- **Why nothing caught it:**
+  - no guard watched for suspension;
+  - the frozen "moves" dragged the guard's in-game baseline down to
+    130,854 nps (the real speed was about 1.24M), so its later samples
+    could never look low.
+
+**Fixes** (`tools/`):
+- **`keep_awake.ps1` now also holds the display on**
+  (`ES_DISPLAY_REQUIRED`). It only asked for `ES_SYSTEM_REQUIRED`. On a
+  Modern Standby laptop the screen timing out is itself what triggers
+  standby, which fits a sleep with the lid open.
+- **`sprt.sh` detects suspension.** Its guard loop wakes every 20 s; a gap
+  of more than 90 s between wake-ups means the machine was suspended, and
+  the match stops.
+- **`sprt.sh` runs the full power check every 20 s** (AC, plan, Armoury
+  mode, lid), not only the plan, so a one-second mains dropout can't fall
+  between guard samples.
+- **`match_nps.py` ignores move times over 30 s,** which are impossible
+  at these time controls. A stall can't wreck the baseline any more: on
+  run 2's games it now reads 1.24M / 1.25M nps.
+- **Not testable here end to end:** the suspension check. Its logic is a
+  time difference, checked by `bash -n` and review, not by a real sleep.
+
+**Open, for the user:** the charger connection. Every dropout today came
+with `IsAC: 0` in Armoury's log.
