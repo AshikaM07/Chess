@@ -4035,3 +4035,97 @@ accepted at 832 games, +90.5 ± 18.5.**
   was the soft budget itself.
 
 **Merged.**
+
+## 2026-12-01 — 14b, stable-best-move early stop: −30.7, rejected
+
+**Design first** (DESIGN.md, 73d6e53). After each completed iteration
+from depth 6, the soft limit is scaled by how settled the search is:
+- **When the best move just changed:** × 1.3.
+- **After 1, 2, 3, 4+ iterations with the same best move:** × 1.0, 0.8,
+  0.65, 0.5.
+- **After a score drop of more than 50 cp:** another × 1.2.
+- **Bounds:** never above the hard limit. `go movetime` is left alone
+  (soft = hard).
+
+The code is on `experiment/time-14b` (31d69c0).
+
+**Tests:**
+- **`scaledSoftLimit`:**
+  - monotone in stability;
+  - more time for a changed move;
+  - the drop extension above 50 cp only;
+  - capped at the hard limit;
+  - unscaled below depth 6, under movetime and with no clock.
+- **Planted bugs: 7 of 7 caught:**
+  - factors reversed;
+  - no extension for a changed move;
+  - not capped;
+  - no depth gate;
+  - movetime scaled;
+  - extension on a rising score;
+  - drop threshold off by one.
+- **Not reachable by unit tests:** `think()` ignoring the scaled limit.
+  The behaviour check below covers it, since the time used changed.
+- **Bench unchanged:** 340,484.
+
+**Behaviour check** (300 game positions, `go wtime 10000 winc 100`, one
+thread, each position classified by 14a's own last three iterations):
+
+| Positions | 14a | 14b |
+|---|---|---|
+| All 300 | 315 ms, depth 13.36 | 190 ms, depth 12.31 |
+| Stable (243) | 309 ms | 178 ms |
+| Unsettled (57) | 340 ms | 240 ms |
+
+- **Stable positions:** the early stop works as designed, and saves more
+  than expected (−43%).
+- **The predicted extension didn't happen.** Unsettled positions also got
+  less time than under 14a. The × 1.3 only raises the soft limit, while
+  14a already lets its last iteration run to the hard limit. The smaller
+  factors from earlier stable iterations had already stopped new ones
+  from starting.
+
+**Stress at 1+0.01** (1,000 games vs. 14a): **0 time losses**, but
+−22.6 ± 17.0. That was a warning sign before the real test.
+
+**SPRT at 10+0.1, [0, 5], capped at 1,000 games: −30.7 ± 15.0, LLR
+−1.90.** Undecided at the cap, but the interval lies entirely below zero.
+
+| Elo | nElo | LLR | W / L / D | Pentanomial (0-2) | Time losses |
+|---|---|---|---|---|---|
+| −30.7 ± 15.0 | −44.3 ± 21.5 | −1.90 | 237 / 325 / 438 | 42, 142, 200, 94, 22 | 0 |
+
+- **Machine:** guard baseline 1.17M nps after 600 s; the sample at game
+  689 read 112%. Power checks passed before and after.
+
+**Why it lost:**
+
+| Moves | 14b: depth, ms per move | 14a: depth, ms per move |
+|---|---|---|
+| 1-20 | 11.30, 201 | 12.00, 292 |
+| 21-40 | 12.82, 165 | 13.28, 206 |
+| 41-60 | 14.63, 146 | 14.95, 159 |
+| 61-80 | 15.54, 138 | 15.56, 136 |
+| 81+ | 17.57, 117 | 17.45, 114 |
+
+- **It cuts time hardest in the first 40 moves,** where these games are
+  decided, and gets the saving back only from move 81 on, when most games
+  are already over.
+- **That's the reverse of what made 14a gain +90:** spending more of the
+  clock early.
+- **The design note's failure mode, confirmed:** the saved time isn't
+  being used. The idea isn't refuted, but these factors throw away the
+  early depth that 14a showed matters.
+- **A version worth trying later, not guessed at now:** keep the extension
+  and drop the reductions, or apply reductions only once the clock is
+  well above its usual level. Either way the factors belong in Week 15's
+  tuning or later, measured, not hand-picked.
+
+**Rejected.** Main stays on 14a.
+
+## Week 14: summary
+
+| Step | Result | Decision |
+|---|---|---|
+| 14a. Soft/hard limits, move overhead, `movestogo`, low-time floor | +90.5 ± 18.5 at 10+0.1 ([-3, 1], 832 games); 0 time losses at 1+0.01 | accepted |
+| 14b. Stable-best-move early stop | −30.7 ± 15.0 at 10+0.1 ([0, 5], 1,000 games) | rejected (`experiment/time-14b`) |
