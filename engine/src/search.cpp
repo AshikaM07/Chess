@@ -215,6 +215,9 @@ struct SearchContext {
     // per game; bench and the tests pass a fresh one per search.
     History *history = nullptr;
     Features features;
+    // historySize() of the board at the search's root: what the repetition
+    // rule counts as "since the root" (Week 14c-2).
+    int rootHistory = 0;
 };
 
 bool isQuiet(const Move &m) { return !m.isCapture() && !m.isPromotion(); }
@@ -394,7 +397,7 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
     // return a move; before the TT, so a drawn node is neither probed nor
     // stored. At the fifty-move limit a checkmate still counts as mate.
     if (ctx.features.repetition && ply > 0) {
-        if (board.isRepetition()) {
+        if (board.isDrawByRepetition(ctx.rootHistory)) {
             ctx.stats.repetitionDraws++;
             return 0;
         }
@@ -785,6 +788,7 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, Transp
     ctx.tt = &tt;
     history.age();
     ctx.history = &history;
+    ctx.rootHistory = board.historySize();
     const TTStats ttBefore = tt.stats;
 
     for (int depth = 1; depth <= maxDepth; depth++) {
@@ -898,6 +902,7 @@ SearchResult iterativeDeepening(BitBoard board, int depth, TranspositionTable *t
     ctx.stop = &stop;
     ctx.start = Clock::now();
     ctx.history = &history;
+    ctx.rootHistory = board.historySize();
     ctx.tt = tt;
     ctx.quiescence = quiescence;
     ctx.seePruning = seePruning;
@@ -933,6 +938,7 @@ SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering,
     ctx.stop = &stop;
     ctx.start = Clock::now();
     ctx.history = &history;
+    ctx.rootHistory = board.historySize();
     ctx.tt = tt;
     ctx.quiescence = quiescence;
     ctx.seePruning = seePruning;

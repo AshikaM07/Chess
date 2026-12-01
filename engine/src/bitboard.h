@@ -71,6 +71,16 @@ public:
     // bishops on the same colour (Week 14c). Anything merely "probably
     // drawn" (K+N+N vs K, opposite-coloured bishops) is false.
     bool isInsufficientMaterial() const;
+    // The search's repetition rule (Week 14c-2). `rootHistory` is
+    // historySize() at the search's root: undo entries at or after it are
+    // positions from the root onwards, earlier ones are the game before it.
+    // A draw if the current position repeats any position since the root
+    // (twofold in the tree, the root included), or if it already occurred
+    // twice in the game before the root (a true threefold). One earlier
+    // occurrence before the root alone is not a draw: the opponent can still
+    // deviate. Same side to move, never further back than the halfmove clock.
+    bool isDrawByRepetition(int rootHistory) const;
+    int historySize() const { return static_cast<int>(history_.size()); }
     int halfmoveClock() const { return halfmoveClock_; }
     // True if the last move made was a null move (its undo record holds the
     // default Move, a1a1, which no real move can be).

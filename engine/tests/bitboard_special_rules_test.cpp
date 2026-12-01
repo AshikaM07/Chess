@@ -265,3 +265,50 @@ TEST(BitBoardSpecialRules, RepetitionReachedThroughATransposition) {
     ASSERT_EQ(board.hash(), afterMoveTwo);
     EXPECT_TRUE(board.isRepetition()) << "same position as after 2...Nc6, reached in another order";
 }
+
+// Week 14c-2: the search's repetition rule, on the board. Positions are
+// counted against a root: twofold since the root is a draw, but a position
+// from before the root needs its third occurrence. White Kh1 Qd1, Black Kh8;
+// each round of the queen's triangle (d1-d3-b1-d1, the king shuffling)
+// returns the start position, P, with White to move.
+TEST(BitBoardSpecialRules, RepetitionCountsAgainstTheRoot) {
+    const char *round[] = {"d1d3", "h8g8", "d3b1", "g8h8", "b1d1", "h8g8", "d1d3", "g8h8",
+                           "d3b1", "h8g8", "b1d1", "g8h8"};
+    auto playRound = [&](BitBoard &b) {
+        for (const char *m : round) b.makeMove(uciToMove(b, m));
+    };
+
+    // Inside the tree only: P at the root, P again in the search -> draw.
+    BitBoard tree;
+    ASSERT_TRUE(tree.setFromFEN("7k/8/8/8/8/8/8/3Q3K w - - 0 1"));
+    int root = tree.historySize();
+    playRound(tree);
+    EXPECT_TRUE(tree.isDrawByRepetition(root)) << "twofold since the root";
+
+    // Twice before the root: P at the start and after one round of game
+    // history, then the root (a different position). P again inside the
+    // search is its third occurrence: a true threefold, a draw.
+    BitBoard twiceBefore;
+    ASSERT_TRUE(twiceBefore.setFromFEN("7k/8/8/8/8/8/8/3Q3K w - - 0 1"));
+    playRound(twiceBefore);  // game history: P at the start and after this round...
+    twiceBefore.makeMove(uciToMove(twiceBefore, "d1d2"));  // ...then the root, a different position
+    twiceBefore.makeMove(uciToMove(twiceBefore, "h8g8"));
+    root = twiceBefore.historySize();
+    twiceBefore.makeMove(uciToMove(twiceBefore, "d2d1"));
+    twiceBefore.makeMove(uciToMove(twiceBefore, "g8h8"));  // P: it occurred twice in the game before the root
+    EXPECT_TRUE(twiceBefore.isDrawByRepetition(root)) << "P twice before the root: this is the third";
+
+    // The mixed case: P once before the root, then P twice inside the tree.
+    // The second tree occurrence repeats a position since the root: draw.
+    BitBoard mixed;
+    ASSERT_TRUE(mixed.setFromFEN("7k/8/8/8/8/8/8/3Q3K w - - 0 1"));  // P (game history)
+    mixed.makeMove(uciToMove(mixed, "d1d2"));
+    mixed.makeMove(uciToMove(mixed, "h8g8"));
+    root = mixed.historySize();  // the root: Qd2, Kg8, White to move
+    mixed.makeMove(uciToMove(mixed, "d2d1"));
+    mixed.makeMove(uciToMove(mixed, "g8h8"));  // P, first time since the root
+    EXPECT_FALSE(mixed.isDrawByRepetition(root))
+        << "P once before the root plus once in the tree: only two occurrences";
+    playRound(mixed);  // P again, inside the tree
+    EXPECT_TRUE(mixed.isDrawByRepetition(root)) << "one before the root plus a repeat in the tree";
+}

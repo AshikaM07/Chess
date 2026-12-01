@@ -723,6 +723,18 @@ bool BitBoard::isInsufficientMaterial() const {
     return false;
 }
 
+bool BitBoard::isDrawByRepetition(int rootHistory) const {
+    const int n = static_cast<int>(history_.size());
+    int beforeRoot = 0;
+    for (int back = 2; back <= halfmoveClock_ && back <= n; back += 2) {
+        const int index = n - back;
+        if (history_[index].zobristHash != zobristHash_) continue;
+        if (index >= rootHistory) return true;  // repeats a position since the root
+        if (++beforeRoot >= 2) return true;     // third occurrence counting this one
+    }
+    return false;
+}
+
 bool BitBoard::isRepetition() const {
     // history_[n - k] holds the hash of the position k plies ago. Same side
     // to move means even k; nothing older than the halfmove clock can recur.

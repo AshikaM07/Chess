@@ -554,15 +554,27 @@ TEST(Search, MateOnTheHundredthHalfMoveIsStillMate) {
         << moveToUCI(r.bestMove) << " doesn't mate";
 }
 
-// The game history counts, not just the search tree. White Kb2 Qa1, Black
-// Kh8. After 1.Qb1 Kg8 2.Qa1 Kh8 3.Qb1, Black (a queen down) is to move;
-// 3...Kg8 would repeat the position after 1...Kg8 -- a draw by the
-// engine's rule, its best result by far. Without detection it's just a lost
-// position.
-TEST(Search, LosingSideTakesARepetitionFromTheGameHistory) {
+// The game history counts, with the Week 14c-2 rule: a position from before
+// the root is a draw only on its third occurrence. White Kb2 Qa1, Black Kh8;
+// the queen shuffles a1-b1 and the king h8-g8.
+//
+// One earlier occurrence: after 1.Qb1 Kg8 2.Qa1 Kh8 3.Qb1, Black's 3...Kg8
+// would repeat the position after 1...Kg8 for the second time only. White
+// can still deviate, so it's no draw, and Black (a queen down) stays lost.
+TEST(Search, OneEarlierOccurrenceBeforeTheRootIsNotADraw) {
     BitBoard board;
     ASSERT_TRUE(board.setFromFEN("7k/8/8/8/8/8/1K6/Q7 w - - 0 1"));
     playMoves(board, {"a1b1", "h8g8", "b1a1", "g8h8", "a1b1"});
+    EXPECT_LT(Search::iterativeDeepening(board, 4).score, -500);
+}
+
+// Two earlier occurrences: one more round of the shuffle, and 5...Kg8 would
+// be the third occurrence of the position after 1...Kg8 -- a true threefold.
+// Black takes it, and it scores 0; without draw rules it's lost.
+TEST(Search, LosingSideTakesAThreefoldFromTheGameHistory) {
+    BitBoard board;
+    ASSERT_TRUE(board.setFromFEN("7k/8/8/8/8/8/1K6/Q7 w - - 0 1"));
+    playMoves(board, {"a1b1", "h8g8", "b1a1", "g8h8", "a1b1", "h8g8", "b1a1", "g8h8", "a1b1"});
     Search::SearchResult with = Search::iterativeDeepening(board, 4);
     EXPECT_EQ(with.score, 0);
     EXPECT_EQ(moveToUCI(with.bestMove), "h8g8");
@@ -572,13 +584,13 @@ TEST(Search, LosingSideTakesARepetitionFromTheGameHistory) {
     EXPECT_LT(without.score, -500);
 }
 
-// The same history from the winning side: after 1.Qb1 Kg8 2.Qa1 Kh8,
-// White is to move and 3.Qb1 would repeat the position after 1.Qb1. White
+// The same history from the winning side: after two rounds of the shuffle,
+// 5.Qb1 would be the third occurrence of the position after 1.Qb1. White
 // must not choose it, and must still score its material.
-TEST(Search, WinningSideAvoidsARepetitionFromTheGameHistory) {
+TEST(Search, WinningSideAvoidsAThreefoldFromTheGameHistory) {
     BitBoard board;
     ASSERT_TRUE(board.setFromFEN("7k/8/8/8/8/8/1K6/Q7 w - - 0 1"));
-    playMoves(board, {"a1b1", "h8g8", "b1a1", "g8h8"});
+    playMoves(board, {"a1b1", "h8g8", "b1a1", "g8h8", "a1b1", "h8g8", "b1a1", "g8h8"});
     Search::SearchResult r = Search::iterativeDeepening(board, 4);
     EXPECT_NE(moveToUCI(r.bestMove), "a1b1");
     EXPECT_GT(r.score, 500);
