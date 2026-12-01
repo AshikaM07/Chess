@@ -706,6 +706,14 @@ int searchRoot(BitBoard &board, int depth, int prevScore, std::vector<Move> &pv,
 // hard limit is 3x the soft limit, never more than a quarter of what's
 // left after the overhead. Below 1 s left, both are capped harder
 // (time/20, time/8). Movetime is used as given, minus the overhead.
+int scaledSoftLimit(int softMs, int hardMs, int depth, int stableIterations, int scoreDrop) {
+    if (softMs <= 0 || softMs >= hardMs || depth < 6) return softMs;
+    static constexpr double kByStability[] = {1.3, 1.0, 0.8, 0.65, 0.5};
+    double factor = kByStability[std::clamp(stableIterations, 0, 4)];
+    if (scoreDrop > 50) factor *= 1.2;
+    return std::clamp(static_cast<int>(softMs * factor), 1, hardMs);
+}
+
 TimeBudget timeBudget(const Limits &limits, Color side) {
     const int overhead = std::max(limits.moveOverheadMs, 0);
     TimeBudget tb;
@@ -771,6 +779,12 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, Transp
     g_nodeCount = 0;
     std::vector<Move> bestPv;
     int bestScore = 0;
+    // Week 14b: the soft limit in force, rescaled after every iteration by
+    // how settled the best move and score are.
+    int currentSoftMs = softMs;
+    int stableIterations = 0;
+    Move lastBestMove;
+    auto isMateScore = [](int s) { return std::abs(s) > MATE_SCORE - MATE_PLY_THRESHOLD; };
 
     SearchContext ctx;
     ctx.stop = &stop;
@@ -793,11 +807,11 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, Transp
         // in-search check alone only bounds the overshoot of whichever
         // iteration is currently running, not whether starting it was a
         // good idea.
-        if (softMs > 0 && depth > 1) {
+        if (currentSoftMs > 0 && depth > 1) {
             auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                                   Clock::now() - start)
                                   .count();
-            if (elapsedMs > softMs / 2) break;
+            if (elapsedMs > currentSoftMs / 2) break;
         }
 
         std::vector<Move> pv;
@@ -812,8 +826,18 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, Transp
             break;
         }
 
+        const int previousScore = bestScore;
         bestPv = pv;
         bestScore = score;
+        if (softMs > 0 && !bestPv.empty()) {
+            const Move best = bestPv.front();
+            stableIterations = (depth > 1 && best == lastBestMove) ? stableIterations + 1 : 0;
+            lastBestMove = best;
+            const int drop = (depth > 1 && !isMateScore(previousScore) && !isMateScore(score))
+                                 ? previousScore - score
+                                 : 0;
+            currentSoftMs = scaledSoftLimit(softMs, budgetMs, depth, stableIterations, drop);
+        }
 
         auto elapsedMs =
             std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
@@ -822,7 +846,7 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, Transp
                    << " pv " << pvToString(bestPv) << "\n"
                    << std::flush;
 
-        if (timeUp(start, softMs)) break;
+        if (timeUp(start, currentSoftMs)) break;
         if (bestPv.empty()) break;  // checkmate/stalemate at the root: nothing to deepen into
     }
 

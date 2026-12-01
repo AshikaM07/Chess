@@ -749,3 +749,36 @@ TEST(TimeBudget, ThinkAnswersInsideAShortClock) {
     EXPECT_LT(worst, 50) << "worst " << worst << " ms";
     std::printf("  go wtime 100: worst %lld ms over 10 searches\n", worst);
 }
+
+// Week 14b: the soft limit scaled by how settled the search is.
+TEST(TimeBudget, StableMovesSpendLessAChangedMoveMore) {
+    const int soft = 1000, hard = 3000;
+    // Monotone: the longer the best move has held, the less time.
+    int prev = Search::scaledSoftLimit(soft, hard, 8, 0, 0);
+    EXPECT_GT(prev, soft) << "a move that just changed gets more than the soft limit";
+    for (int stable = 1; stable <= 6; stable++) {
+        int s = Search::scaledSoftLimit(soft, hard, 8, stable, 0);
+        EXPECT_LE(s, prev) << "stable " << stable;
+        prev = s;
+    }
+    EXPECT_EQ(Search::scaledSoftLimit(soft, hard, 8, 1, 0), soft);
+    EXPECT_LT(Search::scaledSoftLimit(soft, hard, 8, 4, 0), soft);
+    // A falling score buys more time.
+    EXPECT_GT(Search::scaledSoftLimit(soft, hard, 8, 2, 60), Search::scaledSoftLimit(soft, hard, 8, 2, 0));
+    EXPECT_EQ(Search::scaledSoftLimit(soft, hard, 8, 2, 50), Search::scaledSoftLimit(soft, hard, 8, 2, 0))
+        << "only a drop of more than 50 cp counts";
+}
+
+TEST(TimeBudget, ScaledSoftLimitBounds) {
+    // Never above the hard limit, even with every extension.
+    EXPECT_EQ(Search::scaledSoftLimit(1000, 1100, 8, 0, 500), 1100);
+    // Below depth 6 nothing changes.
+    for (int stable = 0; stable <= 5; stable++)
+        EXPECT_EQ(Search::scaledSoftLimit(1000, 3000, 5, stable, 200), 1000);
+    // Movetime (soft == hard): the time asked for is used as asked.
+    EXPECT_EQ(Search::scaledSoftLimit(950, 950, 10, 5, 0), 950);
+    // No clock: no limit to scale.
+    EXPECT_EQ(Search::scaledSoftLimit(0, 0, 10, 5, 0), 0);
+    // At least 1 ms.
+    EXPECT_GE(Search::scaledSoftLimit(1, 3, 10, 5, 0), 1);
+}

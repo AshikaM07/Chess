@@ -42,6 +42,16 @@ struct TimeBudget {
 };
 TimeBudget timeBudget(const Limits &limits, Color side);
 
+// Week 14b: the soft limit scaled by how settled the search is, after an
+// iteration of depth `depth` (DESIGN.md, time management). `stableIterations`
+// counts the consecutive iterations that kept the same best move, 0 meaning
+// it just changed; `scoreDrop` is how far the score fell (cp, side to move)
+// since the previous iteration. Factors: changed x1.3; stable 1, 2, 3, 4+
+// iterations x1.0, 0.8, 0.65, 0.5; a drop over 50 cp another x1.2. Never
+// above the hard limit, at least 1 ms. Unscaled below depth 6, and when soft
+// equals hard (go movetime: the time asked for is the time used).
+int scaledSoftLimit(int softMs, int hardMs, int depth, int stableIterations, int scoreDrop);
+
 // History heuristic table: history[color][from][to] scores quiet moves by
 // how often (and how deep) they caused beta cutoffs. Unlike killers, which
 // are tied to one position and live inside a single search, history
