@@ -4301,3 +4301,117 @@ bench unchanged at 340,484.
 | 14b | Early stop on a stable best move | −30.7 ± 15.0 (H0) | Rejected |
 | 14c-1 | Insufficient material | −1.8 ± 17.4 (764 games, stopped) | Merged on tests |
 | 14c-2 | Threefold for positions before the root | −2.35 ± 7.21 (4,000 games, cap) | Rejected |
+
+# Week 15: Texel tuning
+
+## 2026-12-02 — Texel tuning: dataset, K, weights (before the SPRT)
+
+**Design first** (DESIGN.md, 6b1352d), prediction written before tuning:
+**+5 to +25 Elo** at 10+0.1 vs. main. Tools in 92fa678, weights in
+c3db1b5 (branch `feature/texel-15`). Everything ran single-threaded at
+Idle priority.
+
+**Dataset** (`tools/texel/dataset_settings.json`; data outside the repo,
+in `C:/Users/Ashika Maje/chess-data/`):
+- **Source:** our own 10+0.1 games on the 500-position book, picked by
+  matching each game's start FEN against the book: **15,671 games** from
+  13 SPRT files (10-04 to 12-02), duplicates removed. Old-book,
+  time-odds, fixed-depth, pilot, 1+0.01 and invalid runs excluded.
+- **Positions:** from ply 9 after the book position, side to move not in
+  check: 1,531,244. Dropped 335,800 not quiet (quiescence ≠ static
+  eval), 61,437 mate scores (quiescence or the PGN's search score),
+  19,760 with |eval| > 1000. 1,114,247 quiet; at most 20 per game:
+  **311,172**.
+- **Labels:** 1 / 0.5 / 0 from the game result.
+- **Split by book opening** (seed 15): **450 openings train (14,130
+  games, 280,614 positions), 50 validation (1,541 games, 30,558
+  positions).** No opening in both: every SPRT reuses the same 500
+  positions, so a per-game split would leak.
+
+**Method:** each position reduced once to its term counts and phase (385
+terms; `texel_extract`, whose eval rebuilt from the counts equals the
+engine's on every position). Adam, full batch, on those numbers only.
+
+**K = 0.8972**, fitted on train with the weights fixed, then frozen.
+
+**L2 toward the starting (PeSTO / hand-set) weights**, chosen on
+validation MSE (learning rate 0.2, early stop after 500 passes without
+improvement):
+
+| λ | 0 | 1e-9 | **3e-9** | 1e-8 | 3e-8 | 1e-7 | 3e-7 |
+|---|---|---|---|---|---|---|---|
+| Validation MSE | 0.086657 | 0.086568 | **0.086537** | 0.086626 | 0.086842 | 0.087175 | 0.087443 |
+
+**Passed pawns constrained non-decreasing by rank** (each phase; projected
+Adam), by the rule agreed before the SPRT: the constrained weights are
+used if their validation MSE is within 0.0001 of the unconstrained run's.
+The unconstrained bonus dipped (middlegame negative for ranks 2-4,
+endgame rank 7 below rank 6), likely a selection bias: positions with a
+far-advanced passer are often not quiet or beyond 1000 cp, so they're
+under-represented.
+
+| | Unconstrained | **Constrained (used)** |
+|---|---|---|
+| Passed mg, ranks 2-7 | −10, −19, −7, 17, 40, 30 | −12, −12, −7, 17, 37, 37 |
+| Passed eg, ranks 2-7 | 37, 38, 64, 81, 98, 82 | 36, 36, 64, 82, 97, 97 |
+| Validation MSE | 0.086537 | 0.086554 (+0.000017: constrained) |
+
+**Errors, run `base_mono`** (λ 3e-9, best at pass 3,600):
+
+| MSE | Train | Validation |
+|---|---|---|
+| Before (main's eval) | 0.086275 | 0.087872 |
+| After | 0.083777 | 0.086554 |
+| After rounding to integers | 0.083783 | 0.086554 (−1.5%) |
+
+**Weights, old → tuned** (material includes each table's mean;
+middlegame / endgame):
+
+| Term | Old | Tuned |
+|---|---|---|
+| Pawn | 116 / 143 | 85 / 127 |
+| Knight | 319 / 304 | 301 / 311 |
+| Bishop | 335 / 326 | 323 / 332 |
+| Rook | 508 / 501 | 460 / 571 |
+| Queen | 902 / 909 | 977 / 1014 |
+| Isolated pawn | −10 / −20 | −14 / −13 |
+| Passed, ranks 2-7 (mg) | 5, 10, 15, 25, 40, 60 | −12, −12, −7, 17, 37, 37 |
+| Passed, ranks 2-7 (eg) | 10, 20, 35, 60, 100, 150 | 36, 36, 64, 82, 97, 97 |
+| Mobility N / B / R / Q (mg) | 4 / 5 / 2 / 1 | 6 / 7 / 7 / 3 |
+| Mobility N / B / R / Q (eg) | 4 / 5 / 4 / 2 | 1 / 4 / 2 / 3 |
+| Bishop pair | 25 / 50 | 24 / 60 |
+
+Piece-square tables (mean-centred; full tables in `pst_tables.h`):
+mean change per entry 5-14 cp, largest 43 (king mg, b2). No entry moved
+more than 50.
+
+**Sanity checks:** piece order P < N, B < R < Q in both phases; isolated
+a penalty; mobility weights positive; bishop pair positive; passed
+non-decreasing (by construction); no table entry over 100 cp from its
+start. Rounded weights: same validation MSE.
+
+**Correctness:** the engine's eval equals the run's integer prediction on
+all 30,558 validation positions. Tests that hard-coded old weights now
+read `eval_weights.h`. Two search tests changed: the horizon test's
+target is the position's static eval (tapered material can't be written
+as piece-value sums), and the TT mate-distance test searches depth 7
+(the tuned ordering puts the quiet 2.Rd2 late enough for LMR to hide the
+mate at depth 6; the test is about TT distances, not depth). Unit tests
+97 of 97, slow perft 22 of 22. **Bench: 289,924** (was 340,484).
+
+**2b re-checks, on top of the tuned base** (one term added or removed,
+everything retuned from the base, learning rate 0.02; at 0.2 the restart
+alone moved validation MSE as much as the terms). Δ is validation MSE vs.
+the base; the 95% interval resamples by game.
+
+| Term | Tuned weight (mg / eg) | Δ validation MSE | 95% interval | Status |
+|---|---|---|---|---|
+| Doubled pawn | −8 / −12 | −0.000024 | −0.00016 .. +0.00012 | **candidate, not tested** |
+| Rook open / half-open file | 0 / 0, 0 / 0 | −0.000006 | −0.00003 .. +0.00002 | no weight earned |
+| King shield v2, pushed / missing | −10 / +10, −27 / +13 | −0.000041 | −0.00023 .. +0.00016 | **candidate, not tested** |
+| Bishop pair removed | — | +0.000049 (worse) | −0.00021 .. +0.00032 | kept |
+
+None is distinguishable from zero on validation error, and none is in the
+tuned eval. Doubled pawns and the shield get stable weights close to
+their old hand values. No SPRT for any of them without a separate
+decision.
