@@ -3,6 +3,66 @@
 Why things are built the way they are, not what they do — the code and
 `docs/LOG.md` cover the what. One entry per decision that wasn't obvious.
 
+## Texel tuning (Week 15)
+
+Decided before building the dataset.
+
+**What gets tuned: 770 weights,** middlegame and endgame separately:
+- material (P, N, B, R, Q): 10;
+- piece-square tables: pawn on ranks 2-7 (96), N, B, R, Q, K (640);
+- isolated pawn (2), passed pawn by rank 2-7 (12);
+- mobility weight per N, B, R, Q (8), bishop pair (2).
+
+**Kept fixed:** the phase weights (not linear in the eval) and the
+mobility centres (offsets that material absorbs). A piece's material value
+and its table's mean carry the same information, so after tuning each
+table's mean is moved into material. The eval is unchanged by that, but
+the material values become readable.
+
+**Why this works as plain linear regression:** every term is a weight
+times a count (pieces, squares, isolated pawns, passed pawns by rank,
+mobility minus its centre, the pair), blended by phase. So each position
+is reduced once to its counts and phase, and the tuner never calls the
+engine again: the gradient is exact and cheap. Adam, single-threaded,
+full batch. Not the classic one-weight-at-a-time local search, which needs
+two full evals of the dataset per weight per step.
+
+**Data: about 300k quiet positions from our own 10+0.1 games** on the
+500-position book (no new games).
+- **Labels:** 1 / 0.5 / 0 from the game result.
+- **Quiet:** side to move not in check, quiescence score equal to the
+  static eval, no mate score (in quiescence or in the PGN's recorded
+  search score), |eval| ≤ 1000.
+- **Skipped:** the first 8 plies after the book position.
+- **Split by book opening, not by game:** 450 openings train, 50
+  validation. Every SPRT reuses the same 500 positions, so a per-game
+  split would put the same opening in both sets and make validation error
+  look too good.
+- **About 20 positions per game,** so no single game contributes dozens of
+  near-duplicates.
+
+**Fit K first,** with the weights fixed, and freeze it. Then tune with a
+small L2 penalty pulling each weight toward its current (PeSTO) value,
+its strength chosen on validation error: rarely seen squares can't drift
+to noise. Early stop when validation error stops improving.
+
+**Sanity checks before any game is played:** piece order P < N ≈ B < R < Q
+in both phases, signs as expected (isolated negative, passed rising with
+rank, mobility positive), no table entry moving by more than about
+100 cp, and the rounded integer weights giving the same validation error.
+
+**Prediction, written before tuning: +5 to +25 Elo** at 10+0.1 vs. main.
+The PSTs are already Texel-tuned (on another engine's games), so most of
+the gain should come from the hand-set terms (pawn structure, mobility,
+bishop pair) and from fitting material to this engine's search. Above
++25 would be a surprise worth a harness check, and so would a loss.
+
+**Re-checks on top of the tuned base** (LOG 2026-10-04): doubled pawns,
+rooks on open/semi-open files, king shield v2 and the bishop pair each
+get added (or removed) as one extra term, and are judged by their tuned
+weight and validation error with and without them. No SPRT for any of
+them without a separate decision.
+
 ## Time management (Week 14)
 
 Decided before writing the code.
