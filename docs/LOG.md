@@ -4540,3 +4540,45 @@ ended normally, no time losses on either side. Weiss won 8-2.
   15-85% band, Inanis near its edge; no Stash floor needed.
 - 10,000-game tally (`chess-data/tally_10k.json`): 210 games, 0 illegal, 0
   crashes, 0 time losses.
+
+## 2026-12-02 — Gauntlet, anchor 2 of 3: Inanis 1.1.0, 23.5%, performance 2558
+
+Same setup as anchor 1 (same 100 openings, both colours, 10+0.1, Hash 64,
+1 thread each, 2 games at a time, Idle priority, guards on). Inanis
+1.1.0 64-bit: **CCRL Blitz 2763 ± 17** (list of November 28, 2026, read
+2026-12-02).
+
+**10-game check** (not counted for the rating): all 10 ended normally,
+no time losses on either side. Inanis won 8, 2 draws.
+
+**15% rule at 60 games** (swap to a 2650-2700 engine agreed in advance):
+we had 26.7%. Not triggered; no swap.
+
+**Result, 200 games:**
+
+| W / L / D | Score | Elo vs. Inanis | Pentanomial | Performance (95%, pair bootstrap) |
+|---|---|---|---|---|
+| 27 / 133 / 40 | 23.5% | −205.0 ± 51.2 | 47, 23, 21, 7, 2 | **2558 (2505 .. 2605)** |
+
+- Clean: 200 of 200 games ended normally; 0 time losses on either side,
+  0 illegal moves, 0 crashes. Our in-game speed held at 96-101% of its
+  baseline (1.31M nps). 51 min.
+- fastchess printed 2,994 warnings, all from Inanis and all the same
+  kind: its reported principal variation continues past a threefold
+  repetition or the fifty-move rule. They concern the PV in Inanis's
+  `info` lines, not moves played. Our engine had none, here or against
+  Weiss.
+
+**Two anchors so far** (`tools/gauntlet/estimate.py`):
+
+| Anchor | CCRL Blitz | Score | Performance (95%) |
+|---|---|---|---|
+| Weiss 0.8 | 2608 ± 17 | 37.8% | 2521 (2477 .. 2563) |
+| Inanis 1.1.0 | 2763 ± 17 | 23.5% | 2558 (2505 .. 2605) |
+| **Maximum likelihood, both** | | | **2537 (2502 .. 2570); with the anchors' ± 17: 2500 .. 2571** |
+
+The two performances agree within their ranges. Caveat as before: CCRL
+is 2'+1" on its hardware, this is 10+0.1 on this laptop; the transfer is
+an unmeasured bias, not inside the range.
+
+10,000-game tally: 420 games, 0 illegal, 0 crashes, 0 time losses.
