@@ -4415,3 +4415,45 @@ None is distinguishable from zero on validation error, and none is in the
 tuned eval. Doubled pawns and the shield get stable weights close to
 their old hand values. No SPRT for any of them without a separate
 decision.
+
+## 2026-12-02 — Texel tuning, SPRT: +65.9, H1, merged
+
+**SPRT [0, 5] at 10+0.1**, tuned eval (`feature/texel-15`, bench
+289,924) vs. main (e311132, bench 340,484); 500-position book; 4 games
+at a time; fastchess and both engines at Idle priority; 2,000-game cap.
+
+| Games | W / L / D | Score | Elo | LLR | Result |
+|---|---|---|---|---|---|
+| 1,040 | 486 / 291 / 263 | 59.4% | **+65.9 ± 19.1** (nElo +74.9 ± 21.1) | 2.97 | **H1** |
+
+- Pentanomial [46, 78, 148, 131, 117]. By block of 500 games: 57.6%,
+  61.0%, then 61.2% over the last 40.
+- Clean run: throttle guard 102% of its in-game baseline (1.29M nps),
+  no power or sleep events, all 1,040 games ended normally. 2 h 07 min.
+- **Prediction: +5 to +25. Measured: +65.9, with the interval's lower
+  bound (+46.8) above the prediction's upper end.** The prediction was
+  too low. The validation error fell only 1.5%, and I scaled the
+  estimate to that; the Elo shows that a small error drop can still be
+  worth a lot. Most of the hand weights it replaced (rook 508/501, pawn
+  116/143, passed endgame up to 150) were never fitted. Which changes
+  carry the gain isn't measured; no ablation was run.
+
+**1+0.01 batch, 100 games** (same engines, same settings, for
+illegal moves, crashes and time losses at a fast control): **0 illegal
+moves, 0 crashes, 0 time losses;** all 100 ended normally. Score 56.5%
+(42 / 29 / 29), +45 ± 55: the same direction. Depth 9.2, 20 ms/move.
+
+**Decision: merged** (H1, batch clean). PGNs and logs in
+`C:/Users/Ashika Maje/chess-data/` (`pgn/sprt_texel15.pgn`,
+`pgn/batch_texel15_1+0.01.pgn`, `logs/`). The four 2b terms stay out;
+doubled pawns and king shield v2 remain candidates, not tested.
+
+**Week 15 table:**
+
+| Step | Change | SPRT / check | Decision |
+|---|---|---|---|
+| 15 | Texel-tuned eval (separate mg/eg material, PSTs, pawn structure, mobility, bishop pair; passed bonus monotone) | +65.9 ± 19.1 (1,040 games, H1); 1+0.01: 0 / 0 / 0 | Merged |
+| 2b | Doubled pawn | Δ val. MSE −0.000024 (−0.00016..+0.00012) | Candidate, not tested |
+| 2b | Rook open / half-open file | weight 0 | Not added |
+| 2b | King shield v2 | Δ val. MSE −0.000041 (−0.00023..+0.00016) | Candidate, not tested |
+| 2b | Bishop pair | removing it: +0.000049 | Kept |
