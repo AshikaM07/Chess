@@ -98,6 +98,20 @@ def fitk():
     print(json.dumps(res, indent=2))
 
 
+PASSED = slice(374, 380)  # passed bonus, relative ranks 2..7
+
+
+def monotone(x):
+    """Least-squares projection onto non-decreasing sequences (pool adjacent violators)."""
+    blocks = []  # [mean, size]
+    for v in x:
+        blocks.append([v, 1])
+        while len(blocks) > 1 and blocks[-2][0] > blocks[-1][0]:
+            (m2, n2), (m1, n1) = blocks.pop(), blocks.pop()
+            blocks.append([(m1 * n1 + m2 * n2) / (n1 + n2), n1 + n2])
+    return np.concatenate([[m] * n for m, n in blocks])
+
+
 def tune(a):
     K = json.load(open(os.path.join(DATA, "K.json")))["K"]
     X, y, phase, _ = load("train")
@@ -136,6 +150,9 @@ def tune(a):
         m = b1 * m + (1 - b1) * g
         v = b2 * v + (1 - b2) * g * g
         w = w - a.lr * (m / (1 - b1 ** ep)) / (np.sqrt(v / (1 - b2 ** ep)) + eps)
+        if a.monotone_passed:  # projected gradient: keep the passed bonus non-decreasing by rank
+            for ph in range(2):
+                w[ph, PASSED] = monotone(w[ph, PASSED])
         if ep % 10 == 0:
             ve = mse(Xv, yv, pv, w, K)
             if ve < best - 1e-9:
@@ -162,7 +179,7 @@ def tune(a):
     wi = np.rint(wr)
     rounded = {"train_mse": mse(X, y, phase, wi, K), "val_mse": mse(Xv, yv, pv, wi, K)}
     res = {"name": a.name, "lam": a.lam, "lr": a.lr, "K": K, "active": sorted(active), "init": a.init,
-           "extra": a.extra, "drop": a.drop, "passes": ep, "best_pass": best_ep,
+           "extra": a.extra, "drop": a.drop, "monotone_passed": a.monotone_passed, "passes": ep, "best_pass": best_ep,
            "before": before, "after": after, "centred": centred, "rounded": rounded,
            "weights_float": w.tolist(), "weights_int": wi.astype(int).tolist(),
            "start_int": np.rint(w0).astype(int).tolist(), "seconds": time.time() - t0}
@@ -183,5 +200,6 @@ p.add_argument("--extra", type=int, nargs="*", default=[])
 p.add_argument("--drop", type=int, nargs="*", default=[])
 p.add_argument("--max-epochs", type=int, default=20000)
 p.add_argument("--patience", type=int, default=500)
+p.add_argument("--monotone-passed", action="store_true")
 a = p.parse_args()
 fitk() if a.cmd == "fitk" else tune(a)

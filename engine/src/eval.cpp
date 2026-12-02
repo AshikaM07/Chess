@@ -2,28 +2,24 @@
 #include <algorithm>
 #include <bit>
 #include "magic.h"
+#include "eval_weights.h"
 #include "pst_tables.h"
 
 namespace Eval {
 namespace {
 
-constexpr int kMaterial[6] = {PAWN_VALUE, KNIGHT_VALUE, BISHOP_VALUE, ROOK_VALUE, QUEEN_VALUE, 0};
+using namespace Weights;  // the tuned weights (eval_weights.h, generated)
 // PeSTO's phase weights: how much of the "middlegame" each piece is.
 constexpr int kPhaseWeight[6] = {0, 1, 1, 2, 4, 0};
 
 constexpr uint64_t kFileA = 0x0101010101010101ULL;
 
-// Pawn-structure terms (Weeks 9-10). Conventional starting values, not
-// tuned -- Week 15's Texel tuning retunes them. See DESIGN.md. (A
-// doubled-pawn penalty was tried first and rejected: docs/LOG.md.)
-// Isolated: per pawn with no friendly pawn on either adjacent file.
-constexpr int kIsolatedMg = -10, kIsolatedEg = -20;
-// Passed: no enemy pawn ahead on its own or an adjacent file. Bonus by rank
-// counted from its own side (index 1 = 2nd rank ... 6 = 7th), steep, and
-// mostly endgame. Rank only: no king distance, blockers or support -- a
-// deliberate scope limit (DESIGN.md).
-constexpr int kPassedMg[8] = {0, 5, 10, 15, 25, 40, 60, 0};
-constexpr int kPassedEg[8] = {0, 10, 20, 35, 60, 100, 150, 0};
+// Pawn-structure terms (Weeks 9-10; weights Texel-tuned in Week 15, in
+// eval_weights.h). Isolated: per pawn with no friendly pawn on either
+// adjacent file. Passed: no enemy pawn ahead on its own or an adjacent file,
+// a bonus by rank counted from its own side. Rank only: no king distance,
+// blockers or support -- a deliberate scope limit (DESIGN.md). (A
+// doubled-pawn penalty was tried and rejected: docs/LOG.md.)
 
 }  // namespace
 
@@ -113,8 +109,6 @@ PawnScore PawnTable::probe(uint64_t whitePawns, uint64_t blackPawns) {
 // that aren't occupied by its own pieces or attacked by an enemy pawn.
 // Linear per piece type, centred on a typical count, in both phases.
 constexpr int kMobilityCentre[6] = {0, 4, 6, 7, 13, 0};
-constexpr int kMobilityMg[6] = {0, 4, 5, 2, 1, 0};
-constexpr int kMobilityEg[6] = {0, 4, 5, 4, 2, 0};
 constexpr uint64_t kFileH = kFileA << 7;
 
 uint64_t pawnAttacks(Color side, uint64_t pawns) {
@@ -153,7 +147,6 @@ PawnScore mobility(const BitBoard &board, Color side) {
 }
 
 // Bishop pair (DESIGN.md): a bishop on each square colour. Tapered.
-constexpr int kBishopPairMg = 25, kBishopPairEg = 50;
 constexpr uint64_t kLightSquares = 0x55AA55AA55AA55AAULL;  // a1 is dark
 
 PawnScore bishopPair(const BitBoard &board, Color side) {
@@ -180,13 +173,13 @@ int evaluate(const BitBoard &board, PawnTable *pawnTable) {
         // reads [s ^ 56], a black piece on s reads [s].
         for (uint64_t bb = board.pieceBB(makePiece(WHITE, PieceType(pt))); bb; bb &= bb - 1) {
             int s = std::countr_zero(bb);
-            mg += kMaterial[pt] + PST::kMG[pt][s ^ 56];
-            eg += kMaterial[pt] + PST::kEG[pt][s ^ 56];
+            mg += kMaterialMg[pt] + PST::kMG[pt][s ^ 56];
+            eg += kMaterialEg[pt] + PST::kEG[pt][s ^ 56];
         }
         for (uint64_t bb = board.pieceBB(makePiece(BLACK, PieceType(pt))); bb; bb &= bb - 1) {
             int s = std::countr_zero(bb);
-            mg -= kMaterial[pt] + PST::kMG[pt][s];
-            eg -= kMaterial[pt] + PST::kEG[pt][s];
+            mg -= kMaterialMg[pt] + PST::kMG[pt][s];
+            eg -= kMaterialEg[pt] + PST::kEG[pt][s];
         }
     }
 

@@ -224,7 +224,9 @@ TEST(Search, TTMateDistanceIsRightWhenReusedAtAnotherPly) {
     BitBoard q, r, p;
     ASSERT_TRUE(q.setFromFEN("3k4/8/8/8/4R3/1K6/4R3/8 w - - 0 1"));
     Search::TranspositionTable tt(16);
-    Search::SearchResult qr = Search::iterativeDeepening(q, 6, &tt);
+    // Depth 7: the tuned eval (Week 15) orders 2.Rd2, a quiet move, late
+    // enough for LMR to reduce it, so depth 6 no longer sees the mate.
+    Search::SearchResult qr = Search::iterativeDeepening(q, 7, &tt);
     ASSERT_EQ(qr.score, MATE_SCORE - 5);
     ASSERT_EQ(moveToUCI(qr.bestMove), "e4e7");
 
@@ -284,22 +286,28 @@ TEST(Search, TTMateDistanceIsRightWhenReusedAtAnotherPly) {
 // to 87: that case's horizon error was only about a pawn by nature (exd5
 // vs. Rxd5), too close to positional noise for any eval with structure
 // terms, so it became the same idea at piece scale -- Rxd5? cxd5, a rook
-// taking a pawn-defended knight, about a 500 cp swing.)
+// taking a pawn-defended knight, about a 500 cp swing. Week 15's tuned,
+// tapered material made the target the position's own static eval,
+// rather than hand-written piece-value sums.)
 TEST(Search, QuiescenceRemovesHorizonOscillation) {
     struct Case {
         const char *fen;
-        int trueScore;  // material, side to move's view, once the captures play out
     } cases[] = {
-        {"4k3/8/4p3/3n4/8/8/8/3QK3 w - - 0 1", 900 - 320 - 100},  // Qxd5?? exd5
-        {"4k3/8/2p5/3n4/8/8/8/3RK3 w - - 0 1", 500 - 320 - 100},  // Rxd5? cxd5
-        {"3rk3/8/8/8/8/8/3Q4/4K3 w - - 0 1", 400},  // Qxd8+? Kxd8
-        {"3qk3/8/8/8/3N4/4P3/8/4K3 b - - 0 1", 900 - 320 - 100},  // Qxd4?? exd4, Black to move
-        {"r1bqkbnr/pppp1ppp/2n5/4p3/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq - 0 3", 0},  // open centre
+        {"4k3/8/4p3/3n4/8/8/8/3QK3 w - - 0 1"},  // Qxd5?? exd5
+        {"4k3/8/2p5/3n4/8/8/8/3RK3 w - - 0 1"},  // Rxd5? cxd5
+        {"3rk3/8/8/8/8/8/3Q4/4K3 w - - 0 1"},  // Qxd8+? Kxd8
+        {"3qk3/8/8/8/3N4/4P3/8/4K3 b - - 0 1"},  // Qxd4?? exd4, Black to move
+        {"r1bqkbnr/pppp1ppp/2n5/4p3/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq - 0 3"},  // open centre
     };
     for (const Case &c : cases) {
         SCOPED_TRACE(c.fen);
         BitBoard board;
         ASSERT_TRUE(board.setFromFEN(c.fen));
+        // The true score: each capture is a blunder, so it's the position as
+        // it stands -- its static eval. (Before Week 15 this was written in
+        // as piece-value sums, e.g. 900 - 320 - 100; the tuned material is
+        // tapered, so it's computed instead.)
+        const int trueScore = Eval::evaluate(board);
         std::string without, with;
         int loQ = INT32_MAX, hiQ = INT32_MIN, loNoQ = INT32_MAX, hiNoQ = INT32_MIN;
         for (int depth = 1; depth <= 5; depth++) {
@@ -309,7 +317,7 @@ TEST(Search, QuiescenceRemovesHorizonOscillation) {
             loNoQ = std::min(loNoQ, noQ), hiNoQ = std::max(hiNoQ, noQ);
             without += " " + std::to_string(noQ);
             with += " " + std::to_string(q);
-            EXPECT_LE(std::abs(q - c.trueScore), 110) << "with quiescence, depth " << depth;
+            EXPECT_LE(std::abs(q - trueScore), 110) << "with quiescence, depth " << depth;
         }
         EXPECT_LE(hiQ - loQ, 100) << "with quiescence the score still swings:" << with;
         // The position really is a horizon case: without quiescence its

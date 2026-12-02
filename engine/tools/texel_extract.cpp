@@ -27,6 +27,7 @@
 #include <vector>
 #include "bitboard.h"
 #include "eval.h"
+#include "eval_weights.h"
 #include "pst_tables.h"
 #include "search.h"
 
@@ -50,21 +51,18 @@ constexpr int kShieldMissing = 389;
 constexpr int kFeatures = 390;
 constexpr int kBaseFeatures = 385;
 
-// Current weights (eval.cpp), duplicated here; the self-check proves the copy.
-constexpr int kMat[5] = {Eval::PAWN_VALUE, Eval::KNIGHT_VALUE, Eval::BISHOP_VALUE, Eval::ROOK_VALUE,
-                         Eval::QUEEN_VALUE};
-constexpr int kIsoMg = -10, kIsoEg = -20;
-constexpr int kPassedMg[8] = {0, 5, 10, 15, 25, 40, 60, 0};
-constexpr int kPassedEg[8] = {0, 10, 20, 35, 60, 100, 150, 0};
+// The eval's current weights come from the same generated header the eval
+// uses (eval_weights.h); the mobility centres are fixed, not tuned.
+using namespace Eval::Weights;
 constexpr int kMobCentre[6] = {0, 4, 6, 7, 13, 0};
-constexpr int kMobMg[6] = {0, 4, 5, 2, 1, 0};
-constexpr int kMobEg[6] = {0, 4, 5, 4, 2, 0};
-constexpr int kPairMg = 25, kPairEg = 50;
 
 void currentWeights(std::vector<int> &mg, std::vector<int> &eg) {
     mg.assign(kFeatures, 0);
     eg.assign(kFeatures, 0);
-    for (int p = 0; p < 5; p++) mg[kMaterial + p] = eg[kMaterial + p] = kMat[p];
+    for (int p = 0; p < 5; p++) {
+        mg[kMaterial + p] = kMaterialMg[p];
+        eg[kMaterial + p] = kMaterialEg[p];
+    }
     for (int s = 8; s < 56; s++) {
         mg[kPstPawn + s - 8] = PST::kMG[PAWN][s];
         eg[kPstPawn + s - 8] = PST::kEG[PAWN][s];
@@ -74,18 +72,18 @@ void currentWeights(std::vector<int> &mg, std::vector<int> &eg) {
             mg[kPstPiece + (pt - KNIGHT) * 64 + s] = PST::kMG[pt][s];
             eg[kPstPiece + (pt - KNIGHT) * 64 + s] = PST::kEG[pt][s];
         }
-    mg[kIsolated] = kIsoMg;
-    eg[kIsolated] = kIsoEg;
+    mg[kIsolated] = kIsolatedMg;
+    eg[kIsolated] = kIsolatedEg;
     for (int r = 1; r <= 6; r++) {
         mg[kPassed + r - 1] = kPassedMg[r];
         eg[kPassed + r - 1] = kPassedEg[r];
     }
     for (int pt = KNIGHT; pt <= QUEEN; pt++) {
-        mg[kMobility + pt - KNIGHT] = kMobMg[pt];
-        eg[kMobility + pt - KNIGHT] = kMobEg[pt];
+        mg[kMobility + pt - KNIGHT] = kMobilityMg[pt];
+        eg[kMobility + pt - KNIGHT] = kMobilityEg[pt];
     }
-    mg[kBishopPair] = kPairMg;
-    eg[kBishopPair] = kPairEg;
+    mg[kBishopPair] = kBishopPairMg;
+    eg[kBishopPair] = kBishopPairEg;
     // 385-389: not in the current eval, so weight 0 (the self-check holds).
 }
 

@@ -13,6 +13,7 @@
 #include "../src/bench_positions.h"
 #include "../src/bitboard.h"
 #include "../src/eval.h"
+#include "../src/eval_weights.h"
 
 namespace {
 
@@ -362,9 +363,23 @@ TEST(Eval, PassedPawnBonusRisesAsMaterialComesOff) {
         BitBoard board;
         ASSERT_TRUE(board.setFromFEN(withSquares(passed, removed)));
         int phase = Eval::gamePhase(board);
+        // Mobility doesn't separate: the e5 pawn's attack on f6 costs Black
+        // mobility only where f6 is empty. Taken out exactly, so what's
+        // left is the passed bonus (with Week 15's larger mobility weights,
+        // that leak alone broke the tolerance).
+        auto mobOf = [&](const std::string &fen) {
+            BitBoard b;
+            EXPECT_TRUE(b.setFromFEN(withSquares(fen, removed)));
+            Eval::PawnScore w = Eval::mobility(b, WHITE), k = Eval::mobility(b, BLACK);
+            int ph = Eval::gamePhase(b);
+            return ((w.mg - k.mg) * ph + (w.eg - k.eg) * (24 - ph)) / 24;
+        };
         int diff = (evalOf(withSquares(passed, removed)) - evalOf(withSquares(notPassed, removed))) -
-                   (evalOf(withSquares(passedLow, removed)) - evalOf(withSquares(notPassedLow, removed)));
-        int expected = (20 * phase + 50 * (24 - phase)) / 24;
+                   (evalOf(withSquares(passedLow, removed)) - evalOf(withSquares(notPassedLow, removed))) -
+                   ((mobOf(passed) - mobOf(notPassed)) - (mobOf(passedLow) - mobOf(notPassedLow)));
+        using namespace Eval::Weights;
+        int expected =
+            ((kPassedMg[4] - kPassedMg[1]) * phase + (kPassedEg[4] - kPassedEg[1]) * (24 - phase)) / 24;
         line += " phase " + std::to_string(phase) + ": " + std::to_string(diff) + " (blend " +
                 std::to_string(expected) + ");";
         if (stage == 0) {
@@ -389,33 +404,34 @@ TEST(Eval, PawnAttackMasks) {
 
 // Mobility, definition on hand-made boards: usable squares = attacked, not
 // own-occupied, not attacked by an enemy pawn; score = (count - centre) *
-// weight (knight 4/4, bishop 5/5, rook 2/4 per square, centred 4/6/7).
+// weight (Week 15's tuned weights, eval_weights.h; centred 4/6/7).
 TEST(Eval, MobilityDefinition) {
+    using namespace Eval::Weights;
     auto mob = [](const char *fen, Color side) {
         BitBoard b;
         EXPECT_TRUE(b.setFromFEN(fen)) << fen;
         return Eval::mobility(b, side);
     };
-    // Knight d4 on an open board: 8 squares -> (8 - 4) * 4 = 16.
-    EXPECT_EQ(mob("7k/8/8/8/3N4/8/8/K7 w - - 0 1", WHITE).mg, 16);
-    // A black pawn on d7 covers c6 and e6: 6 squares -> 8.
-    EXPECT_EQ(mob("7k/3p4/8/8/3N4/8/8/K7 w - - 0 1", WHITE).mg, 8);
-    // An own pawn on e2 occupies one target: 7 squares -> 12.
-    EXPECT_EQ(mob("7k/8/8/8/3N4/8/4P3/K7 w - - 0 1", WHITE).mg, 12);
-    // Rook d4, open board: 14 squares -> mg (14 - 7) * 2 = 14, eg * 4 = 28.
-    EXPECT_EQ(mob("7k/8/8/8/3R4/8/8/K7 w - - 0 1", WHITE).mg, 14);
-    EXPECT_EQ(mob("7k/8/8/8/3R4/8/8/K7 w - - 0 1", WHITE).eg, 28);
-    // Bishop c1 boxed in by its own pawns: 0 squares -> (0 - 6) * 5 = -30.
-    EXPECT_EQ(mob("7k/8/8/8/8/8/1P1P4/K1B5 w - - 0 1", WHITE).mg, -30);
+    // Knight d4 on an open board: 8 squares.
+    EXPECT_EQ(mob("7k/8/8/8/3N4/8/8/K7 w - - 0 1", WHITE).mg, (8 - 4) * kMobilityMg[KNIGHT]);
+    // A black pawn on d7 covers c6 and e6: 6 squares.
+    EXPECT_EQ(mob("7k/3p4/8/8/3N4/8/8/K7 w - - 0 1", WHITE).mg, (6 - 4) * kMobilityMg[KNIGHT]);
+    // An own pawn on e2 occupies one target: 7 squares.
+    EXPECT_EQ(mob("7k/8/8/8/3N4/8/4P3/K7 w - - 0 1", WHITE).mg, (7 - 4) * kMobilityMg[KNIGHT]);
+    // Rook d4, open board: 14 squares.
+    EXPECT_EQ(mob("7k/8/8/8/3R4/8/8/K7 w - - 0 1", WHITE).mg, (14 - 7) * kMobilityMg[ROOK]);
+    EXPECT_EQ(mob("7k/8/8/8/3R4/8/8/K7 w - - 0 1", WHITE).eg, (14 - 7) * kMobilityEg[ROOK]);
+    // Bishop c1 boxed in by its own pawns: 0 squares.
+    EXPECT_EQ(mob("7k/8/8/8/8/8/1P1P4/K1B5 w - - 0 1", WHITE).mg, (0 - 6) * kMobilityMg[BISHOP]);
     // Black, mirrored: knight d5 on an open board.
-    EXPECT_EQ(mob("k7/8/8/3n4/8/8/8/7K b - - 0 1", BLACK).mg, 16);
+    EXPECT_EQ(mob("k7/8/8/3n4/8/8/8/7K b - - 0 1", BLACK).mg, (8 - 4) * kMobilityMg[KNIGHT]);
 }
 
 // Linearity, checked against an independent count: a lone knight on every
 // square of an otherwise empty board (kings in the corners it can't
 // reach from most squares), its targets counted from the move offsets
 // here rather than from the engine's tables. The score must be exactly
-// (count - 4) * 4 everywhere: no threshold, no cap, one count per square.
+// (count - 4) * weight everywhere: no threshold, no cap, one count per square.
 TEST(Eval, MobilityIsLinearInSquares) {
     const int offsets[8][2] = {{1, 2}, {2, 1}, {2, -1}, {1, -2}, {-1, -2}, {-2, -1}, {-2, 1}, {-1, 2}};
     for (int sq = 0; sq < 64; sq++) {
@@ -433,20 +449,22 @@ TEST(Eval, MobilityIsLinearInSquares) {
             if (makeSquare(f, r) == strToSquare("a1")) continue;  // own king there
             count++;
         }
-        EXPECT_EQ(Eval::mobility(b, WHITE).mg, (count - 4) * 4) << name;
-        EXPECT_EQ(Eval::mobility(b, WHITE).eg, (count - 4) * 4) << name;
+        EXPECT_EQ(Eval::mobility(b, WHITE).mg, (count - 4) * Eval::Weights::kMobilityMg[KNIGHT]) << name;
+        EXPECT_EQ(Eval::mobility(b, WHITE).eg, (count - 4) * Eval::Weights::kMobilityEg[KNIGHT]) << name;
     }
 }
 
-// Phase: rook mobility weighs twice as much in the endgame (4 vs 2 per
-// square), so the same extra squares count for more as material comes off.
-TEST(Eval, MobilityRookWeighsMoreInTheEndgame) {
+// Phase: the same extra rook squares are weighted by each phase's own
+// weight. (Hand-set, rook mobility weighed more in the endgame, 4 vs 2;
+// Week 15's tuning reversed that, 7 vs 2, so the test now checks the
+// per-phase weighting rather than one direction.)
+TEST(Eval, MobilityRookUsesEachPhasesWeight) {
     BitBoard open, boxed;
     ASSERT_TRUE(open.setFromFEN("7k/8/8/8/3R4/8/8/K7 w - - 0 1"));
     ASSERT_TRUE(boxed.setFromFEN("7k/8/8/8/8/8/P7/RK6 w - - 0 1"));  // a1: 0 squares
     Eval::PawnScore o = Eval::mobility(open, WHITE), x = Eval::mobility(boxed, WHITE);
-    EXPECT_EQ(o.mg - x.mg, 14 * 2);
-    EXPECT_EQ(o.eg - x.eg, 14 * 4);
+    EXPECT_EQ(o.mg - x.mg, 14 * Eval::Weights::kMobilityMg[ROOK]);
+    EXPECT_EQ(o.eg - x.eg, 14 * Eval::Weights::kMobilityEg[ROOK]);
 }
 
 // Bishop pair, definition: a bishop on each square colour (a1 is dark).
@@ -456,28 +474,30 @@ TEST(Eval, BishopPairDefinition) {
         EXPECT_TRUE(b.setFromFEN(fen)) << fen;
         return Eval::bishopPair(b, side);
     };
+    using namespace Eval::Weights;
     // c1 (dark) + f1 (light): the pair.
-    EXPECT_EQ(pair("4k3/8/8/8/8/8/8/2B1KB2 w - - 0 1", WHITE).mg, 25);
-    EXPECT_EQ(pair("4k3/8/8/8/8/8/8/2B1KB2 w - - 0 1", WHITE).eg, 50);
+    EXPECT_EQ(pair("4k3/8/8/8/8/8/8/2B1KB2 w - - 0 1", WHITE).mg, kBishopPairMg);
+    EXPECT_EQ(pair("4k3/8/8/8/8/8/8/2B1KB2 w - - 0 1", WHITE).eg, kBishopPairEg);
     // c1 + e3, both dark (as after an underpromotion): no pair.
     EXPECT_EQ(pair("4k3/8/8/8/8/4B3/8/2B1K3 w - - 0 1", WHITE).eg, 0);
     // One bishop: no pair.
     EXPECT_EQ(pair("4k3/8/8/8/8/8/8/2B1K3 w - - 0 1", WHITE).eg, 0);
     // Three bishops, both colours present: one bonus, not more.
-    EXPECT_EQ(pair("4k3/8/8/8/8/4B3/8/2B1KB2 w - - 0 1", WHITE).eg, 50);
+    EXPECT_EQ(pair("4k3/8/8/8/8/4B3/8/2B1KB2 w - - 0 1", WHITE).eg, kBishopPairEg);
     // Black: c8 (light) + f8 (dark).
-    EXPECT_EQ(pair("2b1kb2/8/8/8/8/8/8/4K3 b - - 0 1", BLACK).eg, 50);
+    EXPECT_EQ(pair("2b1kb2/8/8/8/8/8/8/4K3 b - - 0 1", BLACK).eg, kBishopPairEg);
     // A side's pair says nothing about the other side.
     EXPECT_EQ(pair("2b1kb2/8/8/8/8/8/8/4K3 b - - 0 1", WHITE).eg, 0);
 }
 
-// Bishop pair, taper: worth twice as much in the endgame, so its blended
-// contribution falls from 50 (phase 0) to 25 (phase 24) as material comes on.
+// Bishop pair, taper: worth more in the endgame (tuned 60 vs 24), so its
+// blended contribution falls from the endgame value (phase 0) to the
+// middlegame one (phase 24) as material comes on.
 TEST(Eval, BishopPairTapers) {
     BitBoard b;
     ASSERT_TRUE(b.setFromFEN("4k3/8/8/8/8/8/8/2B1KB2 w - - 0 1"));
     Eval::PawnScore p = Eval::bishopPair(b, WHITE);
-    EXPECT_EQ(p.eg, 2 * p.mg);
+    EXPECT_GT(p.eg, p.mg);
     std::string line;
     int previous = INT32_MAX;
     for (int phase = 0; phase <= 24; phase += 4) {
@@ -487,7 +507,7 @@ TEST(Eval, BishopPairTapers) {
         previous = blended;
     }
     std::printf("  bishop pair, blended by phase 0..24:%s\n", line.c_str());
-    EXPECT_EQ(previous, 25);
+    EXPECT_EQ(previous, Eval::Weights::kBishopPairMg);
 }
 
 // Bishop pair at eval level: White with the pair vs. White with bishop
