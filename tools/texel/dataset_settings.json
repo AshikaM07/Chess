@@ -1,0 +1,13 @@
+{
+  "name": "texel15",
+  "data_dir": "C:/Users/Ashika Maje/chess-data",
+  "book": "tools/openings_balanced.epd",
+  "time_control": "10+0.1",
+  "skip_plies": 8,
+  "max_abs_eval": 1000,
+  "mate_bound": 30000,
+  "target_positions": 300000,
+  "per_game_max": 40,
+  "val_openings": 50,
+  "seed": 15
+}

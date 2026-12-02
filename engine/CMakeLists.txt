@@ -101,3 +101,8 @@ target_link_libraries(perft_slow_tests PRIVATE engine_core GTest::gtest_main)
 target_compile_definitions(perft_slow_tests PRIVATE
     TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
 gtest_discover_tests(perft_slow_tests PROPERTIES LABELS "slow" TIMEOUT 300)
+
+# Texel tuning (Week 15, DESIGN.md): reduces positions to their eval terms
+# once, so the tuner (tools/texel/) never calls the engine again.
+add_executable(texel_extract tools/texel_extract.cpp)
+target_link_libraries(texel_extract PRIVATE engine_core)
