@@ -4298,7 +4298,7 @@ bench unchanged at 340,484.
 | Step | Change | Result | Outcome |
 |---|---|---|---|
 | 14a | Soft/hard time limits, Move Overhead, movestogo | +90.5 ± 18.5 (832 games, H1) | Merged |
-| 14b | Early stop on a stable best move | −30.7 ± 15.0 (H0) | Rejected |
+| 14b | Early stop on a stable best move | −30.7 ± 15.0 (1,000 games, cap; interval below 0) | Rejected |
 | 14c-1 | Insufficient material | −1.8 ± 17.4 (764 games, stopped) | Merged on tests |
 | 14c-2 | Threefold for positions before the root | −2.35 ± 7.21 (4,000 games, cap) | Rejected |
 
@@ -4457,3 +4457,39 @@ doubled pawns and king shield v2 remain candidates, not tested.
 | 2b | Rook open / half-open file | weight 0 | Not added |
 | 2b | King shield v2 | Δ val. MSE −0.000041 (−0.00023..+0.00016) | Candidate, not tested |
 | 2b | Bishop pair | removing it: +0.000049 | Kept |
+
+# Weeks 16-17: Go public
+
+## 2026-12-02 — Bench and nps by week (Phase 2), and a LOG correction
+
+**Method:** the last main commit of each week, rebuilt from scratch (Release,
+same compiler), one build at a time at Idle priority, one `bench` run each,
+on the same machine in one sitting. Every build reproduced the bench node
+count logged at the time.
+
+| Week | Commit | Bench depth | Nodes | Time (ms) | nps |
+|---|---|---|---|---|---|
+| 1-2: UCI, negamax | 0614d41 | 4 | 82,139,873 | 35,697 | 2.30M |
+| 3-4: alpha-beta, book, time fix | d0ca7f8 | 5 | 25,193,792 | 9,238 | 2.73M |
+| 5-6: move ordering | 5bd0129 | 5 | 2,258,274 | 666 | 3.39M |
+| 7-8: TT, quiescence, SEE | c2f5713 | 5 | 2,604,151 | 996 | 2.61M |
+| 9-10: hand-written eval | 19d318a | 5 | 3,067,696 | 1,458 | 2.10M |
+| 11-13: search | 6a74473 | 5 | 338,594 | 195 | 1.74M |
+| 11-13 follow-ups: repetition, counter tests | 402311e | 5 | 340,484 | 193 | 1.76M |
+| 14: time management, draw rules | ebfcc7c | 5 | 340,484 | 199 | 1.71M |
+| 15: Texel tuning | 1168e89 | 5 | 289,924 | 167 | 1.74M |
+
+- **The nps fell as the eval grew** (PSTs, pawn structure, mobility) and
+  stayed flat through the search weeks; nodes per bench fell 280x from
+  Week 3-4 to Week 15 at the same depth.
+- **Single runs, so nps is approximate:** from Week 11-13 on a bench takes
+  under 200 ms, where timer resolution and Idle scheduling matter.
+  Week 1-2's bench is at depth 4, so its node count isn't comparable with
+  the rest. The nps logged at the time (3.89M for Week 1-2) was measured
+  under other conditions; this table compares builds with each other.
+- Data and binaries: `C:/Users/Ashika Maje/chess-data/bench_weeks/`.
+
+**Correction:** the Week 14 final table called 14b "(H0)". Its entry
+says it reached the 1,000-game cap undecided (LLR −1.90) with the whole
+interval below zero. The table now says "1,000 games, cap; interval
+below 0". The decision (rejected) is unchanged.
