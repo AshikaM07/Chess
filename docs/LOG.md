@@ -4253,3 +4253,51 @@ existed (74fab84, +69.2 ± 15.0, logged 2026-10-17). So 14c was split:
   insufficient material, 10 fifty-move, 3 stalemate.
 
 **Merged.**
+
+## 2026-12-02 — 14c-2, threefold before the root: rejected (SPRT hit the cap, midpoint below 0)
+
+**Rejected.** The SPRT reached its 4,000-game cap without a decision, and
+the agreed rule for that case (merge only if the midpoint is ≥ 0 and the
+lower error bound is above −10 Elo) failed on the midpoint.
+Branch kept: `experiment/draw-detection-14c2` (731e43c).
+
+**What it does:** inside the search tree, a twofold repetition is still a
+draw. A position from before the root counts only on its third occurrence;
+main scores it a draw on its second.
+
+**SPRT** ([−3, 1], 10+0.1, 8 threads, 500-position book, vs. 14c-1):
+- **4,000 games: −2.35 ± 7.21 Elo** (nElo −3.50 ± 10.77), LLR −0.33.
+- W/L/D 1,020 / 1,047 / 1,933; pentanomial 113, 473, 840, 476, 98.
+- **The cap rule:** midpoint −2.35 < 0 → reject. The lower bound, −9.56,
+  was just inside −10.
+- **The trajectory:** −11.6 at 836 games, −6.5 at 2,336, −0.95 at 3,280,
+  then back to −2.35. Consistent with a true effect near zero, which
+  [−3, 1] cannot resolve in 4,000 games.
+- 0 illegal moves, 0 crashes or disconnects, 0 time losses.
+- **The run was paused once** at 3,292 games (03:27, by request), then
+  resumed from fastchess's saved state after the machine had dropped to
+  Silent and was put back in Performance. The speed guard read 105–108%
+  before the pause and 92% after (a higher post-resume baseline, 1.38M;
+  absolute speed 1.27M, the same as before). Search depth per 500-game
+  block stayed 13.8–14.2; the script's depth warning fired only on the
+  4-game tail block, not a real slowdown.
+- No 1+0.01 batch: it was a gate for merging only.
+
+**How often the rule matters** (measured before the SPRT): the two rules
+disagree in **4.8% of positions** and **93% of games**, yet bench fires it
+twice (bench has no game history). A frequent but small difference: most
+second occurrences from before the root are positions neither side wants
+to repeat anyway.
+
+**Test evidence** (on the branch): planted bugs 4 of 4 caught; the mixed
+case (once before the root, twice in the tree) tested; 99 tests pass;
+bench unchanged at 340,484.
+
+**Week 14, final:**
+
+| Step | Change | Result | Outcome |
+|---|---|---|---|
+| 14a | Soft/hard time limits, Move Overhead, movestogo | +90.5 ± 18.5 (832 games, H1) | Merged |
+| 14b | Early stop on a stable best move | −30.7 ± 15.0 (H0) | Rejected |
+| 14c-1 | Insufficient material | −1.8 ± 17.4 (764 games, stopped) | Merged on tests |
+| 14c-2 | Threefold for positions before the root | −2.35 ± 7.21 (4,000 games, cap) | Rejected |
