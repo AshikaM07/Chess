@@ -52,6 +52,13 @@
 #     ignored) and keeps appending to its PGN. Otherwise the previous
 #     run's config.json and sprt_games.pgn are moved aside to *.prev, so a
 #     new match never mixes its games with an old one's.
+#   - Gauntlet use (Weeks 16-17): SPRT_FIXED=1 plays exactly SPRT_MAX_GAMES
+#     games with no SPRT stop. SPRT_NEW_OPTS / SPRT_BASE_OPTS add fastchess
+#     engine settings (e.g. "option.Hash=64"). SPRT_GUARD_ENGINE (new|base,
+#     default base) is the engine whose in-game nps the throttle guard reads
+#     -- in a gauntlet, ours, since an anchor's node counts aren't ours to
+#     trust. SPRT_GUARD_EVERY (default 500) is the games between samples.
+#     SPRT_BOOK_ORDER=sequential plays the book in file order.
 #   - Concurrency defaults to 8, the measured sustainable thread count on
 #     this machine (DESIGN.md, timed-match preconditions: 12 threads fell
 #     to ~70% speed after 13 minutes; 8 held for 30), not every core.
@@ -90,6 +97,10 @@ CONCURRENCY="${SPRT_CONCURRENCY:-8}"
 # is logged with its interval as it stands.
 MAX_GAMES="${SPRT_MAX_GAMES:-4000}"
 LOG_FILE="${SPRT_LOG:-sprt.log}"
+GUARD_ENGINE="${SPRT_GUARD_ENGINE:-base}"
+GUARD_EVERY="${SPRT_GUARD_EVERY:-500}"
+SPRT_ARGS=(-sprt elo0="$ELO0" elo1="$ELO1" alpha=0.05 beta=0.05)
+[ "${SPRT_FIXED:-0}" = "1" ] && SPRT_ARGS=()
 
 KEEPAWAKE_PID=""
 if command -v powershell.exe >/dev/null 2>&1; then
@@ -102,9 +113,9 @@ PGN_FILE=sprt_games.pgn
 pgn_games() {
     if [ -f "$PGN_FILE" ]; then grep -c '^\[Event ' "$PGN_FILE" || true; else echo 0; fi
 }
-# The base engine's nodes/second over games [first, last) of this run.
+# The guarded engine's nodes/second over games [first, last) of this run.
 match_nps() {
-    python "$SCRIPT_DIR/match_nps.py" "$PGN_FILE" base $((PGN_START + $1)) $((PGN_START + $2)) |
+    python "$SCRIPT_DIR/match_nps.py" "$PGN_FILE" "$GUARD_ENGINE" $((PGN_START + $1)) $((PGN_START + $2)) |
         tr -d '\r'
 }
 
@@ -119,11 +130,11 @@ else
     for f in config.json "$PGN_FILE"; do [ -f "$f" ] && mv -f "$f" "$f.prev"; done
     PGN_START=0
     fast-chess \
-        -engine cmd="$NEW_ENGINE" name=new \
-        -engine cmd="$BASE_ENGINE" name=base \
-        -openings file="$BOOK" format=epd order=random \
+        -engine cmd="$NEW_ENGINE" name=new ${SPRT_NEW_OPTS:-} \
+        -engine cmd="$BASE_ENGINE" name=base ${SPRT_BASE_OPTS:-} \
+        -openings file="$BOOK" format=epd order="${SPRT_BOOK_ORDER:-random}" \
         -each tc="$TC" \
-        -sprt elo0="$ELO0" elo1="$ELO1" alpha=0.05 beta=0.05 \
+        ${SPRT_ARGS[@]+"${SPRT_ARGS[@]}"} \
         -rounds $((MAX_GAMES / 2)) -games 2 -repeat \
         -concurrency "$CONCURRENCY" \
         -pgnout file="$PGN_FILE" nodes=true > "$LOG_FILE" 2>&1 &
@@ -179,11 +190,11 @@ while kill -0 "$FASTCHESS_PID" 2>/dev/null; do
                 break
             fi
             BASELINE_NPS="$(match_nps $((FINISHED - 50)) "$FINISHED")"
-            echo "throttle guard: baseline $BASELINE_NPS nps (base engine, in-game) over games" \
+            echo "throttle guard: baseline $BASELINE_NPS nps ($GUARD_ENGINE engine, in-game) over games" \
                  "$((FINISHED - 50))-$FINISHED, after ${WARMUP_S}s of load"
             [ "${BASELINE_NPS:-0}" -gt 0 ] || { echo "throttle guard: no node counts in the PGN" >&2; BASELINE_NPS=""; }
             LAST_CHECK=$FINISHED
-            NEXT_CHECK=$((FINISHED + 500))
+            NEXT_CHECK=$((FINISHED + GUARD_EVERY))
         fi
     elif [ "$FINISHED" -ge "$NEXT_CHECK" ]; then
         if ! power_ok; then
@@ -209,7 +220,7 @@ while kill -0 "$FASTCHESS_PID" 2>/dev/null; do
             break
         fi
         LAST_CHECK=$FINISHED
-        NEXT_CHECK=$((NEXT_CHECK + 500))
+        NEXT_CHECK=$((NEXT_CHECK + GUARD_EVERY))
     fi
 done
 wait "$FASTCHESS_PID" 2>/dev/null || true

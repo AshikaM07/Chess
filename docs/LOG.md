@@ -4493,3 +4493,50 @@ count logged at the time.
 says it reached the 1,000-game cap undecided (LLR −1.90) with the whole
 interval below zero. The table now says "1,000 games, cap; interval
 below 0". The decision (rejected) is unchanged.
+
+## 2026-12-02 — Gauntlet, anchor 1 of 3: Weiss 0.8, 37.8%, performance 2521
+
+**Anchors, read from the official CCRL Blitz list** (2'+1", complete
+list, "Computed on November 28, 2026"; read 2026-12-02; ± is CCRL's 95%):
+
+| Anchor | CCRL Blitz | CCRL games | Official binary (sha256 of the zip) |
+|---|---|---|---|
+| Blunder 7.1.0 64-bit | 2388 ± 17 | 1,049 | GitHub release `blunder-7.1.0.zip` (59670c52...) |
+| **Weiss 0.8 64-bit** (middle) | **2608 ± 17** | 1,096 | GitHub release `weiss-0.8-windows-collection.zip`, `weiss-popcnt.exe` (f03ad46f...) |
+| Inanis 1.1.0 64-bit | 2763 ± 17 | 924 | GitHub release `inanis_1.1.0_windows_64bit_x86-64.zip` (8c487a17...) |
+
+The plan's Fruit 2.1 and GreKo 8.2 aren't on the CCRL Blitz list, and
+Sungorus has no official download, so per the plan each was swapped for
+a listed engine near the same rating, from three different authors.
+Full hashes and list details: `chess-data/gauntlet/anchors.json`.
+
+**Setup:** main 1168e89 (bench 289,924) vs. the anchor, 10+0.1, Hash 64
+each, 1 thread each, no anchor book; 100 openings drawn once from the
+500-position book (seed 16, `chess-data/gauntlet/openings.json`), each
+played with both colours; 2 games at a time; fastchess and both engines
+at Idle priority; power and sleep guards on; the throttle guard reads our
+engine's in-game nps. `tools/sprt.sh` gained `SPRT_FIXED`, per-engine
+options, the guarded engine, the sample interval and the book order
+(defaults unchanged).
+
+**10-game check** (5 other openings, not counted for the rating): all 10
+ended normally, no time losses on either side. Weiss won 8-2.
+
+**85% / 15% rule at 60 games:** we had 35.8%. Not triggered.
+
+**Result, 200 games:**
+
+| W / L / D | Score | Elo vs. Weiss | Pentanomial | Performance (95%, pair bootstrap) |
+|---|---|---|---|---|
+| 57 / 106 / 37 | 37.8% | −86.9 ± 43.3 | 26, 21, 37, 8, 8 | **2521 (2477 .. 2563)**; with Weiss's ± 17: 2474 .. 2567 |
+
+- Clean: 200 of 200 games ended normally; 0 time losses on either side,
+  0 illegal moves, 0 crashes. Our in-game speed held at 96-101% of its
+  baseline (1.32M nps). 50 min.
+- **Caveat:** CCRL plays 2'+1" on its hardware; this is 10+0.1 on this
+  laptop. The transfer is an unmeasured bias, not inside the range.
+- **Placement of the other two:** at 2521, Blunder 7.1.0 is ~133 below
+  (expected score ~68%) and Inanis 1.1.0 ~242 above (~20%). Both inside the
+  15-85% band, Inanis near its edge; no Stash floor needed.
+- 10,000-game tally (`chess-data/tally_10k.json`): 210 games, 0 illegal, 0
+  crashes, 0 time losses.
