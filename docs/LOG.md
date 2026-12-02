@@ -4582,3 +4582,73 @@ is 2'+1" on its hardware, this is 10+0.1 on this laptop; the transfer is
 an unmeasured bias, not inside the range.
 
 10,000-game tally: 420 games, 0 illegal, 0 crashes, 0 time losses.
+
+## 2026-12-02 — Gauntlet, anchor 3 of 3: Blunder 7.1.0, 78.8%, performance 2616 (run flagged by the throttle guard)
+
+Same setup as anchors 1-2. Blunder 7.1.0 64-bit: **CCRL Blitz 2388 ± 17**
+(list of November 28, 2026, read 2026-12-02).
+
+**10-game check** (not counted): all 10 ended normally, no time losses,
+no warnings. We won 6, lost 2, drew 2.
+
+**85% rule at 60 games:** we had 75.0%. Not triggered.
+
+**Result, 200 games:**
+
+| W / L / D | Score | Elo vs. Blunder | Pentanomial | Performance (95%, pair bootstrap) |
+|---|---|---|---|---|
+| 142 / 27 / 31 | 78.8% | +227.6 ± 49.1 | 1, 3, 24, 24, 48 | **2616 (2567 .. 2670)** |
+
+- 200 of 200 games ended normally; 0 time losses on either side, 0 illegal
+  moves, 0 crashes, no fastchess warnings. 47 min.
+- **Flagged: the throttle guard marked the run invalid** after its last
+  sample. Speed changed at about game 100, for both engines together:
+
+  | Games | Our nps | Blunder's nps | Our score |
+  |---|---|---|---|
+  | 0-100 | 1.87M | 1.15M | 77.5% (perf 2603) |
+  | 100-200 | 1.37M | 0.77M | 80.0% (perf 2629) |
+
+  The guard's baseline was taken in the fast half. Our second-half speed
+  (1.37M) is the level of the other two runs (1.30M, 1.31M), so the first
+  half was the unusual one: the machine ran about 40% faster for about 25
+  minutes, then returned to normal. Both engines moved together and the
+  score didn't change between halves, so the result looks unaffected,
+  but the run broke the harness rule. Whether to keep it or rerun it is
+  the user's decision.
+
+## 2026-12-02 — Phase 2 CCRL estimate: 2561 (2535 .. 2585)
+
+main 1168e89 (end of Phase 2, bench 289,924), 600 counted games against
+three CCRL Blitz anchors (`tools/gauntlet/estimate.py`):
+
+| Anchor | CCRL Blitz | Games | W / L / D | Score | Performance (95%) |
+|---|---|---|---|---|---|
+| Blunder 7.1.0 | 2388 ± 17 | 200 | 142 / 27 / 31 | 78.8% | 2616 (2567 .. 2670), run flagged |
+| Weiss 0.8 | 2608 ± 17 | 200 | 57 / 106 / 37 | 37.8% | 2521 (2477 .. 2563) |
+| Inanis 1.1.0 | 2763 ± 17 | 200 | 27 / 133 / 40 | 23.5% | 2558 (2505 .. 2605) |
+
+**Maximum likelihood over all three: 2561. 95% range from game noise
+2535 .. 2585; including the anchors' ± 17, 2534 .. 2587.**
+Without the flagged Blunder run: 2537 (2502 .. 2570; with the anchors'
+± 17, 2500 .. 2571).
+
+**Do the three agree?** Not fully. Weiss and Inanis agree. Blunder's
+performance is about 95 above Weiss's, and their ranges just miss each
+other (2567 vs. 2563): about 3 standard errors apart. Inanis overlaps
+both. The pattern isn't clean: a time-control spread effect would put
+the strongest anchor's performance lowest, but Weiss's is. So it is a
+hint, not a demonstration, that 10+0.1 vs. CCRL's 2'+1" matters: at the
+faster control the gap to a weaker engine can look larger. Noise across
+three anchors, and Blunder's first-half speed, are also possible
+explanations.
+
+**Caveat:** CCRL's ratings are from 2'+1" on its hardware; these games
+are 10+0.1 on this laptop (about 7x less thinking time per game than
+CCRL's). That transfer is an unmeasured bias and isn't inside any range
+above. Read the estimate as "about 2500-2600 on the CCRL Blitz scale",
+with 2561 the best single number.
+
+**10,000-game tally** (`chess-data/tally_10k.json`): 630 games by main,
+0 illegal moves, 0 crashes, 0 time losses. The flagged run's games count:
+the speed shift doesn't touch move legality or crashes.
