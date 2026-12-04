@@ -4754,3 +4754,30 @@ through the run, not in simultaneous pairs. 4 in 9,170 games at 1+0.01 is
 **Consequence for the bot:** it will run at Normal priority, not Idle
 (user's decision): a stall like these would lose a real rated game on
 time. Move Overhead stays at 300 ms.
+
+## 2026-12-05 — Lichess bot: set up, not live
+
+Set up after the 10,000-game check passed; it goes live only when the
+user creates the account and token and starts `tools/bot.ps1`.
+
+- lichess-bot cloned outside the repo (`C:\Users\Ashika Maje\lichess-bot`,
+  pinned at a31b965, 2026-11-22) with its own venv (python-chess 1.11.2).
+- `bot/config.yml.example` (committed, empty token) → `bot/config.yml`
+  (git-ignored, holds the token). Engine pinned as
+  `bot/engines/engine-1168e89.exe` (git-ignored; bench 289,924; `bot.ps1`
+  refuses any other SHA-256). Both ignore rules verified with
+  `git check-ignore`. A local pre-commit hook (not in the repo) refuses a
+  staged `bot/config.yml` or `bot/engines/`, or any added line containing
+  the Lichess token prefix; tested on all three cases.
+- Settings: 1 game at a time; single-threaded engine, Hash 64, no
+  pondering; standard only; blitz and rapid only; rated only; minimum
+  increment 1 s; bots and humans accepted; matchmaking on (bots, rated,
+  3+1 .. 10+5); no book, online moves or tablebases; resigning off.
+- Time margins: engine Move Overhead 300 ms, and lichess-bot's own
+  `move_overhead` 300 ms (its default file has 2000), applied first.
+- `tools/bot.ps1` runs at Normal priority (not Idle: see the time losses
+  above), keeps Windows awake, warns on power preconditions. Game PGNs and
+  logs go to `chess-data/bot_games/` and `bot_logs/`.
+- Checked without a token: lichess-bot's own config loader accepts the
+  config; the engine, configured through python-chess with these options,
+  plays a move; `bot.ps1` refuses to start with an empty token.

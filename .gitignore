@@ -13,3 +13,8 @@ __pycache__/
 node_modules/
 .next/
 *.log
+
+# Lichess bot (Weeks 16-17): the real config holds the API token; the
+# engine binary is a local pinned copy. Neither is ever committed.
+bot/config.yml
+bot/engines/

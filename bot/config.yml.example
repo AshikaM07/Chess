@@ -1,0 +1,121 @@
+# lichess-bot configuration for this engine (Weeks 16-17, "Go public").
+#
+# Copy this file to bot/config.yml (git-ignored, never committed) and put the
+# bot account's API token in `token` there, not here. Start the bot only with
+# tools/bot.ps1. Keys follow lichess-bot's config.yml.default (checked against
+# lichess-bot a31b965, 2026-11-22); anything not set here takes its default.
+#
+# Decisions (docs/LOG.md, Weeks 16-17): one game at a time, one search thread
+# (the engine is single-threaded; it has no Threads option), standard chess
+# only, blitz and rapid only, rated only, minimum increment 1 s, challenges
+# accepted from bots and humans, matchmaking on against bots, rated. No
+# opening book, online moves or tablebases: the engine plays every move.
+
+token: ""                          # Lives in bot/config.yml only.
+url: "https://lichess.org/"
+
+engine:
+  dir: "C:/Users/Ashika Maje/chess/bot/engines/"   # Pinned binary (git-ignored); tools/bot.ps1 checks its SHA-256.
+  name: "engine-1168e89.exe"       # main 1168e89, bench 289,924.
+  debug: false
+  working_dir: ""
+  protocol: "uci"
+  ponder: false                    # No thinking on the opponent's time.
+
+  polyglot:
+    enabled: false
+
+  draw_or_resign:
+    resign_enabled: false
+    offer_draw_enabled: true
+    offer_draw_score: 0
+    offer_draw_moves: 10
+    offer_draw_pieces: 10
+    offer_draw_for_egtb_zero: false
+    resign_for_egtb_minus_two: false
+
+  online_moves:
+    chessdb_book:
+      enabled: false
+    lichess_cloud_analysis:
+      enabled: false
+    lichess_opening_explorer:
+      enabled: false
+    online_egtb:
+      enabled: false
+
+  lichess_bot_tbs:
+    syzygy:
+      enabled: false
+    gaviota:
+      enabled: false
+
+  homemade_options:
+
+  uci_options:                     # Only options the engine has (it rejects others).
+    Hash: 64
+    Move Overhead: 300             # ms, kept from the plan.
+
+  silence_stderr: false
+
+abort_time: 30
+fake_think_time: false
+rate_limiting_delay: 0
+move_overhead: 300                 # lichess-bot's own margin (ms), applied before the engine's; default file has 2000.
+max_takebacks_accepted: 0
+quit_after_all_games_finish: true  # Ctrl-C finishes the current game first; Ctrl-C twice quits at once.
+
+correspondence:
+  move_time: 60
+  checkin_period: 300
+  disconnect_time: 150
+  ponder: false
+
+challenge:
+  concurrency: 1
+  games_reserved_for_humans: 0
+  sort_by: "best"
+  preference: "none"
+  accept_bot: true                 # Bots and humans both.
+  only_bot: false
+  max_increment: 20
+  min_increment: 1
+  max_base: 1800
+  min_base: 0
+  variants:
+    - standard
+  time_controls:
+    - blitz
+    - rapid
+  modes:
+    - rated
+  bullet_requires_increment: false
+  max_simultaneous_games_per_user: 1
+
+greeting:
+  hello: "Hi! I'm {me}, a hobby engine written in C++. Good luck!"
+  goodbye: "Good game!"
+  hello_spectators: "Hi! I'm {me}, a hobby engine written in C++."
+  goodbye_spectators: "Thanks for watching!"
+
+pgn_directory: "C:/Users/Ashika Maje/chess-data/bot_games"
+pgn_file_grouping: "game"
+
+matchmaking:
+  allow_matchmaking: true          # Challenges other bots (matchmaking only ever challenges bots).
+  allow_during_games: false
+  challenge_variant: "standard"
+  challenge_timeout: 30            # Minutes idle before it sends a challenge.
+  challenge_initial_time:          # Seconds. With these increments every pairing is blitz or rapid:
+    - 180                          # 3+1 .. 10+5, estimated 220 .. 800 s.
+    - 300
+    - 600
+  challenge_increment:
+    - 1
+    - 2
+    - 5
+  opponent_rating_difference: 300
+  rating_preference: "none"
+  challenge_mode: "rated"
+  challenge_filter: "coarse"       # Don't re-send a similar challenge to a bot that declined one.
+  include_challenge_block_list: false
