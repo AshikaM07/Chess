@@ -4701,3 +4701,56 @@ main vs. the Week 14 build: about 25 min per 1,000-game chunk at 2 at a
 time (Week 15's 1+0.01 batch: 100 games in 75 s at 4), 10 chunks, about
 3.8 h. (An earlier estimate of 2 h per chunk used 10+0.1 game times; it
 was wrong.)
+
+## 2026-12-05 — Phase 2 "done when": 10,000 games, 0 illegal moves, 0 crashes — passed
+
+**Passed.** main (1168e89, bench 289,924) played 10,000 games with 0
+illegal moves and 0 crashes (tally: `chess-data/tally_10k.json`). Every
+game ended normally except 4 time losses, all explained below.
+
+| Source | Games | Time control | Time losses |
+|---|---|---|---|
+| Gauntlet (Weiss, Inanis, both Blunder runs, three 10-game checks) | 830 | 10+0.1 | 0 |
+| Chunks 1-9, main vs. Week 14 (ebfcc7c) | 9,000 | 1+0.01 | 4 (chunks 2 and 4) |
+| Chunk 10, main vs. Week 14 | 170 | 1+0.01 | 0 |
+| **Total** | **10,000** | | **4** |
+
+Chunks ran through `tools/gauntlet/run_chunk.sh` (sprt.sh with the power,
+sleep and throttle guards, no SPRT stop), 2 games at a time, Idle
+priority, Hash 64, each in its own directory under `chess-data/tenk/`.
+The runner would have killed the match on the first illegal move or
+crash; it never fired. Each 1,000-game chunk took 24:37 to 25:12; all
+ten took 3 h 48 min.
+
+| Chunk | Games | W / L / D (main) | Score | Time losses |
+|---|---|---|---|---|
+| 1 | 1,000 | 460 / 321 / 219 | 57.0% | 0 |
+| 2 | 1,000 | 458 / 311 / 231 | 57.4% | 2 |
+| 3 | 1,000 | 458 / 340 / 202 | 55.9% | 0 |
+| 4 | 1,000 | 455 / 304 / 241 | 57.6% | 2 |
+| 5 | 1,000 | 455 / 304 / 241 | 57.6% | 0 |
+| 6 | 1,000 | 440 / 321 / 239 | 56.0% | 0 |
+| 7 | 1,000 | 421 / 331 / 248 | 54.5% | 0 |
+| 8 | 1,000 | 426 / 344 / 230 | 54.1% | 0 |
+| 9 | 1,000 | 449 / 325 / 226 | 56.2% | 0 |
+| 10 | 170 | 75 / 53 / 42 | 56.5% | 0 |
+
+(Chunks 4 and 5 have identical totals by coincidence: different PGNs,
+different openings, different pentanomials, [48, 64, 179, 107, 102] vs.
+[44, 62, 186, 115, 93].) Over the 9,170 chunk games main scored 56.2%
+against the Week 14 build, in line with Week 15's Texel gain; not a
+measurement, just a sanity check.
+
+**The 4 time losses are system stalls, not engine bugs.** They came in
+two back-to-back pairs, chunk 2 games 272-273 and chunk 4 games 382-383,
+and in each pair one game was lost by main and one by the Week 14 build.
+fastchess logged "No output from <engine>" just before them: the
+engine process wasn't running at all for longer than its clock (about
+1 s), which at Idle priority means the laptop gave the CPU to something
+else. A bug in one engine would show up in that engine only, and spread
+through the run, not in simultaneous pairs. 4 in 9,170 games at 1+0.01 is
+0.04%, well under the 5-per-chunk limit.
+
+**Consequence for the bot:** it will run at Normal priority, not Idle
+(user's decision): a stall like these would lose a real rated game on
+time. Move Overhead stays at 300 ms.
