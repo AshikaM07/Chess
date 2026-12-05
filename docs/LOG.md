@@ -4781,3 +4781,24 @@ user creates the account and token and starts `tools/bot.ps1`.
 - Checked without a token: lichess-bot's own config loader accepts the
   config; the engine, configured through python-chess with these options,
   plays a move; `bot.ps1` refuses to start with an empty token.
+
+## 2026-12-05 — Phase 2 status: done, except the Lichess rating (deferred)
+
+Every Phase 2 "done when" box has passed except **"stable Lichess bot
+rating"**, which is deferred until after Phase 3 (user's decision).
+
+- 10,000 games by main with 0 illegal moves and 0 crashes: passed (entry
+  above; 4 time losses, two paired system stalls).
+- CCRL estimate: 2561 (2535 .. 2586) from the three-anchor gauntlet, with
+  the time-control and hardware caveat (2026-12-03 entry).
+- Lichess bot: set up (2026-12-05 entry), the account created and
+  upgraded to a bot account by the user: **TARKA-BOT**. The bot is
+  paused: stopped by the user, and it runs only through `tools/bot.ps1`.
+  No rating run yet; that box stays open.
+
+**Next: Phase 3, reshaped app-first.** The engine and the app are now
+named **Ply**. (The Lichess account keeps the name TARKA-BOT: Lichess
+allows only changes of letter case in a username.) The goal is an
+installable PWA that plays Ply on a phone with the engine running on the
+device: no server, and no internet after install. A Play Store release
+via Trusted Web Activity comes later, from the same code.
