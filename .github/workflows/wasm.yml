@@ -55,10 +55,13 @@ jobs:
           source emsdk/emsdk_env.sh
           node tools/wasm/bench.mjs "$NATIVE_BENCH" 3
 
-      - name: UCI protocol checks (go/stop spike x200)
+      # go/stop deadlock spike x200, then a 200-cycle memory stress (Hash
+      # changes, ucinewgame, searches, bench during a search) under the
+      # fixed 128 MiB heap.
+      - name: UCI protocol checks and memory stress
         run: |
           source emsdk/emsdk_env.sh
-          node tools/wasm/protocol.mjs 200
+          node tools/wasm/protocol.mjs 200 200 "$NATIVE_BENCH"
 
       - uses: actions/upload-artifact@v4
         with:

@@ -8,6 +8,12 @@ void TranspositionTable::resize(int sizeMb) {
     size_t bytes = static_cast<size_t>(std::max(sizeMb, 1)) * 1024 * 1024;
     size_t entries = 1;
     while (entries * 2 * sizeof(TTEntry) <= bytes) entries *= 2;
+    // assign() reuses the existing storage when `entries` fits its
+    // capacity, and a vector never shrinks its capacity. The WASM build
+    // (fixed 128 MiB heap) starts at its maximum, 32 MiB, so "setoption
+    // Hash" never reallocates the table there: no fragmentation like the
+    // bench table's (LOG.md, 2026-12-06). Keep it that way: don't use
+    // shrink_to_fit or swap in a fresh vector here.
     table_.assign(entries, TTEntry{});
     mask_ = entries - 1;
     stats = TTStats{};

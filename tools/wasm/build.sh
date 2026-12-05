@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Build the WebAssembly engine (Phase 3, Weeks 1-2), in WSL locally or on CI.
+# Build the WebAssembly engine (Phase 3, Weeks 1-2). Since 2026-12-06 WASM
+# builds run only on CI (.github/workflows/wasm.yml); the local WSL setup
+# that this script was first written for has been removed.
 #
 #   tools/wasm/build.sh [build_dir]      (default ~/ply-build)
 #
-# Needs emcc on PATH (emsdk_env.sh). The source stays where it is (/mnt/c
-# locally); the build directory should be on the Linux filesystem, because
-# cross-filesystem I/O is slow. 2 compile jobs at nice 19 (LOW-CPU rules).
+# Needs emcc on PATH (emsdk_env.sh). The build directory should be on a
+# Linux filesystem (in WSL, not /mnt/c: cross-filesystem I/O is slow).
+# PLY_JOBS compile jobs (default 2, the LOW-CPU rule) at nice 19.
 # Builds ply_wasm and unit_tests, then copies ply.js and ply.wasm -- the only
 # files the web app needs -- into web/engine/ (git-ignored).
 set -euo pipefail
