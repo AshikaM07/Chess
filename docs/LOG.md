@@ -4805,10 +4805,14 @@ via Trusted Web Activity comes later, from the same code.
 
 ## 2026-12-06 — WASM on the phone: bench matches, then Aborted(OOM) — two engine bugs, fixed
 
-First run of `tools/wasm/test.html` on the user's Android phone (Chrome
-158, Android 10, 8 cores, 4 GB; cross-origin isolated through the
-insecure-origin flag): loaded in 1,221 ms, and bench matched native three
-times (289,924 nodes) at 82k–115k nps. Then two go/stop checks timed out
+First run of `tools/wasm/test.html` on the user's own Android phone, a
+real device, not an emulator. Model and Android version: _to be added
+(the user will supply them)_. What the browser reported: Chrome 158,
+8 cores, 4 GB (`navigator.deviceMemory`, which is capped and rounded).
+Its user agent says "Android 10; K", but Chrome's reduced user agent
+reports that on every phone, so it is not the real Android version.
+Cross-origin isolated through the insecure-origin flag. Result: it
+loaded in 1,221 ms, and bench matched native three times (289,924 nodes) at 82k–115k nps. Then two go/stop checks timed out
 and the worker died with `Aborted(OOM)`.
 
 The page had run two bench loops and two go/stop loops at once (the
@@ -4852,6 +4856,14 @@ native) at 112,679 / 121,459 / 124,217 nps, `go infinite` → `stop` ×20
 ok. **The fixed 128 MiB heap loads and plays on the phone**, so no memory
 growth. Phone speed: ~0.12M nps, about 12–13× slower than the laptop's
 WASM (~1.5M nps in Node). The prediction (3–5×) was wrong by a wide
-margin. The phone is an entry-level Android 10 device; the gap is a
-question for the app's time management later (it searches about a
-twelfth as many nodes in the same time), not a blocker.
+margin: the phone is an order of magnitude slower than the laptop, not
+a few times. The gap is a question for the app's time management later
+(it searches about a twelfth as many nodes in the same time), not a
+blocker.
+
+The crash fixes changed engine code: `engine/src/uci.cpp` (`bench` calls
+`stopAndJoin()` first) and `engine/src/bench.cpp` (the 64 MiB bench table
+is a function-level `static`, allocated once). Commit 854ceb5. Native
+bench after the change: still 289,924 locally and on CI. The WASM build
+from CI is byte-identical to the local WSL build (same SHA-256 for
+`ply.js` and `ply.wasm`).
