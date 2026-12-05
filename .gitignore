@@ -18,3 +18,7 @@ node_modules/
 # engine binary is a local pinned copy. Neither is ever committed.
 bot/config.yml
 bot/engines/
+
+# WebAssembly engine build outputs (tools/wasm/build.sh; CI builds them too).
+web/engine/ply.js
+web/engine/ply.wasm

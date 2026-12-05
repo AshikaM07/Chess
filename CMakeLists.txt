@@ -20,7 +20,7 @@ option(ENABLE_SANITIZERS "Build Debug with -fsanitize=address,undefined" ${ENABL
 add_compile_options(-Wall -Wextra -Wpedantic -Werror)
 add_compile_options("$<$<CONFIG:Debug>:-g;-O0>")
 add_compile_options("$<$<CONFIG:Release>:-O3>")
-if(NOT MSVC)
+if(NOT MSVC AND NOT EMSCRIPTEN)
     add_compile_options("$<$<CONFIG:Release>:-march=native>")
 endif()
 

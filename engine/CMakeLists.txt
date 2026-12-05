@@ -9,6 +9,23 @@ if(MINGW)
     add_link_options(-static -static-libgcc -static-libstdc++)
 endif()
 
+if(EMSCRIPTEN)
+    # WebAssembly build (Phase 3, DESIGN.md "The engine in WebAssembly").
+    # Every object must be built with -pthread (shared memory), and every
+    # binary links with the same fixed heap: 128 MiB, no growth (growth with
+    # pthreads slows every memory access). 2 MiB stacks for the main thread
+    # and the search thread, as natively (Emscripten's default is 64 KiB,
+    # too small for the search's recursion). One pre-started pthread, so the
+    # search thread starts without waiting on the browser's event loop.
+    add_compile_options(-pthread)
+    add_link_options(-pthread
+        -sINITIAL_MEMORY=134217728 -sALLOW_MEMORY_GROWTH=0
+        -sSTACK_SIZE=2097152               # main thread (bench runs here)
+        -sDEFAULT_PTHREAD_STACK_SIZE=2097152  # the search thread (std::thread)
+        -sPTHREAD_POOL_SIZE=1
+        "$<$<CONFIG:Release>:-O3>")
+endif()
+
 find_package(Threads REQUIRED)
 
 add_library(engine_core
@@ -26,6 +43,23 @@ add_library(engine_core
 )
 target_include_directories(engine_core PUBLIC src)
 target_link_libraries(engine_core PUBLIC Threads::Threads)
+if(EMSCRIPTEN)
+    # Hash 32 by default and at most (tt.h); bench keeps its own 64 MiB.
+    target_compile_definitions(engine_core PUBLIC PLY_DEFAULT_HASH_MB=32 PLY_MAX_HASH_MB=32)
+
+    # The engine for the web app: ply.js + ply.wasm, an ES module whose
+    # default export creates the engine. The page's Web Worker
+    # (web/engine/ply-worker.js) sends one UCI line per ply_command() call;
+    # output arrives line by line through Module.print.
+    add_executable(ply_wasm src/wasm_main.cpp)
+    target_link_libraries(ply_wasm PRIVATE engine_core)
+    set_target_properties(ply_wasm PROPERTIES OUTPUT_NAME ply SUFFIX ".js")
+    target_link_options(ply_wasm PRIVATE
+        -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createPly
+        -sENVIRONMENT=web,worker,node
+        -sEXPORTED_FUNCTIONS=_main,_ply_command
+        -sEXPORTED_RUNTIME_METHODS=ccall)
+endif()
 
 add_executable(perft_divide src/main.cpp)
 target_link_libraries(perft_divide PRIVATE engine_core)
@@ -68,6 +102,13 @@ FetchContent_Declare(
 # Match the parent project's runtime/exception settings on MSVC.
 set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
+# Our -Werror is for our code: newer compilers (Emscripten 7.0.3's clang:
+# -Wcharacter-conversion in gtest-printers.h) warn inside googletest itself.
+foreach(t gtest gtest_main gmock gmock_main)
+    if(TARGET ${t})
+        target_compile_options(${t} PRIVATE -Wno-error)
+    endif()
+endforeach()
 
 add_executable(unit_tests
     tests/sanity_test.cpp
@@ -84,6 +125,11 @@ add_executable(unit_tests
 target_link_libraries(unit_tests PRIVATE engine_core GTest::gtest_main)
 
 include(GoogleTest)
+if(EMSCRIPTEN)
+    # The test binaries are .js files run by node: list their tests when
+    # ctest runs, not as a build step (CI runs them directly with node).
+    set(CMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE PRE_TEST)
+endif()
 gtest_discover_tests(unit_tests)
 
 # Separate binary (not just a separate TEST suite) so its CTest entries can

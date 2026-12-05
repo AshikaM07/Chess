@@ -2141,7 +2141,10 @@ speed 0.55-0.8x native on this laptop (native 1.76M nps, so about
 `-march=native` (BMI2, etc.) and pays bounds checks; a mid-range Android
 phone 3-5x slower than that.
 
-**Builds.** The source stays on `/mnt/c`; the WASM build directory lives
+**Builds.** Emscripten is pinned at **7.0.3** (emsdk
+`releases-2762556ab2453559dda8ae47fd0649e65afcf424`, bundled Node
+24.19.0), set up 2026-12-06 in WSL Ubuntu 24.04.5; `tools/wasm/build.sh`
+refuses any other `emcc`, and CI installs the same version. The source stays on `/mnt/c`; the WASM build directory lives
 in the WSL filesystem (`~/ply-build/`) because cross-filesystem I/O is
 slow. Only the files the web app needs (`ply.js`, `ply.wasm`) are copied
 into the repo. A GitHub Actions job builds `ply_wasm` with the same pinned
