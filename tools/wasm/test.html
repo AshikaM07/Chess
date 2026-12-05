@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ply WASM check</title>
+<style>
+  :root { color-scheme: light dark; --bg: #fff; --fg: #111; --ok: #0a7a2f; --bad: #b00020; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #111; --fg: #eee; --ok: #5fd38a; --bad: #ff6b81; } }
+  body { background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, sans-serif; margin: 0; padding: 16px; }
+  h1 { font-size: 1.2rem; margin: 0 0 8px; }
+  button { font: inherit; padding: 10px 14px; margin: 4px 4px 4px 0; }
+  pre { white-space: pre-wrap; word-break: break-word; font: 13px/1.4 ui-monospace, monospace; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+</style>
+</head>
+<body>
+<h1>Ply WASM check</h1>
+<p>Expected bench: <b id="expected"></b> nodes. Cross-origin isolated: <b id="coi"></b></p>
+<button id="bench">Run bench ×3</button>
+<button id="proto">Run go/stop ×20</button>
+<pre id="out"></pre>
+<script type="module">
+const EXPECTED = Number(new URLSearchParams(location.search).get("expected") || 289924);
+document.getElementById("expected").textContent = EXPECTED;
+const coi = document.getElementById("coi");
+coi.textContent = String(self.crossOriginIsolated);
+coi.className = self.crossOriginIsolated ? "ok" : "bad";
+const out = document.getElementById("out");
+// Each line also goes to the server's log (GET /log?...), so a phone or
+// emulator run can be read on the laptop.
+const log = (s, cls) => {
+  const span = document.createElement("span"); if (cls) span.className = cls; span.textContent = s + "\n"; out.append(span);
+  fetch("log?" + encodeURIComponent(s)).catch(() => {});
+};
+log(`crossOriginIsolated=${self.crossOriginIsolated} memory=${navigator.deviceMemory ?? "?"}GB cores=${navigator.hardwareConcurrency}`);
+
+log(navigator.userAgent);
+const t0 = performance.now();
+const worker = new Worker("ply-worker.js", { type: "module" });
+let waiters = [];
+worker.onmessage = (e) => { waiters = waiters.filter((w) => !w(e.data)); };
+worker.onerror = (e) => log(`worker error: ${e.message}`, "bad");
+const waitFor = (re, ms) => new Promise((res, rej) => {
+  const t = setTimeout(() => rej(new Error(`timeout waiting for ${re}`)), ms);
+  waiters.push((line) => { if (!re.test(line)) return false; clearTimeout(t); res(line); return true; });
+});
+const send = (l) => worker.postMessage(l);
+
+const ready = (async () => {
+  const p = waitFor(/^uciok$/, 30000);
+  const id = waitFor(/^id name/, 30000);
+  send("uci");
+  log(`${await id}, loaded in ${Math.round(performance.now() - t0)} ms`, "ok");
+  await p;
+})().catch((e) => log(e.message, "bad"));
+
+const runBench = async () => {
+  await ready;
+  for (let i = 0; i < 3; i++) {
+    const n = waitFor(/^Nodes searched/, 180000), s = waitFor(/^Nodes\/second/, 180000);
+    send("bench");
+    try {
+      const nodes = Number((await n).split(":")[1]), nps = Number((await s).split(":")[1]);
+      log(`bench ${i + 1}: ${nodes} nodes ${nodes === EXPECTED ? "(matches)" : "(MISMATCH)"}, ${nps} nps`, nodes === EXPECTED ? "ok" : "bad");
+    } catch (e) { log(e.message, "bad"); return; }
+  }
+};
+
+const runProto = async () => {
+  await ready;
+  try {
+    for (let i = 0; i < 20; i++) {
+      const p = waitFor(/^bestmove /, 3000);
+      send("position startpos"); send("go infinite");
+      await new Promise((r) => setTimeout(r, 30 + (i % 5) * 40));
+      send("stop");
+      await p;
+    }
+    log("go infinite -> stop x20: ok", "ok");
+  } catch (e) { log(`go/stop: ${e.message}`, "bad"); }
+};
+// One check at a time: the buttons are disabled while a check (or the
+// ?auto=1 run) is going, so taps can't overlap a run and confuse the results.
+const buttons = [...document.querySelectorAll("button")];
+const exclusive = (fn) => async () => {
+  if (buttons[0].disabled) return;
+  buttons.forEach((b) => (b.disabled = true));
+  try { await fn(); } finally { buttons.forEach((b) => (b.disabled = false)); }
+};
+document.getElementById("bench").onclick = exclusive(runBench);
+document.getElementById("proto").onclick = exclusive(runProto);
+// ?auto=1: run both checks without tapping.
+if (new URLSearchParams(location.search).get("auto") === "1") {
+  exclusive(async () => { await runBench(); await runProto(); log("AUTO DONE"); })();
+}
+</script>
+</body>
+</html>
