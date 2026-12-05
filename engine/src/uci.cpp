@@ -105,7 +105,7 @@ void loop() {
         iss >> cmd;
 
         if (cmd == "uci") {
-            std::cout << "id name ChessEngine\n";
+            std::cout << "id name Ply\n";
             std::cout << "id author Ashika Maje\n";
             std::cout << "option name Hash type spin default "
                       << Search::TranspositionTable::kDefaultMb << " min 1 max 1024\n";
