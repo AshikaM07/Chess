@@ -2086,3 +2086,65 @@ toolchain has full sanitizer support and no path-related toolchain quirks
 (see `docs/LOG.md`'s `default-manifest.o` entry) to work around in a CI
 image. Windows-specific packaging (e.g. the WebAssembly/web build in later
 phases) can get its own job when that phase starts.
+
+# Phase 3: Ply in the browser
+
+## The engine in WebAssembly, in a Web Worker (Weeks 1-2)
+
+Phase 3 makes Ply an installable web app (PWA) that runs entirely on the
+phone: the engine is compiled to WebAssembly with Emscripten and runs in a
+Web Worker, so the page never blocks and nothing needs a server after
+install.
+
+**Same engine, a second front end, no fork.** `UCI::loop()` becomes
+`getline` around `bool UCI::handle(const std::string &line)`; the native
+binary keeps reading stdin, and the WASM build's `ply_command(const char*)`
+(in `wasm_main.cpp`) calls the same `handle()`. Output needs no change:
+Emscripten hands each `std::cout` line to `Module.print`, which the worker
+posts to the page. Commands that arrive before the module has loaded are
+queued in the worker and fed in order.
+
+**Threads: pthreads, kept.** `go` still starts the search on a
+`std::thread` and `stop` still sets the atomic flag, so `stop` and
+infinite analysis behave exactly as native. The cost: Emscripten's
+pthreads need `SharedArrayBuffer`, which browsers give only to
+cross-origin-isolated pages (`Cross-Origin-Opener-Policy: same-origin`,
+`Cross-Origin-Embedder-Policy: require-corp`). The dev server, Vercel and
+the service worker (Weeks 12-13) all have to send those headers. One known
+risk, tested first: output from the search thread is proxied to the
+worker's main thread, which blocks in `stop` while joining the search. If
+that deadlocks, work stops for a decision (the fallback, a single-threaded
+build, is not taken without the user's OK).
+
+**Memory: fixed, no growth.** Emscripten warns that `ALLOW_MEMORY_GROWTH`
+with pthreads slows every memory access, so the heap is a fixed
+`INITIAL_MEMORY` of 128 MiB: the 64 MiB bench table plus the 32 MiB game
+table at once (96 MiB) plus 32 MiB for everything else (search vectors,
+thread stacks, the runtime). A table can never outgrow it because the
+WASM build caps the Hash option at 32.
+
+**Hash: 64 native, 32 in WASM, 64 in bench everywhere.** The default
+comes from a compile define, `PLY_DEFAULT_HASH_MB`, so the phone never
+allocates 64 MiB just to start. `bench` uses its own table, now fixed at
+64 MiB instead of the UCI default, so its node count doesn't depend on the
+build. The table index is `key & mask` on a `uint64_t` and `TTEntry` is
+asserted to be 16 bytes, so wasm32's 32-bit `size_t` doesn't change which
+slot a position uses.
+
+**Bench must match.** The WASM `bench` must search exactly the native
+node count (289,924 at depth 5). The same code on the same positions
+can't legitimately differ; a different count is a bug.
+
+**Predictions** (before the first WASM build): node count identical;
+speed 0.55-0.8x native on this laptop (native 1.76M nps, so about
+1.0-1.4M), since wasm has native 64-bit integers and popcount/ctz but no
+`-march=native` (BMI2, etc.) and pays bounds checks; a mid-range Android
+phone 3-5x slower than that.
+
+**Builds.** The source stays on `/mnt/c`; the WASM build directory lives
+in the WSL filesystem (`~/ply-build/`) because cross-filesystem I/O is
+slow. Only the files the web app needs (`ply.js`, `ply.wasm`) are copied
+into the repo. A GitHub Actions job builds `ply_wasm` with the same pinned
+`emcc`, runs the WASM bench and fast tests under Node, and fails unless
+the WASM bench equals the native bench, so the local WSL setup can be
+removed after Weeks 1-2.
