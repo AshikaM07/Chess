@@ -4845,3 +4845,13 @@ run). The phone check is to be rerun on the fixed build.
 Phone speed: 82k–115k nps against 1.49–1.56M for the laptop's WASM in
 Node, about 13–18× slower. The prediction was 3–5×, so it was badly off.
 Not yet judged: these numbers are from the confused first run.
+
+Rerun on the phone with the fixed build, `?auto=1`, no taps: cross-origin
+isolated, loaded in 631 ms, bench 289,924 nodes in 3/3 runs (matches
+native) at 112,679 / 121,459 / 124,217 nps, `go infinite` → `stop` ×20
+ok. **The fixed 128 MiB heap loads and plays on the phone**, so no memory
+growth. Phone speed: ~0.12M nps, about 12–13× slower than the laptop's
+WASM (~1.5M nps in Node). The prediction (3–5×) was wrong by a wide
+margin. The phone is an entry-level Android 10 device; the gap is a
+question for the app's time management later (it searches about a
+twelfth as many nodes in the same time), not a blocker.
