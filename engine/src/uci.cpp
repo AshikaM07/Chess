@@ -96,90 +96,97 @@ void handleGo(std::istringstream &iss) {
 
 }  // namespace
 
+void init() { g_board.setStartPos(); }
+
+bool handle(const std::string &line) {
+    std::istringstream iss(line);
+    std::string cmd;
+    iss >> cmd;
+
+    if (cmd == "uci") {
+        std::cout << "id name Ply\n";
+        std::cout << "id author Ashika Maje\n";
+        std::cout << "option name Hash type spin default "
+                  << Search::TranspositionTable::kDefaultMb << " min 1 max 1024\n";
+        std::cout << "option name Move Overhead type spin default 50 min 0 max 1000\n";
+        std::cout << "uciok\n" << std::flush;
+    } else if (cmd == "isready") {
+        std::cout << "readyok\n" << std::flush;
+    } else if (cmd == "setoption") {
+        // "setoption name <name> value <value>"; names can have spaces
+        // ("Move Overhead"), so everything between "name" and "value"
+        // is the name.
+        std::string token, name, value;
+        bool inName = false;
+        while (iss >> token) {
+            if (token == "name") {
+                inName = true;
+            } else if (token == "value") {
+                inName = false;
+                iss >> value;
+            } else if (inName) {
+                name += (name.empty() ? "" : " ") + token;
+            }
+        }
+        if (name == "Hash" && !value.empty()) {
+            stopAndJoin();
+            g_tt.resize(std::clamp(std::atoi(value.c_str()), 1, 1024));
+        } else if (name == "Move Overhead" && !value.empty()) {
+            g_moveOverheadMs = std::clamp(std::atoi(value.c_str()), 0, 1000);
+        }
+    } else if (cmd == "ucinewgame") {
+        stopAndJoin();
+        g_board.setStartPos();
+        g_tt.clear();
+        g_history.clear();
+    } else if (cmd == "position") {
+        handlePosition(iss);
+    } else if (cmd == "go") {
+        handleGo(iss);
+    } else if (cmd == "stop") {
+        stopAndJoin();
+    } else if (cmd == "bench") {
+        // Depth 5, now that bench measures alpha-beta (Week 3) rather
+        // than the unpruned reference negamax: pruning makes depth 5
+        // quick again (~6s for all 50 positions). The old depth-4
+        // unpruned-negamax count (82,139,873 nodes) stays in
+        // docs/LOG.md as the historical reference -- it's a different
+        // algorithm now, not a smaller/faster version of the same one.
+        int depth = 5;
+        iss >> depth;
+        // Optional "-feature" tokens switch one search feature off, to
+        // measure it in a single binary (e.g. "bench 5 -pvs").
+        Search::Features features;
+        for (std::string tok; iss >> tok;) {
+            if (tok == "-pvs") features.pvs = false;
+            if (tok == "-null") features.nullMove = false;
+            if (tok == "-lmr") features.lmr = false;
+            if (tok == "-rfp") features.reverseFutility = false;
+            if (tok == "-futility") features.futility = false;
+            if (tok == "-aspiration") features.aspiration = false;
+            if (tok == "-repetition") features.repetition = false;
+        }
+        Bench::run(depth, features);
+    } else if (cmd == "d") {
+        // Not part of the UCI spec, but a near-universal engine
+        // convention (Stockfish, etc.) for eyeballing board state
+        // during manual testing -- e.g. confirming a castling or
+        // promotion move from "position ... moves ..." actually
+        // applied correctly, not just that some move applied.
+        g_board.print();
+    } else if (cmd == "quit") {
+        stopAndJoin();
+        return false;
+    }
+    // Unknown/unhandled commands are silently ignored, per the UCI spec.
+    return true;
+}
+
 void loop() {
-    g_board.setStartPos();
+    init();
     std::string line;
     while (std::getline(std::cin, line)) {
-        std::istringstream iss(line);
-        std::string cmd;
-        iss >> cmd;
-
-        if (cmd == "uci") {
-            std::cout << "id name Ply\n";
-            std::cout << "id author Ashika Maje\n";
-            std::cout << "option name Hash type spin default "
-                      << Search::TranspositionTable::kDefaultMb << " min 1 max 1024\n";
-            std::cout << "option name Move Overhead type spin default 50 min 0 max 1000\n";
-            std::cout << "uciok\n" << std::flush;
-        } else if (cmd == "isready") {
-            std::cout << "readyok\n" << std::flush;
-        } else if (cmd == "setoption") {
-            // "setoption name <name> value <value>"; names can have spaces
-            // ("Move Overhead"), so everything between "name" and "value"
-            // is the name.
-            std::string token, name, value;
-            bool inName = false;
-            while (iss >> token) {
-                if (token == "name") {
-                    inName = true;
-                } else if (token == "value") {
-                    inName = false;
-                    iss >> value;
-                } else if (inName) {
-                    name += (name.empty() ? "" : " ") + token;
-                }
-            }
-            if (name == "Hash" && !value.empty()) {
-                stopAndJoin();
-                g_tt.resize(std::clamp(std::atoi(value.c_str()), 1, 1024));
-            } else if (name == "Move Overhead" && !value.empty()) {
-                g_moveOverheadMs = std::clamp(std::atoi(value.c_str()), 0, 1000);
-            }
-        } else if (cmd == "ucinewgame") {
-            stopAndJoin();
-            g_board.setStartPos();
-            g_tt.clear();
-            g_history.clear();
-        } else if (cmd == "position") {
-            handlePosition(iss);
-        } else if (cmd == "go") {
-            handleGo(iss);
-        } else if (cmd == "stop") {
-            stopAndJoin();
-        } else if (cmd == "bench") {
-            // Depth 5, now that bench measures alpha-beta (Week 3) rather
-            // than the unpruned reference negamax: pruning makes depth 5
-            // quick again (~6s for all 50 positions). The old depth-4
-            // unpruned-negamax count (82,139,873 nodes) stays in
-            // docs/LOG.md as the historical reference -- it's a different
-            // algorithm now, not a smaller/faster version of the same one.
-            int depth = 5;
-            iss >> depth;
-            // Optional "-feature" tokens switch one search feature off, to
-            // measure it in a single binary (e.g. "bench 5 -pvs").
-            Search::Features features;
-            for (std::string tok; iss >> tok;) {
-                if (tok == "-pvs") features.pvs = false;
-                if (tok == "-null") features.nullMove = false;
-                if (tok == "-lmr") features.lmr = false;
-                if (tok == "-rfp") features.reverseFutility = false;
-                if (tok == "-futility") features.futility = false;
-                if (tok == "-aspiration") features.aspiration = false;
-                if (tok == "-repetition") features.repetition = false;
-            }
-            Bench::run(depth, features);
-        } else if (cmd == "d") {
-            // Not part of the UCI spec, but a near-universal engine
-            // convention (Stockfish, etc.) for eyeballing board state
-            // during manual testing -- e.g. confirming a castling or
-            // promotion move from "position ... moves ..." actually
-            // applied correctly, not just that some move applied.
-            g_board.print();
-        } else if (cmd == "quit") {
-            stopAndJoin();
-            break;
-        }
-        // Unknown/unhandled commands are silently ignored, per the UCI spec.
+        if (!handle(line)) break;
     }
     stopAndJoin();
 }
