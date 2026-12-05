@@ -4867,3 +4867,101 @@ is a function-level `static`, allocated once). Commit 854ceb5. Native
 bench after the change: still 289,924 locally and on CI. The WASM build
 from CI is byte-identical to the local WSL build (same SHA-256 for
 `ply.js` and `ply.wasm`).
+
+## 2026-12-06 — Phase 3, Weeks 1–2: the engine in WebAssembly — summary
+
+**Done:** Ply builds to WebAssembly (Emscripten 7.0.3, pthreads, fixed
+128 MiB heap) and runs in a Web Worker behind a typed TypeScript wrapper.
+Bench matches native everywhere it has run. Since 2026-12-06 it builds
+only on CI.
+
+What was built, in commit order:
+- **`UCI::handle(line)`.** `UCI::loop()` was split into `init()` +
+  `handle(line)`, so the WASM front end feeds the same handler. Native
+  behaviour is unchanged.
+- **Hash defines.** The Hash default and maximum come from
+  `PLY_DEFAULT_HASH_MB` / `PLY_MAX_HASH_MB`: 64 / 1024 native, 32 / 32
+  WASM. Bench always uses its own 64 MiB table.
+- **`ply_wasm` target.**
+  - Flags: pthreads, `INITIAL_MEMORY` 128 MiB, no memory growth, 2 MiB
+    stacks for both the main thread and the search thread (checked: a
+    `std::thread` gets 2,097,152 bytes), `PTHREAD_POOL_SIZE=1`, ES6
+    module `createPly`.
+  - `tools/wasm/build.sh` refuses any `emcc` but 7.0.3.
+- **`web/engine/ply-worker.js`.** One UCI line per message each way, and
+  commands queued until the module loads. The same file runs in the
+  browser and in Node worker threads, so the Node checks test this exact
+  code.
+- **Node checks.** `tools/wasm/bench.mjs` (bench must equal native) and
+  `tools/wasm/protocol.mjs`: the UCI checks, the go/stop deadlock spike,
+  and now a memory stress.
+- **`tools/wasm/serve.py` + `test.html`.** The browser and phone check.
+  The server sends COOP/COEP and serves only a staged copy of 4 files,
+  never the repo.
+- **CI.** `.github/workflows/wasm.yml` builds with the pinned emsdk (tag
+  7.0.3, commit 6f5f24bb) and gets the native bench on the same runner. It
+  fails unless WASM bench = native bench. It also runs the WASM unit
+  tests, the protocol and stress checks (200 + 200 cycles), and the
+  TypeScript type check and Vitest. It uploads `ply.js` / `ply.wasm` as
+  the `ply-wasm` artifact.
+- **`web/engine/ply-engine.ts`.** The typed wrapper: `send`, `onLine`,
+  `waitFor`, promises for `init` (uciok), `isReady` (readyok) and `go`
+  (bestmove, with optional timeouts), an `info` parser for the thinking
+  panel, and worker errors failing every pending call. It has 21 Vitest
+  tests: 17 with a fake worker, and 4 against the real WASM engine (CI
+  requires those; they are skipped locally without a build).
+
+Results against the predictions (DESIGN.md):
+
+| | Predicted | Measured |
+|---|---|---|
+| Bench node count | identical | **289,924 everywhere**: laptop/Node 5/5, phone 3/3 (both runs), CI on every push |
+| Laptop speed, WASM vs native | 0.55–0.8× (1.0–1.4M nps) | **~0.81–0.85×**: 1.49–1.56M nps in Node vs native 1.70–1.86M. Slightly better than predicted |
+| Phone vs laptop WASM | 3–5× slower | **~12–13× slower** (0.11–0.12M nps). Wrong by a wide margin |
+| go/stop deadlock (pthreads proxying) | the known risk | none: 50 and 500 cycles locally, 200 per CI run, 20 on the phone |
+| Fixed 128 MiB heap | enough | enough, after the two bench fixes (entry above) |
+
+Other measurements:
+- Phone load time: 631 ms on a warm load (1,221 ms on the first run).
+- On CI the runner's WASM bench runs at ~1.0M nps. That is different
+  hardware, so it isn't compared.
+- The CI build of `ply.js` / `ply.wasm` was byte-identical to the last
+  local WSL build (same SHA-256), so the user removed WSL.
+
+Problems along the way, all fixed or worked around:
+- **googletest under `-Werror` with clang.** Emscripten's clang flags
+  `-Wcharacter-conversion` in `gtest-printers.h`. The googletest targets
+  get `-Wno-error`; the engine's own code keeps `-Werror`.
+- **WSL sparse virtual disk.** Refused by WSL 2.6.3 ("potential data
+  corruption"; it needs `--allow-unsafe`, which wasn't used). Moot now
+  that WSL is gone.
+- **Harmless warning.** "unexpected binaryen version: 134 (expected 133)"
+  on every link with emsdk 7.0.3, locally and on CI.
+- **Android emulator.** The Pixel 8 AVD never came online to adb (about
+  20 minutes), so the phone check was done on the user's real phone
+  instead.
+- **Chrome's user agent.** Chrome reports "Android 10; K" on every phone,
+  so the phone's real Android version comes from the user (still to be
+  added).
+- **Bench during a search, and heap fragmentation.** Two engine bugs that
+  ended in `Aborted(OOM)`; fixed in commit 854ceb5, see the entry above.
+- **The main transposition table.** Checked for the same fragmentation
+  risk: it can't happen. `ucinewgame` only clears the table, and `resize`
+  uses `vector::assign`, which reuses the storage while the size fits the
+  capacity. In WASM the table starts at its maximum (32 MiB), so it is
+  allocated once and never moved. A comment in `tt.cpp` now says so, and
+  the CI stress test covers it.
+- **One CI flake.** The native Debug job failed once (commit e4a7b13) on
+  `TimeBudget.ThinkAnswersInsideAShortClock`: worst 62 ms against a 50 ms
+  bound for `go wtime 100`. That is the first failure in 30 runs, on a
+  shared runner, in a commit with no engine change. The rerun passed. The
+  test is unchanged; if it recurs, the bound for Debug builds is the
+  thing to revisit.
+
+Still open from Weeks 1–2:
+- **Desktop Chrome.** The browser check has run on the phone and in Node,
+  but not yet in desktop Chrome. To run it: get `ply.js` / `ply.wasm`
+  from a CI artifact, run `python tools/wasm/serve.py`, and open
+  `http://localhost:8000/?auto=1`.
+- **Phone details.** The phone's model and Android version are to be
+  added.

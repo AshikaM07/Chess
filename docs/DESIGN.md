@@ -2143,11 +2143,19 @@ phone 3-5x slower than that.
 
 **Builds.** Emscripten is pinned at **7.0.3** (emsdk
 `releases-2762556ab2453559dda8ae47fd0649e65afcf424`, bundled Node
-24.19.0), set up 2026-12-06 in WSL Ubuntu 24.04.5; `tools/wasm/build.sh`
-refuses any other `emcc`, and CI installs the same version. The source stays on `/mnt/c`; the WASM build directory lives
-in the WSL filesystem (`~/ply-build/`) because cross-filesystem I/O is
-slow. Only the files the web app needs (`ply.js`, `ply.wasm`) are copied
-into the repo. A GitHub Actions job builds `ply_wasm` with the same pinned
-`emcc`, runs the WASM bench and fast tests under Node, and fails unless
-the WASM bench equals the native bench, so the local WSL setup can be
-removed after Weeks 1-2.
+24.19.0); `tools/wasm/build.sh` refuses any other `emcc`. **WASM builds
+run only on CI** (`.github/workflows/wasm.yml`, emsdk tag 7.0.3): it
+builds `ply_wasm`, takes the native bench on the same runner, fails
+unless the WASM bench equals it, runs the WASM unit tests, the protocol
+and memory-stress checks and the `ply-engine.ts` tests, and uploads
+`ply.js` / `ply.wasm` as the `ply-wasm` artifact. (Weeks 1-2 used a local
+WSL Ubuntu 24.04.5 build first; CI's output was byte-identical, and WSL
+was removed on 2026-12-06.) The build outputs are git-ignored; for local
+testing, download the artifact into `web/engine/`.
+
+**Memory, after the first phone run.** Two rules keep the fixed heap from
+fragmenting (LOG.md, 2026-12-06). Bench's 64 MiB table is a
+function-level `static`: it is allocated the first time bench runs (never,
+in the app) and then kept. The game table is allocated once at its WASM
+maximum, 32 MiB, and `resize` reuses that storage. Nothing large is freed
+and allocated again.
