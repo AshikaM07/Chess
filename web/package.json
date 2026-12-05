@@ -1,0 +1,15 @@
+{
+  "name": "ply-web",
+  "private": true,
+  "type": "module",
+  "description": "Ply in the browser (Phase 3): the engine worker and its typed wrapper; the app comes in Weeks 3-5.",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

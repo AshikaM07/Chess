@@ -63,6 +63,23 @@ jobs:
           source emsdk/emsdk_env.sh
           node tools/wasm/protocol.mjs 200 200 "$NATIVE_BENCH"
 
+      # The typed wrapper (web/engine/ply-engine.ts): type check, unit tests
+      # with a fake worker, and the same API against the WASM engine just
+      # built (required here, not skipped).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: ply-engine.ts type check and Vitest
+        working-directory: web
+        env:
+          PLY_REQUIRE_WASM: "1"
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npx vitest run
+
       - uses: actions/upload-artifact@v4
         with:
           name: ply-wasm

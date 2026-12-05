@@ -1,0 +1,197 @@
+// Unit tests for PlyEngine with a fake worker: no WASM needed.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { EngineError, PlyEngine, parseBestMove, parseInfo, type WorkerLike } from "./ply-engine";
+
+class FakeWorker implements WorkerLike {
+    sent: string[] = [];
+    terminated = false;
+    private onMessage: ((e: { data: unknown }) => void)[] = [];
+    private onError: ((e: { message?: string }) => void)[] = [];
+
+    postMessage(message: string): void {
+        this.sent.push(message);
+    }
+    addEventListener(type: "message" | "error", listener: (e: never) => void): void {
+        if (type === "message") this.onMessage.push(listener as (e: { data: unknown }) => void);
+        else this.onError.push(listener as (e: { message?: string }) => void);
+    }
+    terminate(): void {
+        this.terminated = true;
+    }
+    /** The engine prints a line. */
+    emit(...lines: string[]): void {
+        for (const line of lines) for (const fn of this.onMessage) fn({ data: line });
+    }
+    crash(message: string): void {
+        for (const fn of this.onError) fn({ message });
+    }
+}
+
+const setup = () => {
+    const worker = new FakeWorker();
+    return { worker, engine: new PlyEngine(worker) };
+};
+
+afterEach(() => {
+    vi.useRealTimers();
+});
+
+describe("parseInfo", () => {
+    it("parses a full search line", () => {
+        expect(
+            parseInfo("info depth 12 seldepth 18 score cp 34 nodes 123456 nps 789000 hashfull 12 time 156 pv e2e4 e7e5 g1f3"),
+        ).toEqual({
+            depth: 12,
+            seldepth: 18,
+            score: { kind: "cp", value: 34 },
+            nodes: 123456,
+            nps: 789000,
+            hashfull: 12,
+            timeMs: 156,
+            pv: ["e2e4", "e7e5", "g1f3"],
+        });
+    });
+    it("parses mate scores, negative scores and bounds", () => {
+        expect(parseInfo("info depth 9 score mate -3 pv a1a2")?.score).toEqual({ kind: "mate", value: -3 });
+        const bound = parseInfo("info depth 7 score cp -15 lowerbound nodes 10");
+        expect(bound).toMatchObject({ score: { kind: "cp", value: -15 }, bound: "lower", nodes: 10 });
+    });
+    it("keeps info string text whole", () => {
+        expect(parseInfo("info string stderr depth 3 is odd")).toEqual({ string: "stderr depth 3 is odd" });
+    });
+    it("returns null for other lines", () => {
+        expect(parseInfo("bestmove e2e4")).toBeNull();
+        expect(parseInfo("")).toBeNull();
+    });
+});
+
+describe("parseBestMove", () => {
+    it("parses with and without ponder", () => {
+        expect(parseBestMove("bestmove e7e8q")).toEqual({ move: "e7e8q" });
+        expect(parseBestMove("bestmove e2e4 ponder e7e5")).toEqual({ move: "e2e4", ponder: "e7e5" });
+        expect(parseBestMove("info depth 1")).toBeNull();
+        expect(parseBestMove("bestmove")).toBeNull();
+    });
+});
+
+describe("PlyEngine", () => {
+    it("init sends uci and collects id and options until uciok", async () => {
+        const { worker, engine } = setup();
+        const id = engine.init();
+        expect(worker.sent).toEqual(["uci"]);
+        worker.emit("id name Ply", "id author someone", "option name Hash type spin default 32 min 1 max 32", "uciok");
+        await expect(id).resolves.toEqual({
+            name: "Ply",
+            author: "someone",
+            options: ["option name Hash type spin default 32 min 1 max 32"],
+        });
+    });
+
+    it("isReady resolves on readyok", async () => {
+        const { worker, engine } = setup();
+        const r = engine.isReady();
+        expect(worker.sent).toEqual(["isready"]);
+        worker.emit("readyok");
+        await expect(r).resolves.toBeUndefined();
+    });
+
+    it("builds position, setoption and ucinewgame commands", () => {
+        const { worker, engine } = setup();
+        engine.newGame();
+        engine.setOption("Hash", 16);
+        engine.position("startpos");
+        engine.position("startpos", ["e2e4", "e7e5"]);
+        engine.position("4k3/P7/8/8/8/8/8/4K3 w - - 0 1", ["a7a8q"]);
+        expect(worker.sent).toEqual([
+            "ucinewgame",
+            "setoption name Hash value 16",
+            "position startpos",
+            "position startpos moves e2e4 e7e5",
+            "position fen 4k3/P7/8/8/8/8/8/4K3 w - - 0 1 moves a7a8q",
+        ]);
+    });
+
+    it("refuses a line with a newline in it (one command per message)", () => {
+        const { engine } = setup();
+        expect(() => engine.send("stop\ngo")).toThrow(EngineError);
+    });
+
+    it("go resolves with its bestmove and passes info lines to onInfo", async () => {
+        const { worker, engine } = setup();
+        const infos: number[] = [];
+        const bm = engine.go("depth 2", { onInfo: (info) => infos.push(info.depth ?? -1) });
+        expect(worker.sent).toEqual(["go depth 2"]);
+        expect(engine.searching).toBe(true);
+        worker.emit("info depth 1 score cp 10 pv e2e4", "info depth 2 score cp 20 pv d2d4", "bestmove d2d4 ponder d7d5");
+        await expect(bm).resolves.toEqual({ move: "d2d4", ponder: "d7d5" });
+        expect(infos).toEqual([1, 2]);
+        expect(engine.searching).toBe(false);
+    });
+
+    it("a go during a search: each promise gets its own bestmove, in order", async () => {
+        const { worker, engine } = setup();
+        const first = engine.go("infinite");
+        const second = engine.go("movetime 200");
+        worker.emit("bestmove e2e4");  // the engine stops the first search
+        worker.emit("bestmove d2d4");
+        await expect(first).resolves.toEqual({ move: "e2e4" });
+        await expect(second).resolves.toEqual({ move: "d2d4" });
+    });
+
+    it("stop sends stop; the go promise resolves with the bestmove", async () => {
+        const { worker, engine } = setup();
+        const bm = engine.go("infinite");
+        engine.stop();
+        expect(worker.sent).toEqual(["go infinite", "stop"]);
+        worker.emit("bestmove g1f3");
+        await expect(bm).resolves.toEqual({ move: "g1f3" });
+    });
+
+    it("onLine sees every line until unsubscribed", () => {
+        const { worker, engine } = setup();
+        const seen: string[] = [];
+        const off = engine.onLine((l) => seen.push(l));
+        worker.emit("info depth 1", "readyok");
+        off();
+        worker.emit("uciok");
+        expect(seen).toEqual(["info depth 1", "readyok"]);
+    });
+
+    it("waitFor times out", async () => {
+        vi.useFakeTimers();
+        const { engine } = setup();
+        const p = engine.waitFor(/^readyok$/, 1000, "readyok");
+        vi.advanceTimersByTime(1001);
+        await expect(p).rejects.toThrow("timeout after 1000 ms waiting for readyok");
+    });
+
+    it("a go timeout fails the engine: the search and later calls reject", async () => {
+        vi.useFakeTimers();
+        const { engine } = setup();
+        const bm = engine.go("depth 30", { timeoutMs: 500 });
+        vi.advanceTimersByTime(501);
+        await expect(bm).rejects.toThrow("waiting for bestmove");
+        expect(engine.error).toBeInstanceOf(EngineError);
+        expect(() => engine.send("isready")).toThrow(EngineError);
+    });
+
+    it("a worker error rejects everything pending", async () => {
+        const { worker, engine } = setup();
+        const bm = engine.go("infinite");
+        const ready = engine.waitFor(/^readyok$/, 10000);
+        worker.crash("Aborted(OOM)");
+        await expect(bm).rejects.toThrow("engine worker error: Aborted(OOM)");
+        await expect(ready).rejects.toThrow("Aborted(OOM)");
+        await expect(engine.go("depth 1")).rejects.toThrow("Aborted(OOM)");
+    });
+
+    it("quit sends quit, terminates the worker and rejects a pending search", async () => {
+        const { worker, engine } = setup();
+        const bm = engine.go("infinite");
+        engine.quit();
+        expect(worker.sent).toEqual(["go infinite", "quit"]);
+        expect(worker.terminated).toBe(true);
+        await expect(bm).rejects.toThrow("engine was closed");
+        expect(() => engine.send("uci")).toThrow("engine is closed");
+    });
+});
