@@ -107,7 +107,8 @@ bool handle(const std::string &line) {
         std::cout << "id name Ply\n";
         std::cout << "id author Ashika Maje\n";
         std::cout << "option name Hash type spin default "
-                  << Search::TranspositionTable::kDefaultMb << " min 1 max 1024\n";
+                  << Search::TranspositionTable::kDefaultMb << " min 1 max "
+                  << Search::TranspositionTable::kMaxMb << "\n";
         std::cout << "option name Move Overhead type spin default 50 min 0 max 1000\n";
         std::cout << "uciok\n" << std::flush;
     } else if (cmd == "isready") {
@@ -130,7 +131,7 @@ bool handle(const std::string &line) {
         }
         if (name == "Hash" && !value.empty()) {
             stopAndJoin();
-            g_tt.resize(std::clamp(std::atoi(value.c_str()), 1, 1024));
+            g_tt.resize(std::clamp(std::atoi(value.c_str()), 1, Search::TranspositionTable::kMaxMb));
         } else if (name == "Move Overhead" && !value.empty()) {
             g_moveOverheadMs = std::clamp(std::atoi(value.c_str()), 0, 1000);
         }

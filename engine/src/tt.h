@@ -9,6 +9,18 @@
 // iteration, or in the next move's search -- can reuse it. Layout,
 // replacement policy and mate-score handling are explained in DESIGN.md
 // ("Transposition table: entry layout and replacement policy").
+
+// Default and maximum table size (MiB) for the UCI Hash option. Native: 64
+// and 1024. The WebAssembly build sets 32 and 32 (engine/CMakeLists.txt):
+// a phone shouldn't allocate 64 MiB just to start, and its fixed-size heap
+// (DESIGN.md, Phase 3) must never be outgrown by a table.
+#ifndef PLY_DEFAULT_HASH_MB
+#define PLY_DEFAULT_HASH_MB 64
+#endif
+#ifndef PLY_MAX_HASH_MB
+#define PLY_MAX_HASH_MB 1024
+#endif
+
 namespace Search {
 
 enum class Bound : uint8_t {
@@ -51,7 +63,8 @@ struct TTStats {
 
 class TranspositionTable {
 public:
-    static constexpr int kDefaultMb = 64;
+    static constexpr int kDefaultMb = PLY_DEFAULT_HASH_MB;
+    static constexpr int kMaxMb = PLY_MAX_HASH_MB;
 
     explicit TranspositionTable(int sizeMb = kDefaultMb) { resize(sizeMb); }
 

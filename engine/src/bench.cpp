@@ -18,7 +18,9 @@ void run(int depth, const Search::Features &features) {
     // as if first seen, so its node count doesn't depend on which positions
     // came before it. Only the searches are timed: clearing 64 MB takes
     // several ms, which would otherwise show up as lower nodes/second.
-    Search::TranspositionTable tt;
+    // Always 64 MiB, not the UCI default, so the node count is the same in
+    // every build (the WebAssembly build's default is 32).
+    Search::TranspositionTable tt(kHashMb);
     Clock::duration searchTime{};
 
     for (size_t i = 0; i < kBenchPositions.size(); i++) {

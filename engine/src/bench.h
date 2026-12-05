@@ -7,6 +7,9 @@
 #include "search.h"
 
 namespace Bench {
+// Bench's own table size (MiB), fixed in every build.
+constexpr int kHashMb = 64;
+
 // `features` lets one binary compare a search feature on and off
 // ("bench 5 -pvs"); the bench number in commit messages is always with
 // everything on.
