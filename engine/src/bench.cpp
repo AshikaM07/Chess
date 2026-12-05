@@ -20,7 +20,11 @@ void run(int depth, const Search::Features &features) {
     // several ms, which would otherwise show up as lower nodes/second.
     // Always 64 MiB, not the UCI default, so the node count is the same in
     // every build (the WebAssembly build's default is 32).
-    Search::TranspositionTable tt(kHashMb);
+    // Allocated on the first bench and kept: the WASM heap is a fixed
+    // 128 MiB, and freeing and re-allocating 64 MiB let search-thread
+    // allocations land in the freed space, so a later bench couldn't find
+    // 64 MiB in one piece and aborted (OOM).
+    static Search::TranspositionTable tt(kHashMb);
     Clock::duration searchTime{};
 
     for (size_t i = 0; i < kBenchPositions.size(); i++) {

@@ -4802,3 +4802,46 @@ allows only changes of letter case in a username.) The goal is an
 installable PWA that plays Ply on a phone with the engine running on the
 device: no server, and no internet after install. A Play Store release
 via Trusted Web Activity comes later, from the same code.
+
+## 2026-12-06 — WASM on the phone: bench matches, then Aborted(OOM) — two engine bugs, fixed
+
+First run of `tools/wasm/test.html` on the user's Android phone (Chrome
+158, Android 10, 8 cores, 4 GB; cross-origin isolated through the
+insecure-origin flag): loaded in 1,221 ms, and bench matched native three
+times (289,924 nodes) at 82k–115k nps. Then two go/stop checks timed out
+and the worker died with `Aborted(OOM)`.
+
+The page had run two bench loops and two go/stop loops at once (the
+`?auto=1` run plus button taps), so bench, `go infinite` and `position`
+lines arrived interleaved. Reproduced in Node with the same interleaving:
+not phone-specific, and not a sign that 128 MiB is too small for play.
+The go/stop timeouts were the checks waiting behind queued benches (bench
+runs on the engine's thread and blocks it), not a hang.
+
+Two bugs, both also present natively but never triggered there (fastchess
+and lichess-bot never send `bench`):
+
+- **`bench` didn't stop a running search.** Bench and the search share
+  the search's global state, so with both running the bench count came
+  out wrong (~560k nodes instead of 289,924). `bench` now calls
+  `stopAndJoin()` first, like `go`, `stop`, `ucinewgame` and `setoption
+  Hash`.
+- **Heap fragmentation.** That fix alone didn't stop the OOM. A build
+  with `-sASSERTIONS=2` showed the failing allocation was bench's own
+  64 MiB table: bench freed 64 MiB, a new search thread's small
+  allocations landed in the freed space, and the next bench couldn't find
+  64 MiB in one piece inside the fixed 128 MiB (it would have needed the
+  heap at 163 MiB). Bench now allocates its table once and keeps it. No
+  memory growth: the heap stays a fixed 128 MiB.
+
+After both fixes: the interleaved replay passes, as does a 25-cycle
+stress run (bench + bursts of `position`/`go infinite`/`stop`) with 0
+wrong bench counts. WASM bench 289,924 (3/3), protocol checks OK, WASM
+unit tests 97/97. Native bench 289,924, unit tests 97/97.
+
+The test page now runs one check at a time (buttons disabled during a
+run). The phone check is to be rerun on the fixed build.
+
+Phone speed: 82k–115k nps against 1.49–1.56M for the laptop's WASM in
+Node, about 13–18× slower. The prediction was 3–5×, so it was badly off.
+Not yet judged: these numbers are from the confused first run.

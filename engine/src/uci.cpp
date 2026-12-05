@@ -157,6 +157,10 @@ bool handle(const std::string &line) {
         iss >> depth;
         // Optional "-feature" tokens switch one search feature off, to
         // measure it in a single binary (e.g. "bench 5 -pvs").
+        // Stop any running search first: bench and a search share the
+        // search's global state, and running both at once gave wrong node
+        // counts and, in the WASM build, Aborted(OOM).
+        stopAndJoin();
         Search::Features features;
         for (std::string tok; iss >> tok;) {
             if (tok == "-pvs") features.pvs = false;
