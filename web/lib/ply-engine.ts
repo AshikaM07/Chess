@@ -136,6 +136,21 @@ export function parseInfo(line: string): Info | null {
     return info;
 }
 
+/** The engine's answer to "fromsan": the moves it read, and the first one it couldn't, if any. */
+export interface FromSanResult {
+    uci: string[];
+    error: { index: number; kind: "illegal" | "ambiguous"; san: string } | null;
+}
+
+/** Parses "fromsan e2e4 ... [error <n> illegal|ambiguous <SAN>]" (n counts from 1; index is 0-based). */
+export function parseFromSan(line: string): FromSanResult {
+    const t = line.trim().split(/\s+/).slice(1);
+    const at = t.indexOf("error");
+    if (at < 0) return { uci: t, error: null };
+    const kind = t[at + 2] === "ambiguous" ? "ambiguous" : "illegal";
+    return { uci: t.slice(0, at), error: { index: Number(t[at + 1]) - 1, kind, san: t.slice(at + 3).join(" ") } };
+}
+
 /** Parses "bestmove e2e4 [ponder e7e5]"; returns null for any other line. */
 export function parseBestMove(line: string): BestMove | null {
     const t = line.trim().split(/\s+/);
@@ -158,7 +173,7 @@ interface PendingReply {
 }
 
 /** Commands whose reply is one line starting with the command's own name. */
-const REPLY_KEYWORDS = ["legalmoves", "san"] as const;
+const REPLY_KEYWORDS = ["legalmoves", "san", "fromsan"] as const;
 type ReplyKeyword = (typeof REPLY_KEYWORDS)[number];
 
 type Waiter = { test: (line: string) => boolean; cancel: (e: Error) => void };
@@ -289,6 +304,17 @@ export class PlyEngine {
     async san(uci: readonly string[], timeoutMs = 5000): Promise<string[]> {
         const line = await this.request(uci.length ? `san ${uci.join(" ")}` : "san", "san", timeoutMs);
         return line.trim().split(/\s+/).slice(1);
+    }
+
+    /**
+     * SAN as written in a PGN, played from the engine's current position, as
+     * UCI ("fromsan", non-UCI). The engine reads the SAN leniently (0-0,
+     * "e8Q", annotation marks, over-specified or "x"-less moves) and stops
+     * at the first move it can't read, saying why.
+     */
+    async fromSan(san: readonly string[], timeoutMs = 10000): Promise<FromSanResult> {
+        const line = await this.request(san.length ? `fromsan ${san.join(" ")}` : "fromsan", "fromsan", timeoutMs);
+        return parseFromSan(line);
     }
 
     /** Sends `command` and resolves with its reply line; replies come back in the order asked. */

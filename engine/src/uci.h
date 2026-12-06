@@ -37,6 +37,18 @@ std::string legalMovesLine(const BitBoard &board);
 // move list (DESIGN.md, Weeks 6-7).
 std::string sanLine(const BitBoard &board, const std::vector<std::string> &uci);
 
+// The answer to the non-UCI "fromsan" command: SAN moves as written in a
+// PGN, played in order from `board`, as UCI, one line:
+//   fromsan e2e4 e7e5 ...
+// or, at the first move that can't be read:
+//   fromsan e2e4 ... error <n> illegal|ambiguous <SAN>
+// (n counts from 1). Each SAN is matched against the engine's own SAN for
+// every legal move, after removing + # ! ? and "e.p.", reading 0-0 as
+// O-O and "e8Q" as "e8=Q"; an over-specified SAN ("Ngf3") or one without
+// "x" is also accepted, an under-specified one that fits two moves is
+// ambiguous. The web app's PGN reader (DESIGN.md, Weeks 8-9).
+std::string fromSanLine(const BitBoard &board, const std::vector<std::string> &san);
+
 // Native front end: init(), then handle() on every stdin line until
 // "quit" or end of input.
 void loop();

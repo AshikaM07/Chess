@@ -116,6 +116,7 @@ describe.skipIf(!engineBuilt)("legalmoves vs chess.js", () => {
         const tally: Tally = { positions: 0, mismatches: [], bishopsCase: 0 };
         const endings: Record<string, number> = {};
         const sanMismatches: string[] = [];
+        const fromSanMismatches: string[] = [];
         let sanMoves = 0;
         const random = rng(20261206);
         for (let g = 0; g < GAMES; g++) {
@@ -146,12 +147,20 @@ describe.skipIf(!engineBuilt)("legalmoves vs chess.js", () => {
             want.forEach((w, i) => {
                 if (san[i] !== w) sanMismatches.push(`game ${g + 1} move ${i + 1} (${moves[i]}): engine ${san[i]}, chess.js ${w}`);
             });
+            // And back: chess.js's SAN through the engine's "fromsan" gives the moves played.
+            engine.position("startpos");
+            const back = await engine.fromSan(want, 20000);
+            if (back.error || back.uci.join(" ") !== moves.join(" ")) {
+                fromSanMismatches.push(`game ${g + 1}: ${back.error ? `${back.error.kind} ${back.error.san} at ${back.error.index + 1}` : "different moves"}`);
+            }
         }
         console.log(
             `cross-check: ${tally.positions} positions from ${GAMES} games; endings ${JSON.stringify(endings)}; ` +
                 `documented same-coloured-bishops difference: ${tally.bishopsCase}; ` +
-                `SAN: ${sanMoves} moves compared, ${sanMismatches.length} differences`,
+                `SAN: ${sanMoves} moves compared, ${sanMismatches.length} differences; ` +
+                `fromsan: ${GAMES} games read back, ${fromSanMismatches.length} differences`,
         );
+        expect(fromSanMismatches).toEqual([]);
         expect(sanMismatches.slice(0, 20)).toEqual([]);
         expect(tally.mismatches).toEqual([]);
         expect(tally.positions).toBeGreaterThan(2000);

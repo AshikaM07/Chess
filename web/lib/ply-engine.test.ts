@@ -1,6 +1,6 @@
 // Unit tests for PlyEngine with a fake worker: no WASM needed.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EngineError, PlyEngine, parseBestMove, parseInfo, parseLegalMoves, type WorkerLike } from "./ply-engine";
+import { EngineError, PlyEngine, parseBestMove, parseFromSan, parseInfo, parseLegalMoves, type WorkerLike } from "./ply-engine";
 
 class FakeWorker implements WorkerLike {
     sent: string[] = [];
@@ -101,6 +101,18 @@ describe("parseLegalMoves", () => {
         expect(parseLegalMoves(`legalmoves status ongoing check maybe fen ${fen} moves`)).toBeNull();
         expect(parseLegalMoves("legalmoves status ongoing check no fen 8/8/8 w - - moves")).toBeNull();
         expect(parseLegalMoves(`legalmoves status ongoing check no fen ${fen} moves e2e9`)).toBeNull();
+    });
+});
+
+describe("parseFromSan", () => {
+    it("reads the moves, and the first error with a 0-based index", () => {
+        expect(parseFromSan("fromsan e2e4 e7e5")).toEqual({ uci: ["e2e4", "e7e5"], error: null });
+        expect(parseFromSan("fromsan")).toEqual({ uci: [], error: null });
+        expect(parseFromSan("fromsan e2e4 e7e5 error 3 illegal Nf9")).toEqual({
+            uci: ["e2e4", "e7e5"],
+            error: { index: 2, kind: "illegal", san: "Nf9" },
+        });
+        expect(parseFromSan("fromsan error 1 ambiguous Nd2").error).toEqual({ index: 0, kind: "ambiguous", san: "Nd2" });
     });
 });
 

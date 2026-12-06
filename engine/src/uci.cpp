@@ -1,6 +1,7 @@
 #include "uci.h"
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cstdlib>
 #include <iostream>
 #include <sstream>
@@ -100,47 +101,101 @@ namespace {
 
 // One move in SAN; `b` is the position before it, `legal` its legal moves.
 // Makes the move on `b` (the caller passes a copy).
-std::string toSan(BitBoard &b, const Move &m, const std::vector<Move> &legal) {
+// One move in SAN without the check suffix; `b` is the position before it,
+// `legal` its legal moves. Doesn't change `b`.
+std::string sanBase(const BitBoard &b, const Move &m, const std::vector<Move> &legal) {
     static const char kLetters[] = "PNBRQK";
     const PieceType pt = typeOfPiece(b.pieceAt(m.from()));
+    if (m.isCastle()) return m.flag() == KING_CASTLE ? "O-O" : "O-O-O";
     std::string san;
-    if (m.isCastle()) {
-        san = m.flag() == KING_CASTLE ? "O-O" : "O-O-O";
-    } else {
-        const std::string to = squareToStr(m.to());
-        if (pt == PAWN) {
-            if (m.isCapture()) {
-                san += static_cast<char>('a' + fileOf(m.from()));
-                san += 'x';
-            }
-            san += to;
-            if (m.isPromotion()) {
-                san += '=';
-                san += kLetters[m.promoType()];
-            }
-        } else {
-            san += kLetters[pt];
-            // Other pieces of the same type that can also go to this square.
-            bool other = false, sameFile = false, sameRank = false;
-            for (const Move &o : legal) {
-                if (o == m || o.to() != m.to() || o.from() == m.from()) continue;
-                if (typeOfPiece(b.pieceAt(o.from())) != pt) continue;
-                other = true;
-                if (fileOf(o.from()) == fileOf(m.from())) sameFile = true;
-                if (rankOf(o.from()) == rankOf(m.from())) sameRank = true;
-            }
-            if (other) {
-                if (!sameFile) san += static_cast<char>('a' + fileOf(m.from()));
-                else if (!sameRank) san += static_cast<char>('1' + rankOf(m.from()));
-                else san += squareToStr(m.from());
-            }
-            if (m.isCapture()) san += 'x';
-            san += to;
+    const std::string to = squareToStr(m.to());
+    if (pt == PAWN) {
+        if (m.isCapture()) {
+            san += static_cast<char>('a' + fileOf(m.from()));
+            san += 'x';
         }
+        san += to;
+        if (m.isPromotion()) {
+            san += '=';
+            san += kLetters[m.promoType()];
+        }
+        return san;
     }
+    san += kLetters[pt];
+    // Other pieces of the same type that can also go to this square.
+    bool other = false, sameFile = false, sameRank = false;
+    for (const Move &o : legal) {
+        if (o == m || o.to() != m.to() || o.from() == m.from()) continue;
+        if (typeOfPiece(b.pieceAt(o.from())) != pt) continue;
+        other = true;
+        if (fileOf(o.from()) == fileOf(m.from())) sameFile = true;
+        if (rankOf(o.from()) == rankOf(m.from())) sameRank = true;
+    }
+    if (other) {
+        if (!sameFile) san += static_cast<char>('a' + fileOf(m.from()));
+        else if (!sameRank) san += static_cast<char>('1' + rankOf(m.from()));
+        else san += squareToStr(m.from());
+    }
+    if (m.isCapture()) san += 'x';
+    san += to;
+    return san;
+}
+
+// One move in SAN, with "+" or "#". Makes the move on `b` (the caller
+// passes a copy).
+std::string toSan(BitBoard &b, const Move &m, const std::vector<Move> &legal) {
+    std::string san = sanBase(b, m, legal);
     b.makeMove(m);
     if (b.inCheck(b.sideToMove())) san += b.generateLegalMoves().empty() ? '#' : '+';
     return san;
+}
+
+// A SAN as written in a PGN, tidied for matching: check and annotation
+// marks (+ # ! ?) and "e.p." removed, "0-0" read as "O-O", a promotion
+// without "=" ("e8Q") given one, the promotion letter upper-cased.
+std::string tidySan(std::string s) {
+    const size_t ep = s.find("e.p.");
+    if (ep != std::string::npos) s.erase(ep, 4);
+    while (!s.empty() && (s.back() == '+' || s.back() == '#' || s.back() == '!' || s.back() == '?')) s.pop_back();
+    if (s == "0-0") s = "O-O";
+    if (s == "0-0-0") s = "O-O-O";
+    if (s.size() >= 3 && s[0] >= 'a' && s[0] <= 'h') {
+        char last = static_cast<char>(std::toupper(static_cast<unsigned char>(s.back())));
+        if (last == 'Q' || last == 'R' || last == 'B' || last == 'N') {
+            const char before = s[s.size() - 2];
+            if (before == '=') s.back() = last;
+            else if (before >= '1' && before <= '8') s = s.substr(0, s.size() - 1) + "=" + last;
+        }
+    }
+    return s;
+}
+
+// The forms a lenient reader accepts for move `m` besides its SAN: the
+// piece letter plus the target with any disambiguation, or none (an
+// under-specified SAN then matches several moves and is ambiguous); and
+// every form with or without "x".
+std::vector<std::string> lenientForms(const BitBoard &b, const Move &m, const std::vector<Move> &legal) {
+    std::vector<std::string> forms;
+    const std::string base = sanBase(b, m, legal);
+    forms.push_back(base);
+    const PieceType pt = typeOfPiece(b.pieceAt(m.from()));
+    if (pt != PAWN && !m.isCastle()) {
+        static const char kLetters[] = "PNBRQK";
+        const std::string piece(1, kLetters[pt]);
+        const std::string to = squareToStr(m.to());
+        const std::string from = squareToStr(m.from());
+        const std::string x = m.isCapture() ? "x" : "";
+        for (const std::string &d : {std::string(), from.substr(0, 1), from.substr(1, 1), from}) {
+            forms.push_back(piece + d + x + to);
+        }
+    }
+    const size_t n = forms.size();
+    for (size_t i = 0; i < n; i++) {
+        std::string noX = forms[i];
+        noX.erase(std::remove(noX.begin(), noX.end(), 'x'), noX.end());
+        forms.push_back(noX);
+    }
+    return forms;
 }
 
 }  // namespace
@@ -160,6 +215,45 @@ std::string sanLine(const BitBoard &board, const std::vector<std::string> &uci) 
         if (!found) break;
         line += ' ';
         line += toSan(b, *found, legal);
+    }
+    return line;
+}
+
+std::string fromSanLine(const BitBoard &board, const std::vector<std::string> &san) {
+    BitBoard b = board;  // never touches the caller's board
+    std::string line = "fromsan";
+    for (size_t i = 0; i < san.size(); i++) {
+        const std::vector<Move> legal = b.generateLegalMoves();
+        const std::string want = tidySan(san[i]);
+        const Move *found = nullptr;
+        // Exact: the engine's own SAN.
+        for (const Move &m : legal) {
+            if (sanBase(b, m, legal) == want) {
+                found = &m;
+                break;
+            }
+        }
+        // Lenient: over- or under-specified, or "x" left out.
+        int matches = 0;
+        if (!found) {
+            for (const Move &m : legal) {
+                const std::vector<std::string> forms = lenientForms(b, m, legal);
+                std::string wantNoX = want;
+                wantNoX.erase(std::remove(wantNoX.begin(), wantNoX.end(), 'x'), wantNoX.end());
+                if (std::find(forms.begin(), forms.end(), want) != forms.end() ||
+                    std::find(forms.begin(), forms.end(), wantNoX) != forms.end()) {
+                    if (!found) found = &m;
+                    matches++;
+                }
+            }
+        }
+        if (!found || matches > 1) {
+            line += " error " + std::to_string(i + 1) + (matches > 1 ? " ambiguous " : " illegal ") + san[i];
+            return line;
+        }
+        line += ' ';
+        line += moveToUCI(*found);
+        b.makeMove(*found);
     }
     return line;
 }
@@ -276,6 +370,12 @@ bool handle(const std::string &line) {
         std::vector<std::string> moves;
         for (std::string tok; iss >> tok;) moves.push_back(tok);
         std::cout << sanLine(g_board, moves) + "\n" << std::flush;
+    } else if (cmd == "fromsan") {
+        // Not UCI: SAN (as written in a PGN) to UCI from the current
+        // position (fromSanLine). Reads g_board only, like san.
+        std::vector<std::string> moves;
+        for (std::string tok; iss >> tok;) moves.push_back(tok);
+        std::cout << fromSanLine(g_board, moves) + "\n" << std::flush;
     } else if (cmd == "d") {
         // Not part of the UCI spec, but a near-universal engine
         // convention (Stockfish, etc.) for eyeballing board state
