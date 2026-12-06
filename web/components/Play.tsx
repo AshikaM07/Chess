@@ -18,6 +18,7 @@ import {
     type Side,
 } from "@/lib/game";
 import { createPlyEngine, type PlyEngine } from "@/lib/ply-engine";
+import { DEFAULT_SETTINGS, MOVE_TIMES_MS, STRENGTHS, goParams, settingsText, strengthLabel, type GameSettings } from "@/lib/strength";
 import { addInfo, createThrottle, emptySearch, numberLine, scoreText, speedText, type SearchView } from "@/lib/thinking";
 import Board from "./Board";
 import EvalBar from "./EvalBar";
@@ -26,7 +27,6 @@ import PlayerBar from "./PlayerBar";
 import ThinkingPanel from "./ThinkingPanel";
 import styles from "./Play.module.css";
 
-const MOVE_TIMES = [500, 1500, 5000];
 const noSubscribe = () => () => {};
 
 const REASONS: Record<Outcome["reason"], string> = {
@@ -109,7 +109,9 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     const [game, dispatch] = useReducer(gameReducer, undefined, () => newGame("white"));
     const [engine, setEngine] = useState<PlyEngine | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const [moveTimeMs, setMoveTimeMs] = useState(1500);
+    // Settings of the game being played, and the New game sheet's draft.
+    const [settings, setSettings] = useState<GameSettings>(DEFAULT_SETTINGS);
+    const [draft, setDraft] = useState<GameSettings>(DEFAULT_SETTINGS);
     const [nextSide, setNextSide] = useState<Side | "random">("white");
     const [flipped, setFlipped] = useState(false);
     const [tab, setTab] = useState<"thinking" | "moves">("thinking");
@@ -214,7 +216,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         };
         throttle.current?.poke();
         engine
-            .go(`movetime ${moveTimeMs}`, {
+            .go(goParams(settings), {
                 onInfo: (info) => {
                     const s = live.current;
                     if (!s || s.key !== key) return;
@@ -238,7 +240,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
             .catch((e: Error) => {
                 if (engine.error) setError(e.message);  // else closed on unmount
             });
-    }, [engine, game, moveTimeMs]);
+    }, [engine, game, settings]);
 
     const humanMove = (uci: string) => {
         const { epoch } = game;
@@ -265,6 +267,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         const side = nextSide === "random" ? (Math.random() < 0.5 ? "white" : "black") : nextSide;
         setFlipped(false);
         setNewOpen(false);
+        setSettings(draft);
         setPanel(null);
         live.current = null;
         dispatch({ type: "newGame", humanSide: side });
@@ -281,7 +284,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         panel && pvSan && pvSan.key === panel.key && pvSan.pv === panel.view.pv.slice(0, 8).join(" ")
             ? numberLine(pvSan.san, panel.fullmove, panel.view.mover)
             : null;
-    const config = `${(moveTimeMs / 1000).toString()} s per move · You play ${game.humanSide === "white" ? "White" : "Black"}`;
+    const config = `${settingsText(settings)} · You play ${game.humanSide === "white" ? "White" : "Black"}`;
 
     const thinkingPanel = (compact: boolean) => (
         <ThinkingPanel view={view} line={lineTokens} thinking={thinkingNow && !!panel?.thinking} nowMs={panel?.nowMs ?? 0} compact={compact} />
@@ -308,7 +311,15 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
             pressed: !showThinking,
         },
         { icon: "flag" as const, label: "Resign", onClick: () => dispatch({ type: "resign" }), disabled: !engine || o !== null, danger: true },
-        { icon: "plus" as const, label: "New", onClick: () => setNewOpen(true), disabled: !engine },
+        {
+            icon: "plus" as const,
+            label: "New",
+            onClick: () => {
+                setDraft(settings);
+                setNewOpen(true);
+            },
+            disabled: !engine,
+        },
     ];
     const controlBar = (
         <nav className={wide ? styles.controlGrid : styles.controlBar} aria-label="Game controls">
@@ -341,7 +352,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     const plyBar = (
         <PlayerBar
             who="ply"
-            sub={`Engine · ${(moveTimeMs / 1000).toString()} s`}
+            sub={`Engine · ${strengthLabel(settings.strength)}`}
             captured={capOf(plySide)}
             diff={leadOf(plySide)}
             thinking={thinkingNow}
@@ -439,24 +450,28 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                         onKeyDown={(e) => e.key === "Escape" && setNewOpen(false)}
                     >
                         <h2 className={styles.dialogTitle}>New game</h2>
-                        <label className={styles.field}>
-                            You play
-                            <select value={nextSide} onChange={(e) => setNextSide(e.target.value as Side | "random")}>
-                                <option value="white">White</option>
-                                <option value="black">Black</option>
-                                <option value="random">Random</option>
-                            </select>
-                        </label>
-                        <label className={styles.field}>
-                            Ply thinks
-                            <select value={moveTimeMs} onChange={(e) => setMoveTimeMs(Number(e.target.value))}>
-                                {MOVE_TIMES.map((ms) => (
-                                    <option key={ms} value={ms}>
-                                        {ms / 1000} s per move
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
+                        <Choice
+                            legend="Play as"
+                            value={nextSide}
+                            options={[
+                                { value: "white", label: "White" },
+                                { value: "black", label: "Black" },
+                                { value: "random", label: "Random" },
+                            ]}
+                            onChange={(v) => setNextSide(v)}
+                        />
+                        <Choice
+                            legend="Engine strength"
+                            value={draft.strength}
+                            options={STRENGTHS.map((x) => ({ value: x.id, label: x.label }))}
+                            onChange={(v) => setDraft((d) => ({ ...d, strength: v }))}
+                        />
+                        <Choice
+                            legend="Time per move"
+                            value={String(draft.moveTimeMs)}
+                            options={MOVE_TIMES_MS.map((ms) => ({ value: String(ms), label: `${ms / 1000} s` }))}
+                            onChange={(v) => setDraft((d) => ({ ...d, moveTimeMs: Number(v) }))}
+                        />
                         <div className={styles.dialogButtons}>
                             <button type="button" onClick={() => setNewOpen(false)}>
                                 Cancel
@@ -469,6 +484,33 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                 </div>
             )}
         </main>
+    );
+}
+
+/** A segmented single choice (the design's pill rows), as a radio group. */
+function Choice<T extends string>({
+    legend,
+    value,
+    options,
+    onChange,
+}: {
+    legend: string;
+    value: T;
+    options: { value: T; label: string }[];
+    onChange: (v: T) => void;
+}) {
+    return (
+        <fieldset className={styles.choice}>
+            <legend>{legend}</legend>
+            <div className={styles.segments}>
+                {options.map((o) => (
+                    <label key={o.value} className={o.value === value ? styles.segmentOn : styles.segment}>
+                        <input type="radio" name={legend} value={o.value} checked={o.value === value} onChange={() => onChange(o.value)} />
+                        {o.label}
+                    </label>
+                ))}
+            </div>
+        </fieldset>
     );
 }
 

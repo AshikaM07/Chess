@@ -100,7 +100,7 @@ describe("Play", () => {
         await userEvent.click(sq("e4"));
         await settle();
         // The move's SAN is asked for before the position changes.
-        expect(worker.sent.slice(3)).toEqual(["san e2e4", "position startpos moves e2e4", "legalmoves", "go movetime 1500"]);
+        expect(worker.sent.slice(3)).toEqual(["san e2e4", "position startpos moves e2e4", "legalmoves", "go depth 5 movetime 1500"]);
         expect(screen.getByRole("status").textContent).toBe("Ply is thinking…");
         expect(sq("e4").querySelector('[data-piece^="w"]')).not.toBeNull();
         expect(sq("e2").getAttribute("aria-label")).toBe("e2, empty, last move");
@@ -150,26 +150,37 @@ describe("Play", () => {
         const { worker, sq, container } = setup();
         await settle();
         await userEvent.click(screen.getByRole("button", { name: "New" }));
-        await userEvent.selectOptions(screen.getByLabelText(/You play/), "black");
+        await userEvent.click(screen.getByRole("radio", { name: "Black" }));
         await userEvent.click(screen.getByRole("button", { name: "Start" }));
         await settle();
         expect(container.querySelector("[data-orientation]")?.getAttribute("data-orientation")).toBe("black");
-        expect(worker.sent.slice(-1)).toEqual(["go movetime 1500"]);
+        expect(worker.sent.slice(-1)).toEqual(["go depth 5 movetime 1500"]);
         await act(async () => worker.release());
         await settle();
         expect(sq("e4").querySelector('[data-piece^="w"]')).not.toBeNull();
         expect(screen.getByRole("status").textContent).toBe("Your move.");
     });
 
-    it("the time per move setting is used for Ply's searches", async () => {
+    it("strength and time per move apply from the next game: depth cap + movetime, none at Max", async () => {
         const { worker, sq } = setup();
         await settle();
+        expect(screen.getByText(/Medium · 1.5 s per move · You play White/)).toBeTruthy();
         await userEvent.click(screen.getByRole("button", { name: "New" }));
-        await userEvent.selectOptions(screen.getByLabelText(/Ply thinks/), "5000");
+        await userEvent.click(screen.getByRole("radio", { name: "Hard" }));
+        await userEvent.click(screen.getByRole("radio", { name: "5 s" }));
         await userEvent.click(screen.getByRole("button", { name: "Start" }));
         await settle();
+        expect(screen.getByText(/Hard · 5 s per move/)).toBeTruthy();
         await userEvent.click(sq("e2"));
         await userEvent.click(sq("e4"));
+        await settle();
+        expect(worker.sent.at(-1)).toBe("go depth 9 movetime 5000");
+        await act(async () => worker.release());
+        await settle();
+        await userEvent.click(screen.getByRole("button", { name: "New" }));
+        await userEvent.click(screen.getByRole("radio", { name: "Max" }));
+        await userEvent.click(screen.getByRole("radio", { name: "Black" }));
+        await userEvent.click(screen.getByRole("button", { name: "Start" }));
         await settle();
         expect(worker.sent.at(-1)).toBe("go movetime 5000");
     });
