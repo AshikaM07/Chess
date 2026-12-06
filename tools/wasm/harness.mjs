@@ -1,4 +1,4 @@
-// Drives web/engine/ply-worker.js from Node, the way the page will: the
+// Drives web/public/engine/ply-worker.js from Node, the way the page will: the
 // engine runs in a worker thread and this side only sends and receives UCI
 // lines, so a deadlock inside the engine can't stop the watchdog timers here.
 import { Worker } from "node:worker_threads";
@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-export const WORKER = path.resolve(here, "../../web/engine/ply-worker.js");
+export const WORKER = path.resolve(here, "../../web/public/engine/ply-worker.js");
 
 export class Engine {
     constructor(workerPath = WORKER) {

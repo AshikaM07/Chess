@@ -1,0 +1,33 @@
+import type { NextConfig } from "next";
+
+// Phase 3 (DESIGN.md, "The board and the play page"). The engine uses
+// pthreads, so the page must be cross-origin isolated (SharedArrayBuffer).
+// `next build` is a static export, which can't send headers: Vercel adds
+// them from vercel.json (Weeks 12-13). `next dev` sends them from here.
+const exporting = process.env.NODE_ENV === "production";
+
+const config: NextConfig = {
+    reactStrictMode: true,
+    // Next.js 16 writes an AGENTS.md into the app folder by default; the
+    // project keeps its notes in docs/ instead.
+    agentRules: false,
+    // cpus: at most 2 build workers (the project's low-CPU rule).
+    experimental: { agentUpgrade: false, cpus: 2 },
+    ...(exporting
+        ? { output: "export" }
+        : {
+              async headers() {
+                  return [
+                      {
+                          source: "/:path*",
+                          headers: [
+                              { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+                              { key: "Cross-Origin-Embedder-Policy", value: "require-corp" },
+                          ],
+                      },
+                  ];
+              },
+          }),
+};
+
+export default config;

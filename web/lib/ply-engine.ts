@@ -306,7 +306,7 @@ export class PlyEngine {
 
 /** Starts the engine in a browser module worker. */
 export function createPlyEngine(
-    workerUrl: string | URL = new URL("./ply-worker.js", import.meta.url),
+    workerUrl: string | URL = "/engine/ply-worker.js",
 ): PlyEngine {
     return new PlyEngine(new Worker(workerUrl, { type: "module" }));
 }

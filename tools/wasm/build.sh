@@ -9,7 +9,7 @@
 # Linux filesystem (in WSL, not /mnt/c: cross-filesystem I/O is slow).
 # PLY_JOBS compile jobs (default 2, the LOW-CPU rule) at nice 19.
 # Builds ply_wasm and unit_tests, then copies ply.js and ply.wasm -- the only
-# files the web app needs -- into web/engine/ (git-ignored).
+# files the web app needs -- into web/public/engine/ (git-ignored).
 set -euo pipefail
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BUILD="${1:-$HOME/ply-build}"
@@ -26,5 +26,5 @@ esac
 emcmake cmake -S "$SRC" -B "$BUILD" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release > "$BUILD.configure.log" 2>&1 \
     || { tail -40 "$BUILD.configure.log"; exit 1; }
 nice -n 19 cmake --build "$BUILD" --parallel "$JOBS" --target ply_wasm unit_tests
-cp "$BUILD/engine/ply.js" "$BUILD/engine/ply.wasm" "$SRC/web/engine/"
-ls -l "$SRC/web/engine/ply.js" "$SRC/web/engine/ply.wasm"
+cp "$BUILD/engine/ply.js" "$BUILD/engine/ply.wasm" "$SRC/web/public/engine/"
+ls -l "$SRC/web/public/engine/ply.js" "$SRC/web/public/engine/ply.wasm"

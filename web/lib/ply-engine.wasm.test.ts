@@ -1,17 +1,17 @@
 // PlyEngine against the real WASM engine (ply-worker.js in a Node worker
-// thread). Needs ply.js / ply.wasm in web/engine/, which are build outputs:
+// thread). Needs ply.js / ply.wasm in web/public/engine/, which are build outputs:
 // CI runs this right after building them; elsewhere it is skipped unless
-// they have been downloaded (gh run download <run> -n ply-wasm -D web/engine).
+// they have been downloaded (gh run download <run> -n ply-wasm -D web/public/engine).
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { afterAll, describe, expect, it } from "vitest";
 import { PlyEngine, type Info, type WorkerLike } from "./ply-engine";
 
-const workerPath = fileURLToPath(new URL("./ply-worker.js", import.meta.url));
-const built = existsSync(fileURLToPath(new URL("./ply.wasm", import.meta.url)));
+const workerPath = fileURLToPath(new URL("../public/engine/ply-worker.js", import.meta.url));
+const built = existsSync(fileURLToPath(new URL("../public/engine/ply.wasm", import.meta.url)));
 // CI sets PLY_REQUIRE_WASM=1 so a missing build fails instead of skipping.
-if (!built && process.env.PLY_REQUIRE_WASM === "1") throw new Error("PLY_REQUIRE_WASM=1 but web/engine/ply.wasm is missing");
+if (!built && process.env.PLY_REQUIRE_WASM === "1") throw new Error("PLY_REQUIRE_WASM=1 but web/public/engine/ply.wasm is missing");
 
 /** A worker_threads Worker behind the browser Worker interface. */
 function nodeWorker(path: string): WorkerLike {

@@ -3,7 +3,7 @@
 //
 //   node tools/wasm/bench.mjs <expected_nodes> [runs]
 //
-// Runs `bench` `runs` times (default 5) through web/engine/ply-worker.js,
+// Runs `bench` `runs` times (default 5) through web/public/engine/ply-worker.js,
 // fails (exit 1) unless every run's "Nodes searched" equals <expected_nodes>,
 // and prints the median nodes/second.
 import { Engine } from "./harness.mjs";

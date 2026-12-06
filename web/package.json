@@ -2,14 +2,27 @@
   "name": "ply-web",
   "private": true,
   "type": "module",
-  "description": "Ply in the browser (Phase 3): the engine worker and its typed wrapper; the app comes in Weeks 3-5.",
+  "description": "Ply in the browser (Phase 3): play chess against Ply, which runs on the device (WebAssembly in a Web Worker).",
   "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "lint": "eslint .",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit",
+    "engine:fetch": "node scripts/fetch-engine.mjs"
   },
   "devDependencies": {
     "@types/node": "24.19.4",
-    "typescript": "7.0.2",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.0",
+    "typescript": "6.0.3",
     "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "next": "16.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   }
 }

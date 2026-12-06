@@ -20,8 +20,14 @@ bot/config.yml
 bot/engines/
 
 # WebAssembly engine build outputs (tools/wasm/build.sh; CI builds them too).
-web/engine/ply.js
-web/engine/ply.wasm
+web/public/engine/ply.js
+web/public/engine/ply.wasm
 
 # web/ dependencies (npm ci)
 web/node_modules/
+
+# Next.js build output
+web/.next/
+web/out/
+web/next-env.d.ts
+web/*.tsbuildinfo

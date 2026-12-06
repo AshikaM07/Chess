@@ -5,7 +5,7 @@
 Copies exactly four files into a fresh temporary directory and serves only
 that directory -- never the repo, which holds bot/config.yml (the Lichess
 token):
-    web/engine/ply-worker.js, web/engine/ply.js, web/engine/ply.wasm,
+    web/public/engine/ply-worker.js, web/public/engine/ply.js, web/public/engine/ply.wasm,
     tools/wasm/test.html (served as index.html)
 Every response carries COOP/COEP, which browsers require before they allow
 SharedArrayBuffer (Emscripten's pthreads).
@@ -25,9 +25,9 @@ import tempfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 FILES = {
-    "ply-worker.js": os.path.join(ROOT, "web", "engine", "ply-worker.js"),
-    "ply.js": os.path.join(ROOT, "web", "engine", "ply.js"),
-    "ply.wasm": os.path.join(ROOT, "web", "engine", "ply.wasm"),
+    "ply-worker.js": os.path.join(ROOT, "web", "public", "engine", "ply-worker.js"),
+    "ply.js": os.path.join(ROOT, "web", "public", "engine", "ply.js"),
+    "ply.wasm": os.path.join(ROOT, "web", "public", "engine", "ply.wasm"),
     "index.html": os.path.join(ROOT, "tools", "wasm", "test.html"),
 }
 
@@ -62,7 +62,7 @@ def main():
     stage = tempfile.mkdtemp(prefix="ply-wasm-")
     for name, src in FILES.items():
         if not os.path.exists(src):
-            sys.exit(f"missing {src} (build ply_wasm and copy ply.js/ply.wasm into web/engine/ first)")
+            sys.exit(f"missing {src} (build ply_wasm and copy ply.js/ply.wasm into web/public/engine/ first)")
         shutil.copy(src, os.path.join(stage, name))
     os.chdir(stage)
     try:
