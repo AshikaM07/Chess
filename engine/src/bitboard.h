@@ -66,6 +66,14 @@ public:
     // repetition. Covers the game history before the search too, since the
     // UCI "position ... moves" sequence is made with makeMove.
     bool isRepetition() const;
+    // How many times the current position occurred earlier in the game,
+    // the way the rules count it for threefold repetition (2 = this is the
+    // third time): same placement, side to move and castling rights, and an
+    // en-passant square only when an en-passant capture is legal. The hash
+    // marks every double pawn push, so isRepetition() (the search's twofold
+    // check) can miss a repetition this one finds. For the app's game-end
+    // status ("legalmoves"); the search doesn't use it.
+    int repetitionCount() const;
     // True only for the material balances where no sequence of legal moves
     // can ever mate: K vs K, K+B vs K, K+N vs K, and K+B vs K+B with both
     // bishops on the same colour (Week 14c). Anything merely "probably

@@ -71,14 +71,23 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: ply-engine.ts type check and Vitest
+      # The web app: types, lint, Vitest (including the chess.js cross-check
+      # of legalmoves against the engine just built: required, not
+      # skipped), then the static export, which must not contain chess.js.
+      - name: Web app checks and build
         working-directory: web
         env:
           PLY_REQUIRE_WASM: "1"
+          NEXT_TELEMETRY_DISABLED: "1"
         run: |
           npm ci
           npm run typecheck
+          npm run lint
           npx vitest run
+          npx next build
+          if grep -rl "Invalid FEN: must contain six space" out/_next; then
+            echo "chess.js is in the production build"; exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         with:

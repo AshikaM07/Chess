@@ -1,6 +1,6 @@
 // Unit tests for PlyEngine with a fake worker: no WASM needed.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EngineError, PlyEngine, parseBestMove, parseInfo, type WorkerLike } from "./ply-engine";
+import { EngineError, PlyEngine, parseBestMove, parseInfo, parseLegalMoves, type WorkerLike } from "./ply-engine";
 
 class FakeWorker implements WorkerLike {
     sent: string[] = [];
@@ -71,6 +71,36 @@ describe("parseBestMove", () => {
         expect(parseBestMove("bestmove e2e4 ponder e7e5")).toEqual({ move: "e2e4", ponder: "e7e5" });
         expect(parseBestMove("info depth 1")).toBeNull();
         expect(parseBestMove("bestmove")).toBeNull();
+    });
+});
+
+describe("parseLegalMoves", () => {
+    const fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1";
+    it("parses an ongoing position", () => {
+        expect(parseLegalMoves(`legalmoves status ongoing check no fen ${fen} moves a7a6 e7e5 g8f6`)).toEqual({
+            status: "ongoing",
+            check: false,
+            fen,
+            moves: ["a7a6", "e7e5", "g8f6"],
+        });
+    });
+    it("parses a finished game (no moves) and promotions", () => {
+        expect(parseLegalMoves(`legalmoves status checkmate check yes fen ${fen} moves`)).toMatchObject({
+            status: "checkmate",
+            check: true,
+            moves: [],
+        });
+        expect(parseLegalMoves(`legalmoves status ongoing check no fen ${fen} moves a7a8q a7a8n`)?.moves).toEqual([
+            "a7a8q",
+            "a7a8n",
+        ]);
+    });
+    it("rejects other or malformed lines", () => {
+        expect(parseLegalMoves("bestmove e2e4")).toBeNull();
+        expect(parseLegalMoves(`legalmoves status won check no fen ${fen} moves`)).toBeNull();
+        expect(parseLegalMoves(`legalmoves status ongoing check maybe fen ${fen} moves`)).toBeNull();
+        expect(parseLegalMoves("legalmoves status ongoing check no fen 8/8/8 w - - moves")).toBeNull();
+        expect(parseLegalMoves(`legalmoves status ongoing check no fen ${fen} moves e2e9`)).toBeNull();
     });
 });
 
@@ -145,6 +175,26 @@ describe("PlyEngine", () => {
         expect(worker.sent).toEqual(["go infinite", "stop"]);
         worker.emit("bestmove g1f3");
         await expect(bm).resolves.toEqual({ move: "g1f3" });
+    });
+
+    it("legalMoves sends legalmoves and parses the reply", async () => {
+        const { worker, engine } = setup();
+        const lm = engine.legalMoves();
+        expect(worker.sent).toEqual(["legalmoves"]);
+        worker.emit("info depth 3", "legalmoves status stalemate check no fen 7k/5Q2/6K1/8/8/8/8/8 b - - 0 1 moves");
+        await expect(lm).resolves.toEqual({
+            status: "stalemate",
+            check: false,
+            fen: "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1",
+            moves: [],
+        });
+    });
+
+    it("legalMoves rejects a malformed reply", async () => {
+        const { worker, engine } = setup();
+        const lm = engine.legalMoves();
+        worker.emit("legalmoves status ongoing check no");
+        await expect(lm).rejects.toThrow("bad legalmoves line");
     });
 
     it("onLine sees every line until unsubscribed", () => {

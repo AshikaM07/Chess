@@ -55,7 +55,38 @@ export interface EngineId {
     options: string[];
 }
 
+export type GameStatus = "ongoing" | "checkmate" | "stalemate" | "insufficient" | "repetition" | "fifty";
+
+/**
+ * The engine's answer to "legalmoves" (a non-UCI command): the app's only
+ * source of chess rules. `moves` is empty unless status is "ongoing".
+ */
+export interface LegalMoves {
+    status: GameStatus;
+    check: boolean;
+    fen: string;
+    moves: string[];
+}
+
 export class EngineError extends Error {}
+
+const STATUSES: readonly GameStatus[] = ["ongoing", "checkmate", "stalemate", "insufficient", "repetition", "fifty"];
+
+/**
+ * Parses "legalmoves status <s> check <yes|no> fen <6 fields> moves ...";
+ * returns null for any other line or a malformed one.
+ */
+export function parseLegalMoves(line: string): LegalMoves | null {
+    const t = line.trim().split(/\s+/);
+    if (t[0] !== "legalmoves" || t[1] !== "status" || t[3] !== "check" || t[5] !== "fen" || t[12] !== "moves") {
+        return null;
+    }
+    const status = t[2] as GameStatus;
+    if (!STATUSES.includes(status) || (t[4] !== "yes" && t[4] !== "no")) return null;
+    const moves = t.slice(13);
+    if (!moves.every((m) => /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(m))) return null;
+    return { status, check: t[4] === "yes", fen: t.slice(6, 12).join(" "), moves };
+}
 
 const INT_FIELDS: Record<string, keyof Info> = {
     depth: "depth",
@@ -223,6 +254,19 @@ export class PlyEngine {
     position(fen: "startpos" | string, moves: readonly string[] = []): void {
         const base = fen === "startpos" ? "position startpos" : `position fen ${fen}`;
         this.send(moves.length ? `${base} moves ${moves.join(" ")}` : base);
+    }
+
+    /**
+     * The legal moves and game status for the engine's current position
+     * (the last "position" sent). Answers during a search too.
+     */
+    async legalMoves(timeoutMs = 5000): Promise<LegalMoves> {
+        const reply = this.waitFor(/^legalmoves /, timeoutMs, "legalmoves");
+        this.send("legalmoves");
+        const line = await reply;
+        const parsed = parseLegalMoves(line);
+        if (!parsed) throw new EngineError(`bad legalmoves line: ${line}`);
+        return parsed;
     }
 
     /**

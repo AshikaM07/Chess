@@ -102,6 +102,26 @@ try {
         const after = engine.lines.filter((l) => l.startsWith("bestmove")).length;
         if (after - before !== 2) throw new Error(`${after - before} bestmoves`);
     });
+    // The web app's rules (non-UCI "legalmoves"): answered on the worker's
+    // thread while the search runs on its pthread, before the bestmove.
+    await check("legalmoves during a search: answered before the bestmove", async () => {
+        engine.send("position startpos moves e2e4 e7e5");
+        let finished = false;
+        const p = engine.waitFor(/^bestmove /, 5000, "bestmove").then(() => { finished = true; });
+        engine.send("go infinite");
+        await sleep(100);
+        const t0 = Date.now();
+        const lm = engine.waitFor(/^legalmoves /, 1000, "legalmoves");
+        engine.send("legalmoves");
+        const line = await lm;
+        const ms = Date.now() - t0;
+        if (finished) throw new Error("the search finished before legalmoves was answered");
+        const want = "legalmoves status ongoing check no fen rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2 moves ";
+        if (!line.startsWith(want) || line.slice(want.length).split(" ").length !== 29) throw new Error(line);
+        console.log(`    legalmoves answered in ${ms} ms during the search`);
+        engine.send("stop");
+        await p;
+    });
     await check("isready during a search -> readyok", async () => {
         const r = engine.waitFor(/^readyok$/, 1000, "readyok");
         const p = engine.waitFor(/^bestmove /, 3000, "bestmove");

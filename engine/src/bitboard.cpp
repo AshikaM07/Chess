@@ -1,4 +1,5 @@
 #include "bitboard.h"
+#include <algorithm>
 #include <bit>
 #include <cctype>
 #include <iostream>
@@ -731,6 +732,35 @@ bool BitBoard::isRepetition() const {
         if (history_[n - back].zobristHash == zobristHash_) return true;
     }
     return false;
+}
+
+namespace {
+// The position's hash with the en-passant square left out unless an
+// en-passant capture is legal (FIDE: such a square doesn't make the
+// position different).
+uint64_t repetitionKey(BitBoard &b) {
+    const uint64_t h = b.hash();
+    if (b.epSquare() == NO_SQUARE) return h;
+    for (const Move &m : b.generateLegalMoves()) {
+        if (m.flag() == EN_PASSANT) return h;
+    }
+    return h ^ Zobrist::epFileKeys[fileOf(b.epSquare())];
+}
+}  // namespace
+
+int BitBoard::repetitionCount() const {
+    // Walk back through the game on a copy, as far as the halfmove clock
+    // allows (nothing older can recur), comparing every second position
+    // (same side to move).
+    BitBoard b = *this;
+    const uint64_t key = repetitionKey(b);
+    const int plies = std::min(halfmoveClock_, static_cast<int>(history_.size()));
+    int count = 0;
+    for (int back = 1; back <= plies; back++) {
+        b.unmakeMove();
+        if (back % 2 == 0 && repetitionKey(b) == key) count++;
+    }
+    return count;
 }
 
 void BitBoard::unmakeMove() {

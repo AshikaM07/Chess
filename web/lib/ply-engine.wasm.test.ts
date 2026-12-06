@@ -2,32 +2,12 @@
 // thread). Needs ply.js / ply.wasm in web/public/engine/, which are build outputs:
 // CI runs this right after building them; elsewhere it is skipped unless
 // they have been downloaded (gh run download <run> -n ply-wasm -D web/public/engine).
-import { existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { Worker } from "node:worker_threads";
 import { afterAll, describe, expect, it } from "vitest";
-import { PlyEngine, type Info, type WorkerLike } from "./ply-engine";
+import { engineBuilt, nodeWorker } from "../test/node-worker";
+import { PlyEngine, type Info } from "./ply-engine";
 
-const workerPath = fileURLToPath(new URL("../public/engine/ply-worker.js", import.meta.url));
-const built = existsSync(fileURLToPath(new URL("../public/engine/ply.wasm", import.meta.url)));
-// CI sets PLY_REQUIRE_WASM=1 so a missing build fails instead of skipping.
-if (!built && process.env.PLY_REQUIRE_WASM === "1") throw new Error("PLY_REQUIRE_WASM=1 but web/public/engine/ply.wasm is missing");
-
-/** A worker_threads Worker behind the browser Worker interface. */
-function nodeWorker(path: string): WorkerLike {
-    const w = new Worker(path);
-    return {
-        postMessage: (m) => w.postMessage(m),
-        addEventListener: (type: "message" | "error", fn: (e: never) => void) => {
-            if (type === "message") w.on("message", (data) => (fn as (e: { data: unknown }) => void)({ data }));
-            else w.on("error", (err) => (fn as (e: { message?: string }) => void)({ message: err.message }));
-        },
-        terminate: () => void w.terminate(),
-    };
-}
-
-describe.skipIf(!built)("PlyEngine with the WASM engine", () => {
-    const engine = built ? new PlyEngine(nodeWorker(workerPath)) : (null as unknown as PlyEngine);
+describe.skipIf(!engineBuilt)("PlyEngine with the WASM engine", () => {
+    const engine = engineBuilt ? new PlyEngine(nodeWorker()) : (null as unknown as PlyEngine);
     afterAll(() => engine?.quit());
 
     it("init: id name Ply, Hash 32 / max 32", async () => {
@@ -68,5 +48,19 @@ describe.skipIf(!built)("PlyEngine with the WASM engine", () => {
         await expect(first).resolves.toHaveProperty("move");
         await expect(second).resolves.toHaveProperty("move");
         expect(engine.searching).toBe(false);
+    });
+
+    it("legalMoves answers during a search, before the bestmove", async () => {
+        engine.position("startpos", ["e2e4", "e7e5"]);
+        let finished = false;
+        const bm = engine.go("infinite", { timeoutMs: 5000 }).then((m) => ((finished = true), m));
+        await new Promise((r) => setTimeout(r, 100));
+        const lm = await engine.legalMoves(1000);
+        expect(finished).toBe(false);
+        expect(lm).toMatchObject({ status: "ongoing", check: false });
+        expect(lm.fen).toBe("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2");
+        expect(lm.moves).toHaveLength(29);
+        engine.stop();
+        await bm;
     });
 });

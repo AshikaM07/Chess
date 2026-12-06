@@ -96,6 +96,30 @@ void handleGo(std::istringstream &iss) {
 
 }  // namespace
 
+std::string legalMovesLine(const BitBoard &board) {
+    BitBoard b = board;  // generateLegalMoves makes and unmakes moves
+    const std::vector<Move> moves = b.generateLegalMoves();
+    const bool check = b.inCheck(b.sideToMove());
+    const char *status = "ongoing";
+    if (moves.empty()) status = check ? "checkmate" : "stalemate";
+    else if (b.isInsufficientMaterial()) status = "insufficient";
+    else if (b.repetitionCount() >= 2) status = "repetition";
+    else if (b.halfmoveClock() >= 100) status = "fifty";
+
+    std::string line = "legalmoves status ";
+    line += status;
+    line += check ? " check yes fen " : " check no fen ";
+    line += b.toFEN();
+    line += " moves";
+    if (std::string(status) == "ongoing") {
+        for (const Move &m : moves) {
+            line += ' ';
+            line += moveToUCI(m);
+        }
+    }
+    return line;
+}
+
 void init() { g_board.setStartPos(); }
 
 bool handle(const std::string &line) {
@@ -172,6 +196,12 @@ bool handle(const std::string &line) {
             if (tok == "-repetition") features.repetition = false;
         }
         Bench::run(depth, features);
+    } else if (cmd == "legalmoves") {
+        // Not UCI: the web app's rules (see legalMovesLine). Reads g_board,
+        // which a running search doesn't touch (it searches its own copy),
+        // so this answers mid-search too. One write, so the line can't
+        // interleave with the search thread's output.
+        std::cout << legalMovesLine(g_board) + "\n" << std::flush;
     } else if (cmd == "d") {
         // Not part of the UCI spec, but a near-universal engine
         // convention (Stockfish, etc.) for eyeballing board state
