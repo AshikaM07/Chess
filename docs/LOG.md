@@ -5081,3 +5081,124 @@ at the source (CC0, MIT, CC BY 4.0) are waiting for the user's choice.
   those are in.
 
 The test server is stopped.
+
+## 2026-12-06 — Phase 3, Weeks 6–7: thinking panel, SAN, strength, About, clock — built to the user's design
+
+The user's design canvas ("Ply · Chess App Design", a claude.ai design
+artifact) set the look. Built from it:
+- the colour tokens, dark plus light by system setting;
+- Inter and JetBrains Mono, self-hosted by `next/font` so they work
+  offline;
+- the "Ply Flat" pieces;
+- the sage board;
+- the Play screen's phone and desktop layouts, the player bars, the
+  thinking panel, the eval bar, About, and the New game sheet's
+  segmented choices.
+
+**Pieces: Ply Flat.** The user's choice was "RhosGFX or your choice". I
+chose the canvas's own original set ("Original, made for Ply" in its
+About credits), so no third-party licence is involved and there is
+nothing to credit in the README. RhosGFX (CC0) remains a drop-in
+alternative in `PieceView`.
+
+**Not built from the canvas yet:** the Home, Analysis, Saved games and
+Settings screens, the nav rail, the game-over modal (the status line
+shows the result) and the "Why?" coming-soon dialog. Those belong to
+later weeks or to no plan yet.
+
+**Two places where the page says less than the canvas, to stay
+accurate:**
+- **Rating:** "≈ 2560 · CCRL Blitz at Max" became an estimate on the CCRL
+  scale from a gauntlet run on a laptop, noting that slower devices play
+  weaker.
+- **Offline:** "Once installed, Ply works with no connection at all"
+  became "coming in a later update", until the PWA (Weeks 12–13).
+
+The engine's licence is not decided: About shows the canvas's
+"[LICENCE]" placeholder.
+
+Built, in order:
+- **Engine `san` command:** SAN from the engine's own move generation,
+  covering disambiguation by file, rank or both, captures including en
+  passant, promotions, castling, and + or #. It stops at the first
+  illegal move. 8 gtests, including a real pin (a pinned knight doesn't
+  force disambiguation).
+- **`ply-engine.ts`:** `san()`; `legalmoves` and `san` now share one
+  ordered reply queue.
+- **`lib/thinking.ts`:** folds info lines into a search view (score from
+  White's point of view, PV, depth-graph points); formats scores, notes,
+  speeds and counts; numbers SAN lines; and holds the render throttle.
+- **Thinking panel:** status, score and note, best line in SAN,
+  depth/speed/nodes, and the "search depth over time" SVG graph. It is
+  compact on a phone (a sparkline) and full on a desktop.
+- **Eval bar:** animated (0.6 s), breathes while Ply thinks, a mate fills
+  it with the label "M", and both animations are off under reduced
+  motion. Horizontal on a phone, vertical on a desktop.
+- **Player bars:** captured pieces and the material lead, counted from
+  the FEN alone.
+- **Moves tab,** in SAN from the engine: each move is converted just
+  before the position changes.
+- **Hide toggle,** remembered in `localStorage`.
+- **Strength:** Easy = depth 2, Medium = 5, Hard = 9, Max = no cap; with
+  time per move 0.5, 1.5 or 5 s. The default is Medium at 1.5 s, as in
+  the canvas.
+- **About page.**
+- **Clock games, last** (3+2, 5+3, 10+5): clocks in the player bars, loss
+  on time, no undo. This took well under the user's 2-day limit.
+
+Predictions against results (DESIGN.md):
+
+| | Predicted | Measured |
+|---|---|---|
+| SAN cross-check vs chess.js | 0 differences | **19,536 moves, 0 differences** (CI, the 60 seeded games) |
+| `san` speed | < 5 ms on the phone for an 8-move PV | native 58 µs mid-search; WASM 2 ms mid-search (CI); phone: not yet measured |
+| Panel cost to Ply's speed | within 5% | **not measurable**: median 964k nps shown vs 950k hidden (ratio 1.015, inside the ±10% run-to-run noise; headless Edge, 1.5 s searches × 5 each) |
+| Depth graph cost | no measurable nps cost | included in the row above (the graph is part of the shown panel) |
+| Panel renders | ≤ 10 a second | 18–20 renders in 2 s of 60 fps frames with 5 info lines per frame (test with a fake clock) |
+| Drag smooth while Ply thinks | yes | not measured on the phone yet |
+| First-load JS growth | < 10 KB gz | **+11.2 KB: missed, narrowly** (178.6 → 189.8 KB). Seven new components, the clock and the strength logic |
+| Fonts | 60–100 KB woff2 | 78 KB preloaded (cached after the first load) |
+| Bench | unchanged | 289,924 |
+
+**Browser runs (headless Edge, static export):**
+- **Mid-search screenshots, phone and desktop:** the live panel (score
+  from White's point of view, SAN line, depth 12 at 1.29 Mn/s, the depth
+  graph), the breathing eval bars, and the "Thinking" pill.
+- **A full 3+2 clock game at Max:** Ply mated in 23 plies; the clocks
+  stopped at 2:26 (Ply) and 3:21 (the script). At Max under 3+2, Ply's
+  own time management used 4.8 s per move on average and 9.4 s at most.
+
+Problems along the way:
+- **Clock games with a depth cap.** The engine ignores wtime/btime when
+  `go` has a depth (its time budget returns early for depth searches), so
+  my DESIGN note's "wtime plus a depth cap" would have let Hard think
+  with no time limit. Capped levels now get `depth + movetime` with a
+  budget from the clock; Max keeps the engine's own time management.
+  DESIGN.md is corrected.
+- **The export's `/about`** produced `about.html` beside an `about/`
+  folder, so a plain static server listed the folder. Fixed with
+  `trailingSlash: true` (`about/index.html`), and the export server
+  never lists directories now.
+- **"Your move." showed before the board took moves**, in the few ms
+  before the engine's first answer. The header status is now visually
+  hidden during play (still read by screen readers); the player bars show
+  whose turn it is.
+- **A heredoc wrote a literal newline into a C++ string again** (the same
+  slip as for `legalmoves`). The compiler caught it; I fixed it by hand.
+- **My own test mistakes, caught by the tests:**
+  - a "pinned knight" SAN position where the rook was actually giving
+    check;
+  - a captured-pieces FEN with one more missing pawn than I counted;
+  - eval-bar percentages that jsdom formats as "0%" and "3%";
+  - a clock budget test that forgot the 100 ms floor;
+  - clock-game `go` lines where Ply's clock had already run a few ms
+    since the human moved.
+
+  The code was right each time; the tests now say so precisely.
+
+Still open:
+- **Phone check of this build:** the panel, dragging while Ply thinks,
+  the `san` timing, and a clock game.
+- **From the Weeks 3–5 phone check:** dragging, a game as Black, a
+  promotion and Undo during a game (still not reported).
+- **The engine's licence.**

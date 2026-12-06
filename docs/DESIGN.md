@@ -2374,8 +2374,12 @@ desktop.
 grows past about 2 days).
 - **Time controls:** base + increment (3+2, 5+3, 10+5). Both clocks are
   shown in the player bars.
-- **Ply's moves:** `go wtime btime winc binc` (the engine's own time
-  management), with the strength's depth cap if any.
+- **Ply's moves:** at Max, `go wtime btime winc binc` (the engine's own
+  time management). With a depth cap, `go depth D movetime T`, with T =
+  remaining/30 + 3/4 of the increment, at least 100 ms and at most half
+  of what is left. (Correction, found while building: the engine ignores
+  the clock when `go` has a depth, so "wtime plus a depth cap" would have
+  let a capped level think without a time limit.)
 - **Flag:** the side whose clock reaches 0 loses. The game state gets a
   "timeout" outcome; it is a UI status, like resignation. Insufficient
   material for the side with time left is not special-cased.
