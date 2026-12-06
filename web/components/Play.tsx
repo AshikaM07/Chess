@@ -32,6 +32,7 @@ import Board from "./Board";
 import ClockText from "./ClockText";
 import GameOverModal from "./GameOverModal";
 import MoveList, { MoveNav } from "./MoveList";
+import EngineStatus from "./EngineStatus";
 import EvalBar from "./EvalBar";
 import Icon from "./Icon";
 import PlayerBar from "./PlayerBar";
@@ -622,6 +623,10 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
 
     return (
         <AppShell active="play">
+        {(error || isolated === false) && (
+            <EngineStatus state="error" detail={error ?? "This page isn't cross-origin isolated (SharedArrayBuffer is unavailable)."} />
+        )}
+        {!engine && !error && isolated !== false && <EngineStatus state="loading" />}
         <main className={wide ? styles.wide : styles.page}>
             {wide ? (
                 <>

@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import type { ReactNode } from "react";
+import { PREFS_BOOT_SCRIPT } from "@/lib/prefs";
+import PrefsApplier from "@/components/PrefsApplier";
 import "./globals.css";
 
 // Self-hosted at build time (no request to Google from the app), so they
@@ -24,8 +26,15 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
     return (
-        <html lang="en" className={`${inter.variable} ${mono.variable}`}>
-            <body>{children}</body>
+        <html lang="en" className={`${inter.variable} ${mono.variable}`} suppressHydrationWarning>
+            <head>
+                {/* Settings' theme and board choices, before the first paint. */}
+                <script dangerouslySetInnerHTML={{ __html: PREFS_BOOT_SCRIPT }} />
+            </head>
+            <body>
+                <PrefsApplier />
+                {children}
+            </body>
         </html>
     );
 }

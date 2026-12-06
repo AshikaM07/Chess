@@ -1,8 +1,8 @@
 /* The board is a square sized to the narrower side of the viewport. */
 .board {
     /* The design's "sage" board and highlights. */
-    --light: #e6e1cf;
-    --dark: #7f9c7c;
+    --light: var(--board-light, #e6e1cf);
+    --dark: var(--board-dark, #7f9c7c);
     --last: rgba(240, 205, 95, 0.45);
     --selected: rgba(139, 211, 174, 0.62);
     --check: radial-gradient(circle, #ff6b5e 0%, rgba(229, 83, 75, 0.85) 30%, rgba(229, 83, 75, 0) 72%);
@@ -176,3 +176,8 @@
 /* Ply's best move in Analysis. */
 .arrow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
 .arrow path { stroke: rgba(139, 211, 174, 0.85); fill: rgba(139, 211, 174, 0.85); }
+
+/* Settings: coordinates and legal-move dots can be turned off. */
+:global(html[data-coords="false"]) .file,
+:global(html[data-coords="false"]) .rank { display: none; }
+:global(html[data-dots="false"]) .target::after { display: none; }

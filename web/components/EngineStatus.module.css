@@ -1,0 +1,19 @@
+/* Engine loading / error (design canvas "Engine loading" / "Engine error"). */
+.screen { position: fixed; inset: 0; z-index: 40; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 24px; }
+.box { width: min(100%, 460px); display: flex; flex-direction: column; align-items: center; gap: 20px; text-align: center; }
+.pulse { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { transform: scale(0.94); opacity: 0.8; } }
+.box h1 { margin: 0; font-size: 24px; line-height: 1.25; font-weight: 700; letter-spacing: -0.01em; }
+.box p { margin: 0; font-size: 15px; line-height: 23px; color: var(--text-2); }
+.bar { width: 100%; height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; position: relative; }
+.bar::after { content: ""; position: absolute; top: 0; bottom: 0; width: 35%; border-radius: 4px; background: var(--accent); animation: slide 1.2s ease-in-out infinite; }
+@keyframes slide { from { left: -35%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .pulse, .bar::after { animation: none; } .bar::after { left: 0; width: 100%; opacity: 0.4; } }
+.badge { width: 72px; height: 72px; border-radius: 20px; background: rgba(240, 138, 126, 0.12); color: var(--danger); display: flex; align-items: center; justify-content: center; }
+.code { width: 100%; padding: 12px 14px; border-radius: 12px; background: var(--surface-1); border: 1px solid var(--line); font: 400 12px/18px var(--font-mono); color: var(--text-2); text-align: left; word-break: break-word; white-space: pre-wrap; }
+.buttons { width: 100%; display: flex; flex-direction: column; gap: 10px; }
+@media (min-width: 600px) { .buttons { flex-direction: row; } }
+.buttons button { flex: 1; height: 48px; border-radius: 12px; font: 600 15px var(--font-ui); display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--line); background: var(--surface-1); color: var(--text); }
+.buttons .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #0b1411); }
+.help { font-size: 13px !important; color: var(--text-3) !important; }
+.help a { color: var(--accent); }

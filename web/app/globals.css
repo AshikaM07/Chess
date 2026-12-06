@@ -16,8 +16,23 @@
     --font-mono: var(--font-jetbrains-mono), ui-monospace, "Cascadia Mono", Consolas, monospace;
     font-family: var(--font-ui);
 }
+/* Light: chosen in Settings, or the system's when Settings says System. */
+:root[data-theme="light"] {
+        color-scheme: light;
+        --bg: #f4f3ee;
+        --surface-1: #ffffff;
+        --surface-2: #ffffff;
+        --line: #dedcd2;
+        --text: #141917;
+        --text-2: #4f5a55;
+        --text-3: #6a746f;
+        --accent: #1e7a55;
+        --accent-soft: rgba(30, 122, 85, 0.1);
+        --danger: #b3402f;
+    }
 @media (prefers-color-scheme: light) {
-    :root {
+    :root:not([data-theme="dark"]):not([data-theme="light"]),
+    :root[data-theme="system"] {
         color-scheme: light;
         --bg: #f4f3ee;
         --surface-1: #ffffff;
@@ -45,3 +60,9 @@ select {
     font: inherit;
     color: inherit;
 }
+
+/* Board colours from Settings (design canvas: Sage, Walnut, Slate, Sand). */
+:root { --board-light: #e6e1cf; --board-dark: #7f9c7c; }
+:root[data-board="walnut"] { --board-light: #ead9bc; --board-dark: #a9805c; }
+:root[data-board="slate"] { --board-light: #dce1e6; --board-dark: #7d8c9c; }
+:root[data-board="sand"] { --board-light: #f0e8d6; --board-dark: #c4aa7c; }

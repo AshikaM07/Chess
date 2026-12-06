@@ -12,6 +12,7 @@ import { addInfo, createThrottle, emptySearch, numberLine, scoreText, type Searc
 import { moveLabel, prepareGame, yourSide, type ViewGame } from "@/lib/viewer";
 import AppShell, { useWide } from "./AppShell";
 import Board from "./Board";
+import EngineStatus from "./EngineStatus";
 import EvalBar from "./EvalBar";
 import Icon from "./Icon";
 import MiniBoard from "./MiniBoard";
@@ -396,9 +397,17 @@ export default function Analysis({ createEngine = createPlyEngine }: { createEng
         </div>
     );
 
+    const engineScreen =
+        error || isolated === false ? (
+            <EngineStatus state="error" detail={error ?? "This page isn't cross-origin isolated (SharedArrayBuffer is unavailable)."} />
+        ) : !engine ? (
+            <EngineStatus state="loading" />
+        ) : null;
+
     if (mode === "import" || !game) {
         return (
             <AppShell active="analysis">
+                {engineScreen}
                 <main className={wide ? styles.importWide : styles.page}>
                     {header}
                     {importer}
@@ -458,6 +467,7 @@ export default function Analysis({ createEngine = createPlyEngine }: { createEng
 
     return (
         <AppShell active="analysis">
+            {engineScreen}
             {wide ? (
                 <main className={styles.wide}>
                     <div className={styles.boardColumn}>
