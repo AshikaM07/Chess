@@ -50,7 +50,7 @@
 }
 .lastMove::before { background: var(--last); }
 .selected::before { background: var(--selected); }
-.inCheck::before { background: var(--check); }
+.inCheck::before { background: var(--check); box-shadow: inset 0 0 0 4px rgba(220, 30, 30, 0.9); }
 
 /* A dot on an empty target, a ring on a capture. */
 .target::after {

@@ -53,6 +53,8 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     const [moveTimeMs, setMoveTimeMs] = useState(1000);
     const [nextSide, setNextSide] = useState<Side | "random">("white");
     const [flipped, setFlipped] = useState(false);
+    // Timings shown under the board (Phase 3 predictions: load, legalmoves).
+    const [timing, setTiming] = useState<{ loadMs?: number; legalMs?: number }>({});
     // null while pre-rendered (static export), then the browser's value.
     const isolated = useSyncExternalStore(noSubscribe, () => self.crossOriginIsolated, () => null);
 
@@ -60,8 +62,12 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     useEffect(() => {
         if (!isolated) return;
         const ply = createEngine();
+        const t0 = performance.now();
         ply.init()
-            .then(() => setEngine(ply))
+            .then(() => {
+                setTiming((t) => ({ ...t, loadMs: Math.round(performance.now() - t0) }));
+                setEngine(ply);
+            })
             .catch((e: Error) => setError(e.message));
         return () => ply.quit();
     }, [createEngine, isolated]);
@@ -80,9 +86,13 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         engine.send(positionCommand(game));
         const { epoch } = game;
         const ply = game.moves.length;
+        const t0 = performance.now();
         engine
             .legalMoves()
-            .then((legal) => dispatch({ type: "legal", epoch, ply, legal }))
+            .then((legal) => {
+                setTiming((t) => ({ ...t, legalMs: Math.round((performance.now() - t0) * 10) / 10 }));
+                dispatch({ type: "legal", epoch, ply, legal });
+            })
             .catch((e: Error) => {
                 if (engine.error) setError(e.message);  // else closed on unmount
             });
@@ -175,6 +185,11 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                     Start
                 </button>
             </fieldset>
+
+            <p className={styles.timing}>
+                {timing.loadMs !== undefined && `Engine loaded in ${timing.loadMs} ms`}
+                {timing.legalMs !== undefined && ` · legal moves in ${timing.legalMs} ms`}
+            </p>
         </main>
     );
 }

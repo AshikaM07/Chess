@@ -70,3 +70,8 @@
 .newGame select {
     padding: 8px;
 }
+.timing {
+    margin: 0;
+    font-size: 0.8rem;
+    color: var(--muted);
+}

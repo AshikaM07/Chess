@@ -1,4 +1,4 @@
-name: WASM
+name: WASM and web
 
 # Builds the WebAssembly engine (ply_wasm) with the pinned Emscripten and
 # checks it against the native build: the WASM bench must equal the native
@@ -88,6 +88,7 @@ jobs:
           if grep -rl "Invalid FEN: must contain six space" out/_next; then
             echo "chess.js is in the production build"; exit 1
           fi
+          npm run size
 
       - uses: actions/upload-artifact@v4
         with:
