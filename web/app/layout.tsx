@@ -1,6 +1,12 @@
 import type { Metadata, Viewport } from "next";
+import { Inter, JetBrains_Mono } from "next/font/google";
 import type { ReactNode } from "react";
 import "./globals.css";
+
+// Self-hosted at build time (no request to Google from the app), so they
+// work offline. Both SIL Open Font License 1.1 (credited in About).
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
+const mono = JetBrains_Mono({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-jetbrains-mono", display: "swap" });
 
 export const metadata: Metadata = {
     title: "Ply",
@@ -11,14 +17,14 @@ export const viewport: Viewport = {
     width: "device-width",
     initialScale: 1,
     themeColor: [
-        { media: "(prefers-color-scheme: light)", color: "#f4f1ea" },
-        { media: "(prefers-color-scheme: dark)", color: "#1b1b1d" },
+        { media: "(prefers-color-scheme: light)", color: "#f4f3ee" },
+        { media: "(prefers-color-scheme: dark)", color: "#0d1110" },
     ],
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
     return (
-        <html lang="en">
+        <html lang="en" className={`${inter.variable} ${mono.variable}`}>
             <body>{children}</body>
         </html>
     );

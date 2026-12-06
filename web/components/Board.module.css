@@ -1,13 +1,16 @@
 /* The board is a square sized to the narrower side of the viewport. */
 .board {
-    --light: #ecdcbf;
-    --dark: #a47f5c;
-    --last: rgba(255, 214, 10, 0.42);
-    --selected: rgba(20, 110, 255, 0.45);
-    --check: radial-gradient(circle, rgba(230, 20, 20, 0.95) 0%, rgba(230, 20, 20, 0.55) 45%, transparent 75%);
-    --target: rgba(20, 20, 20, 0.28);
+    /* The design's "sage" board and highlights. */
+    --light: #e6e1cf;
+    --dark: #7f9c7c;
+    --last: rgba(240, 205, 95, 0.45);
+    --selected: rgba(139, 211, 174, 0.62);
+    --check: radial-gradient(circle, #ff6b5e 0%, rgba(229, 83, 75, 0.85) 30%, rgba(229, 83, 75, 0) 72%);
+    --target: rgba(14, 22, 18, 0.3);
     position: relative;
-    width: min(96vw, calc(100dvh - 180px), 640px);
+    --bs: var(--board-size, min(100vw, calc(100dvh - 330px), 640px));
+    --square: calc(var(--bs) / 8);
+    width: var(--bs);
     aspect-ratio: 1;
     display: grid;
     grid-template-columns: repeat(8, 1fr);
@@ -15,9 +18,8 @@
     user-select: none;
     -webkit-user-select: none;
     touch-action: none; /* drags must not scroll the page */
-    border-radius: 4px;
+    border-radius: var(--board-radius, 12px);
     overflow: hidden;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
 }
 
 .square {
@@ -50,7 +52,7 @@
 }
 .lastMove::before { background: var(--last); }
 .selected::before { background: var(--selected); }
-.inCheck::before { background: var(--check); box-shadow: inset 0 0 0 4px rgba(220, 30, 30, 0.9); }
+.inCheck::before { background: var(--check); }
 
 /* A dot on an empty target, a ring on a capture. */
 .target::after {
@@ -63,10 +65,11 @@
     pointer-events: none;
 }
 .target.capture::after {
-    width: 92%;
-    height: 92%;
+    inset: 4%;
+    width: auto;
+    height: auto;
     background: transparent;
-    border: 0.45em solid var(--target);
+    border: calc(var(--square) * 0.085) solid var(--target);
     box-sizing: border-box;
 }
 
@@ -74,33 +77,25 @@
 .file,
 .rank {
     position: absolute;
-    font-size: clamp(9px, 1.6vmin, 13px);
+    font-size: max(8px, calc(var(--square) * 0.17));
     font-weight: 600;
     line-height: 1;
     pointer-events: none;
 }
-.file { right: 3px; bottom: 2px; }
-.rank { left: 3px; top: 3px; }
+.file { right: calc(var(--square) * 0.06); bottom: calc(var(--square) * 0.06); }
+.rank { left: calc(var(--square) * 0.06); top: calc(var(--square) * 0.06); }
 .light .file, .light .rank { color: var(--dark); }
 .dark .file, .dark .rank { color: var(--light); }
 
-/* Placeholder pieces. */
+/* Pieces ("Ply Flat", PieceView): 90% of the square. */
 .piece {
     position: relative;
     z-index: 1;
-    width: 78%;
-    height: 78%;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: 700;
-    font-size: clamp(12px, 4.6vmin, 34px);
-    line-height: 1;
+    width: 90%;
+    height: 90%;
+    overflow: visible;
     pointer-events: none;
 }
-.white { background: #fbfaf7; color: #1b1b1d; border: 2px solid #1b1b1d; }
-.black { background: #2a2a2d; color: #fbfaf7; border: 2px solid #fbfaf7; box-shadow: 0 0 0 1px #2a2a2d; }
 
 /* Dragging: the piece follows the pointer; its square shows it faded. */
 .dragOrigin .piece { opacity: 0.3; }
@@ -115,7 +110,7 @@
     pointer-events: none;
     will-change: transform;
 }
-.ghost .piece { width: 92%; height: 92%; }
+.ghost .piece { transform: scale(1.14); filter: drop-shadow(0 14px 12px rgba(0, 0, 0, 0.45)); }
 
 /* Promotion picker: a column of choices over the board. */
 .promotionBackdrop {
@@ -131,8 +126,9 @@
     display: flex;
     gap: 6px;
     padding: 10px;
-    border-radius: 10px;
-    background: var(--light);
+    border-radius: 14px;
+    background: var(--surface-2, #1c2421);
+    border: 1px solid var(--line, #26302c);
     box-shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
     align-items: center;
 }
@@ -143,8 +139,8 @@
     align-items: center;
     justify-content: center;
     border: 0;
-    border-radius: 8px;
-    background: var(--dark);
+    border-radius: 10px;
+    background: var(--light);
     cursor: pointer;
 }
 .promotionChoice:focus-visible { outline: 3px solid #1a73e8; }
@@ -154,8 +150,9 @@
     border: 0;
     border-radius: 6px;
     background: transparent;
-    color: #1b1b1d;
+    color: var(--text-2, #a3afa9);
     font: inherit;
+    min-height: 44px;
     cursor: pointer;
 }
 

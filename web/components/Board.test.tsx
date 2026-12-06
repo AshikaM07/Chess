@@ -34,10 +34,10 @@ describe("Board (static)", () => {
 
     it("places the pieces from the FEN", () => {
         const { container } = render(<Board {...props({ fen: "4k3/P7/8/8/8/8/8/4K3 w - - 0 1" })} />);
-        expect(sq(container, "e1").querySelector(".piece.white")?.textContent).toBe("K");
-        expect(sq(container, "e8").querySelector(".piece.black")?.textContent).toBe("K");
-        expect(sq(container, "a7").querySelector(".piece.white")).not.toBeNull();
-        expect(container.querySelectorAll(".piece")).toHaveLength(3);
+        expect(sq(container, "e1").querySelector("[data-piece]")?.getAttribute("data-piece")).toBe("wK");
+        expect(sq(container, "e8").querySelector("[data-piece]")?.getAttribute("data-piece")).toBe("bK");
+        expect(sq(container, "a7").querySelector('[data-piece^="w"]')).not.toBeNull();
+        expect(container.querySelectorAll("[data-piece]")).toHaveLength(3);
     });
 
     it("highlights the last move and the king in check", () => {

@@ -21,15 +21,15 @@
 .status {
     margin: 0;
     font-size: 1rem;
-    color: var(--muted);
+    color: var(--text-3);
     text-align: right;
 }
 .over {
-    color: var(--fg);
+    color: var(--text);
     font-weight: 700;
 }
 .error {
-    color: var(--bad);
+    color: var(--danger);
 }
 .controls {
     display: flex;
@@ -44,9 +44,9 @@
     padding: 10px 14px;
     min-height: 44px; /* touch target */
     border-radius: 8px;
-    border: 1px solid var(--muted);
+    border: 1px solid var(--text-3);
     background: transparent;
-    color: var(--fg);
+    color: var(--text);
 }
 .controls button:disabled,
 .newGame button:disabled {
@@ -59,13 +59,13 @@
     gap: 10px;
     align-items: center;
     justify-content: center;
-    border: 1px solid color-mix(in srgb, var(--muted) 50%, transparent);
+    border: 1px solid color-mix(in srgb, var(--text-3) 50%, transparent);
     border-radius: 10px;
     padding: 10px;
 }
 .newGame legend {
     padding: 0 6px;
-    color: var(--muted);
+    color: var(--text-3);
 }
 .newGame select {
     padding: 8px;
@@ -73,5 +73,5 @@
 .timing {
     margin: 0;
     font-size: 0.8rem;
-    color: var(--muted);
+    color: var(--text-3);
 }

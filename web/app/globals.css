@@ -1,19 +1,34 @@
+/* The Ply design canvas's tokens (DESIGN.md, Weeks 6-7): dark by default,
+   the canvas's light theme when the system asks for it. */
 :root {
-    color-scheme: light dark;
-    --bg: #f4f1ea;
-    --fg: #1b1b1d;
-    --muted: #6b6760;
-    --ok: #0a7a2f;
-    --bad: #b00020;
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color-scheme: dark;
+    --bg: #0d1110;
+    --surface-1: #151b19;
+    --surface-2: #1c2421;
+    --line: #26302c;
+    --text: #e9eeea;
+    --text-2: #a3afa9;
+    --text-3: #7e8a84;
+    --accent: #8bd3ae;
+    --accent-soft: rgba(139, 211, 174, 0.12);
+    --danger: #f08a7e;
+    --font-ui: var(--font-inter), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-mono: var(--font-jetbrains-mono), ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-family: var(--font-ui);
 }
-@media (prefers-color-scheme: dark) {
+@media (prefers-color-scheme: light) {
     :root {
-        --bg: #1b1b1d;
-        --fg: #ece9e2;
-        --muted: #a29d94;
-        --ok: #5fd38a;
-        --bad: #ff6b81;
+        color-scheme: light;
+        --bg: #f4f3ee;
+        --surface-1: #ffffff;
+        --surface-2: #ffffff;
+        --line: #dedcd2;
+        --text: #141917;
+        --text-2: #4f5a55;
+        --text-3: #6a746f;
+        --accent: #1e7a55;
+        --accent-soft: rgba(30, 122, 85, 0.1);
+        --danger: #b3402f;
     }
 }
 * {
@@ -23,5 +38,10 @@ html,
 body {
     margin: 0;
     background: var(--bg);
-    color: var(--fg);
+    color: var(--text);
+}
+button,
+select {
+    font: inherit;
+    color: inherit;
 }

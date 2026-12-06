@@ -94,12 +94,12 @@ describe("Play", () => {
         await settle();
         expect(worker.sent.slice(3)).toEqual(["position startpos moves e2e4", "legalmoves", "go movetime 1000"]);
         expect(screen.getByRole("status").textContent).toBe("Ply is thinking…");
-        expect(sq("e4").querySelector(".piece.white")).not.toBeNull();
+        expect(sq("e4").querySelector('[data-piece^="w"]')).not.toBeNull();
         expect(sq("e2").getAttribute("aria-label")).toBe("e2, empty, last move");
         await act(async () => worker.release());
         await settle();
         expect(worker.sent.slice(6)).toEqual(["position startpos moves e2e4 e7e5", "legalmoves"]);
-        expect(sq("e5").querySelector(".piece.black")).not.toBeNull();
+        expect(sq("e5").querySelector('[data-piece^="b"]')).not.toBeNull();
         expect(screen.getByRole("status").textContent).toBe("Your move.");
     });
 
@@ -133,8 +133,8 @@ describe("Play", () => {
         await userEvent.click(screen.getByRole("button", { name: "Undo" }));
         await settle();
         expect(worker.sent.slice(6)).toEqual(["stop", "position startpos", "legalmoves"]);
-        expect(sq("e2").querySelector(".piece.white")).not.toBeNull();
-        expect(sq("e5").querySelector(".piece")).toBeNull();  // the late bestmove e7e5 was dropped
+        expect(sq("e2").querySelector('[data-piece^="w"]')).not.toBeNull();
+        expect(sq("e5").querySelector("[data-piece]")).toBeNull();  // the late bestmove e7e5 was dropped
         expect(screen.getByRole("status").textContent).toBe("Your move.");
     });
 
@@ -148,7 +148,7 @@ describe("Play", () => {
         expect(worker.sent.slice(-1)).toEqual(["go movetime 1000"]);
         await act(async () => worker.release());
         await settle();
-        expect(sq("e4").querySelector(".piece.white")).not.toBeNull();
+        expect(sq("e4").querySelector('[data-piece^="w"]')).not.toBeNull();
         expect(screen.getByRole("status").textContent).toBe("Your move.");
     });
 
