@@ -1,0 +1,28 @@
+/* About (design canvas "About · Mobile" / "About · Desktop"). */
+.page { max-width: 640px; margin: 0 auto; min-height: 100dvh; display: flex; flex-direction: column; gap: 14px; padding-bottom: 32px; }
+.header { height: 52px; display: flex; align-items: center; gap: 4px; padding: 0 4px; }
+.back { width: 44px; height: 44px; border-radius: 12px; color: var(--text); display: flex; align-items: center; justify-content: center; }
+.title { margin: 0; font-size: 17px; line-height: 22px; font-weight: 600; }
+.intro { padding: 0 20px; display: flex; flex-direction: column; gap: 12px; }
+.brand { display: flex; align-items: center; justify-content: space-between; }
+.logo { display: inline-flex; align-items: center; gap: 12px; }
+.wordmark { font-size: 32px; line-height: 1; font-weight: 700; letter-spacing: -0.04em; }
+.version { font: 500 12px var(--font-mono); color: var(--text-3); }
+.lead { margin: 0; font-size: 15px; line-height: 23px; color: var(--text-2); }
+.card { margin: 0 16px; padding: 16px; border-radius: 16px; background: var(--surface-1); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 12px; }
+.rating { flex-direction: row; align-items: center; gap: 14px; }
+.rating > div { display: flex; flex-direction: column; gap: 2px; }
+.badge { width: 44px; height: 44px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.ratingValue { font: 600 20px/26px var(--font-mono); }
+.note { font-size: 13px; line-height: 18px; color: var(--text-2); }
+.cardTitle { margin: 0; font-size: 15px; line-height: 20px; font-weight: 600; }
+.point { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; line-height: 19px; color: var(--text-2); }
+.tick { color: var(--accent); display: flex; padding-top: 1px; }
+.source { flex-direction: row; align-items: center; gap: 12px; color: var(--text); text-decoration: none; min-height: 56px; padding: 0 16px; }
+.sourceText { display: flex; flex-direction: column; flex: 1; }
+.sourceTitle { font-size: 14px; font-weight: 600; }
+.mono { font: 400 12px var(--font-mono); color: var(--text-3); }
+.credits { margin: 0 16px; display: flex; flex-direction: column; gap: 2px; }
+.creditsTitle { margin: 4px 4px 8px; font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
+.credit { display: flex; justify-content: space-between; gap: 12px; padding: 9px 4px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.creditValue { color: var(--text-3); text-align: right; }

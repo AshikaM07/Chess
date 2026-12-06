@@ -18,6 +18,8 @@ const PATHS = {
     close: ["M6 6l12 12", "M18 6 6 18"],
     clock: [C(12, 12, 9), "M12 7v5l3 2"],
     chevL: ["M15 18l-6-6 6-6"],
+    chevR: ["M9 6l6 6-6 6"],
+    check: ["M5 12.5l4.5 4.5L19 7"],
     cpu: ["M13 3 5 14h6l-1 7 8-11h-6Z"],
     code: ["M8 7l-5 5 5 5", "M16 7l5 5-5 5", "M13.5 4l-3 16"],
 } as const;

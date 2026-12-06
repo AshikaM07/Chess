@@ -1,5 +1,6 @@
 {
   "name": "ply-web",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Ply in the browser (Phase 3): play chess against Ply, which runs on the device (WebAssembly in a Web Worker).",

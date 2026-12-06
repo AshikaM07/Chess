@@ -30,6 +30,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
+    def list_directory(self, path):
+        self.send_error(404, "no directory listings")
+        return None
+
     def log_message(self, fmt, *args):
         pass
 

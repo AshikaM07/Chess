@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { capturedPieces, sideToMoveOf } from "@/lib/board";
 import {
@@ -373,6 +374,9 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                 <h1 className={styles.title}>You vs Ply</h1>
                 <span className={styles.config}>{config}</span>
             </div>
+            <Link href="/about" aria-label="About Ply" className={styles.iconLink}>
+                <Icon name="info" size={22} />
+            </Link>
             <p
                 className={`${styles.status} ${o ? styles.over : ""} ${error ? styles.error : ""} ${engine && !o && !error ? styles.quiet : ""}`}
                 role="status"

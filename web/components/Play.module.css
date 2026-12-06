@@ -24,6 +24,7 @@
    screen readers and shows for loading, errors and the result. */
 .quiet { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
+.iconLink { order: 3; width: 44px; height: 44px; border-radius: 12px; color: var(--text-2); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .evalRow { height: 28px; display: flex; align-items: center; gap: 10px; padding: 0 12px; }
 .evalScore { width: 52px; text-align: right; font: 600 13px/1 var(--font-mono); }
 

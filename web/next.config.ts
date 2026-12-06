@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import pkg from "./package.json" with { type: "json" };
 
 // Phase 3 (DESIGN.md, "The board and the play page"). The engine uses
 // pthreads, so the page must be cross-origin isolated (SharedArrayBuffer).
@@ -8,6 +9,13 @@ const exporting = process.env.NODE_ENV === "production";
 
 const config: NextConfig = {
     reactStrictMode: true,
+    // /about/ -> out/about/index.html: works on any static host, not only Vercel.
+    trailingSlash: true,
+    // Shown on the About page: the app version and the commit it was built from (CI sets GITHUB_SHA).
+    env: {
+        NEXT_PUBLIC_PLY_VERSION: pkg.version,
+        NEXT_PUBLIC_PLY_BUILD: process.env.GITHUB_SHA?.slice(0, 7) ?? "local",
+    },
     // Next.js 16 writes an AGENTS.md into the app folder by default; the
     // project keeps its notes in docs/ instead.
     agentRules: false,
