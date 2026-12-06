@@ -2551,3 +2551,140 @@ labels wait for the PWA (Weeks 12-13). "Why?", Sounds and "Play like a
 human" are shown as Coming soon, as on the canvas. The canvas's
 loading-progress percentages aren't shown: the app can't measure them,
 so the bar is indeterminate.
+
+## Quality: tests in a real browser, budgets, layout, accessibility (Weeks 10-11)
+
+The plan approved by the user, with their decisions: WebKit (iPhone
+Safari) waits for the PWA in Weeks 12-13; the budgets as proposed, plus a
+`ply.wasm` size budget and a total-transfer budget per page; a `?timing`
+page for one measurement on the user's phone; and a short real-phone
+check at the end, because CI's emulated Android doesn't replace a phone.
+
+**First, a correction to the size report.** It adds up every script in a
+page's HTML, including one 38.6 KB (gzipped) polyfill chunk marked
+`noModule`. Chrome, Edge and Safari never download it, so every
+first-load figure since Weeks 3-5 was about 38.6 KB too high. Real
+first-load JS is about 140 KB (About) to 161 KB (Play). The report is
+fixed first, and every budget starts from the corrected numbers.
+
+**Playwright** (`@playwright/test`, a devDependency; the app doesn't grow).
+- **What it tests:** the static export, served by `serve_export.py`
+  (COOP/COEP are needed for the engine's threads). Locally it drives the
+  installed Edge with one worker at Idle priority, so no browser download.
+  CI uses Chromium.
+- **Phones are emulated:** Chromium with a phone viewport and touch
+  events. That is not a real phone; the end-of-phase phone check is.
+- **Two full games against the real engine (CI only):**
+  - one as White and one as Black, with Ply on Easy;
+  - the test's moves come from a second Ply in Node at depth 8, so the
+    test side should win;
+  - every move goes through the UI: taps in one game, drags in the other,
+    and the promotion picker for a promotion;
+  - each game is checked through to the game-over modal and the autosave
+    in Saved games.
+
+  Easy is a fixed-depth search, so I expect the same game on every run,
+  which keeps the test from being flaky. If no promotion comes up
+  naturally, the helper prefers promoting when it can.
+- **Smoke tests:**
+  - every page (Home, Play, Analysis, Saved, Import, Settings, About), at
+    360×640 and 1280×800;
+  - each checks the page loads, its heading shows and there are no
+    console or page errors; on Play and Analysis, that the engine is
+    ready;
+  - screenshots are uploaded as a CI artifact.
+
+**Accessibility: axe** (`@axe-core/playwright`), inside the smoke tests.
+- Every page, both viewports, dark and light themes, plus the game-over
+  modal and the promotion picker while open.
+- CI fails on "serious" or "critical" findings.
+
+**Performance budgets** (CI fails when one is exceeded).
+- **First-load JS per page:** the corrected size + 5 KB.
+- **`ply.wasm`:** 234,230 bytes now (228.7 KiB) + 5% = at most 245,942
+  bytes. The user remembered it as 221 KB; the build output says
+  234,230 bytes.
+- **Total transfer per page:** everything a page downloads to be usable:
+  the HTML, JS (without the `noModule` chunk), CSS, the fonts it
+  preloads, and on Play and Analysis the engine (`ply.js`, `ply.wasm`,
+  the worker). Text files and the WASM are counted gzipped, since hosts
+  compress them; fonts (WOFF2, already compressed) as they are. The
+  budget is the measured total + 5%.
+- **Lighthouse** (CI only): mobile preset with simulated throttling, which
+  is Lighthouse's "cheap Android over slow 4G" profile (4× CPU slowdown,
+  about 1.6 Mbps with 150 ms latency). Home, Play, Analysis and Saved get
+  3 runs each, and the median counts. Budgets: LCP ≤ 2.5 s, TBT ≤ 300 ms,
+  CLS ≤ 0.05.
+- **Engine ready** ≤ 2 s on Play under 4× CPU throttling (Playwright,
+  through the Chrome DevTools Protocol).
+
+**Cuts.**
+- First, a breakdown by module of what makes up the first-load JS.
+- Code only Play or Analysis needs loads on demand: the game-over modal,
+  PGN export and import, the depth graph and the promotion picker.
+- React and Next.js themselves are the floor. Replacing them would be a
+  rewrite and isn't proposed.
+
+**Mobile layout review against the canvas.**
+- **Screen sizes:**
+  - 360×640;
+  - 640×360 landscape;
+  - 412×915, a large phone;
+  - 360×800, roughly the user's Galaxy A05s;
+  - 768 (tablet);
+  - 1280 (desktop).
+- **Automated checks:**
+  - no page scrolls sideways;
+  - on Play in portrait, the whole board shows without scrolling;
+  - tap targets are at least 44 px.
+- **By eye:** screenshots next to the canvas artboards, with a list of
+  differences, go to the user before anything is changed.
+- **Landscape:** if the canvas has no landscape artboard, I'll propose
+  the desktop two-column layout for short landscape screens and show it
+  first.
+
+**The 39 ms legal-moves reading** (one sample on the phone, right after
+Undo, against a prediction of under 30 ms).
+- **The split:** the engine stamps its own time on each reply, which
+  separates time spent in the engine from the main thread waiting.
+- **When:** 200 positions each at rest, straight after Undo, and while
+  Ply is searching.
+- **Throttling:** 1×, 4× and 6× CPU slowdown. The median, 95th percentile
+  and maximum are reported.
+- **On the user's phone:** a hidden `/play/?timing` page runs the same
+  measurement after one tap on Start and shows the numbers to report.
+
+**Predictions:**
+
+| What | Prediction |
+|---|---|
+| Real first-load JS | About ~140 KB, Play ~161 KB. The ~130 KB floor is React and Next.js |
+| Cuts from loading on demand | Play −8 to −15 KB, Analysis −5 to −10 KB, others about 0 |
+| Total transfer | Play and Analysis ~370–390 KB (about a quarter of it the WASM, gzipped). Home, Saved, Settings, About ~240–270 KB |
+| Lighthouse, mobile | Performance ≥ 90 on all four pages; LCP 1.5–2.5 s; TBT under 200 ms (highest on Play); CLS about 0 |
+| Engine ready, 4× throttle | 0.8–1.5 s |
+| Full games | Both won by the test side by checkmate within 80 moves; at least one promotion; the same games on every run (0 flaky runs in 10 CI runs) |
+| Legal moves | In the engine: under 1 ms. Round trip at 6×: median under 10 ms, 95th percentile under 30 ms. Any 30 ms+ readings come right after Undo, from the main thread re-rendering, not from the engine. On the phone: median under 10 ms |
+| axe | 3–8 distinct issues, mostly light-theme contrast (muted text, the accent on a light background), maybe a board label; all fixed |
+| Layout | 2–5 differences from the canvas at 360 px or in landscape; nothing broken at the sizes already checked |
+| Bench | unchanged at 289,924. No engine change is planned |
+
+**CPU and time.**
+- **CI:** a new job, "web-e2e", uses the `ply-wasm` artifact, so the
+  engine isn't built twice. About 8–12 minutes per push, all on GitHub's
+  machines.
+- **Locally:** the smoke tests and axe only, about 3–5 minutes per run,
+  at Idle priority with one worker. The full games and Lighthouse run
+  only in CI. Next builds keep the 2-CPU limit, about 1–2 minutes each.
+  No engine builds, no matches.
+- **Order:**
+  1. this note;
+  2. the size-report fix;
+  3. Playwright and the smoke tests;
+  4. axe and its fixes;
+  5. the full games;
+  6. the layout screenshots, for the user to review;
+  7. Lighthouse and the budgets;
+  8. the cuts;
+  9. the legal-moves timing (the user is told when `?timing` is ready);
+  10. the real-phone check, and LOG.
