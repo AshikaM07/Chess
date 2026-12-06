@@ -3,6 +3,7 @@
 // about the position (legal moves, check, game end, FEN) comes from the
 // engine's "legalmoves" answer. A move is applied only if it is in the
 // last answer.
+import { previewFen } from "./board";
 import type { GameStatus, LegalMoves } from "./ply-engine";
 
 export type Side = "white" | "black";
@@ -15,6 +16,8 @@ export interface GameState {
     moves: string[];
     /** The engine's answer for the current position, or null while waiting for it. */
     legal: LegalMoves | null;
+    /** fens[ply]: the engine's FEN for the position after `ply` moves, once answered. */
+    fens: string[];
     resigned: Side | null;
 }
 
@@ -22,8 +25,12 @@ export type GameAction =
     | { type: "newGame"; humanSide: Side }
     /** The engine's legalmoves answer for the position after `ply` moves of `epoch`. */
     | { type: "legal"; epoch: number; ply: number; legal: LegalMoves }
-    /** A move by either side; ignored unless legal in the current answer. */
-    | { type: "move"; uci: string }
+    /**
+     * A move by either side; ignored unless legal in the current answer. The
+     * engine's moves carry the epoch and ply they were searched for, so a
+     * bestmove that arrives after an undo or a new game is dropped.
+     */
+    | { type: "move"; uci: string; epoch?: number; ply?: number }
     | { type: "undo" }
     | { type: "resign" };
 
@@ -38,7 +45,7 @@ export interface Outcome {
 export const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 export function newGame(humanSide: Side = "white", epoch = 0): GameState {
-    return { epoch, humanSide, moves: [], legal: null, resigned: null };
+    return { epoch, humanSide, moves: [], legal: null, fens: [START_FEN], resigned: null };
 }
 
 export const other = (s: Side): Side => (s === "white" ? "black" : "white");
@@ -49,6 +56,20 @@ export const sideToMove = (g: GameState): Side => (g.moves.length % 2 === 0 ? "w
 /** The "position" command for the current position. */
 export const positionCommand = (g: GameState): string =>
     g.moves.length ? `position startpos moves ${g.moves.join(" ")}` : "position startpos";
+
+/**
+ * The position to draw: the engine's FEN, or while its answer for a new
+ * move is on the way, the previous FEN with the moved piece moved (see
+ * previewFen; a castling rook or an en-passant capture catches up when
+ * the answer arrives, a few ms later).
+ */
+export function displayFen(g: GameState): string {
+    const known = g.fens[g.moves.length];
+    if (known) return known;
+    const before = g.fens[g.moves.length - 1] ?? START_FEN;
+    const last = g.moves.at(-1);
+    return last ? previewFen(before, last) : before;
+}
 
 export function outcome(g: GameState): Outcome | null {
     if (g.resigned) {
@@ -82,8 +103,10 @@ export function gameReducer(g: GameState, a: GameAction): GameState {
             return newGame(a.humanSide, g.epoch + 1);
         case "legal":
             if (a.epoch !== g.epoch || a.ply !== g.moves.length) return g;  // stale
-            return { ...g, legal: a.legal };
+            return { ...g, legal: a.legal, fens: [...g.fens.slice(0, a.ply), a.legal.fen] };
         case "move":
+            if (a.epoch !== undefined && a.epoch !== g.epoch) return g;
+            if (a.ply !== undefined && a.ply !== g.moves.length) return g;
             if (!g.legal || outcome(g) || !g.legal.moves.includes(a.uci)) return g;
             return { ...g, moves: [...g.moves, a.uci], legal: null };
         case "undo": {
@@ -96,7 +119,7 @@ export function gameReducer(g: GameState, a: GameAction): GameState {
                 moves.pop();
                 if (mover === g.humanSide) break;
             }
-            return { ...g, epoch: g.epoch + 1, moves, legal: null };
+            return { ...g, epoch: g.epoch + 1, moves, legal: null, fens: g.fens.slice(0, moves.length + 1) };
         }
         case "resign":
             if (outcome(g)) return g;

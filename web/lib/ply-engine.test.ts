@@ -190,6 +190,16 @@ describe("PlyEngine", () => {
         });
     });
 
+    it("two legalMoves in flight each get their own answer, in order", async () => {
+        const { worker, engine } = setup();
+        const first = engine.legalMoves();
+        const second = engine.legalMoves();
+        worker.emit("legalmoves status ongoing check no fen 8/8/8/8/8/8/8/K6k w - - 0 1 moves a1a2");
+        worker.emit("legalmoves status stalemate check no fen 8/8/8/8/8/8/8/K6k b - - 0 1 moves");
+        expect((await first).moves).toEqual(["a1a2"]);
+        expect((await second).status).toBe("stalemate");
+    });
+
     it("legalMoves rejects a malformed reply", async () => {
         const { worker, engine } = setup();
         const lm = engine.legalMoves();

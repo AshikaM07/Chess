@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { START_FEN } from "./game";
-import { isLight, kingSquare, movableSquares, placement, screenOf, squareAt, targetsFrom } from "./board";
+import { isLight, kingSquare, movableSquares, placement, placementField, previewFen, screenOf, squareAt, targetsFrom } from "./board";
 
 describe("board helpers", () => {
     it("reads the placement of a FEN", () => {
@@ -41,5 +41,20 @@ describe("board helpers", () => {
                 ["b8", ["a7b8q"]],
             ]),
         );
+    });
+});
+
+describe("preview FEN", () => {
+    it("writes a placement back", () => {
+        expect(placementField(placement(START_FEN))).toBe(START_FEN.split(" ")[0]);
+        expect(placementField(placement("4k3/P7/8/8/8/8/8/4K3 w - - 0 1"))).toBe("4k3/P7/8/8/8/8/8/4K3");
+    });
+    it("moves the piece, promotes, flips the side to move", () => {
+        expect(previewFen(START_FEN, "e2e4")).toBe("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1");
+        expect(previewFen("1n2k3/P7/8/8/8/8/8/4K3 w - - 0 1", "a7b8n")).toBe("1N2k3/8/8/8/8/8/8/4K3 b - - 0 1");
+        expect(previewFen("4k3/8/8/8/8/8/p7/4K3 b - - 0 1", "a2a1q")).toBe("4k3/8/8/8/8/8/8/q3K3 w - - 0 1");
+    });
+    it("leaves the FEN alone if there is no piece on the from-square", () => {
+        expect(previewFen(START_FEN, "e4e5")).toBe(START_FEN);
     });
 });

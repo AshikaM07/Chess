@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
     START_FEN,
     canUndo,
+    displayFen,
     engineToMove,
     gameReducer,
     humanToMove,
@@ -14,10 +15,10 @@ import {
 } from "./game";
 import type { GameStatus, LegalMoves } from "./ply-engine";
 
-const answer = (moves: string[], status: GameStatus = "ongoing", check = false): LegalMoves => ({
+const answer = (moves: string[], status: GameStatus = "ongoing", check = false, fen = START_FEN): LegalMoves => ({
     status,
     check,
-    fen: START_FEN,
+    fen,
     moves,
 });
 
@@ -133,5 +134,33 @@ describe("game state", () => {
         const before = g.epoch;
         g = gameReducer(g, { type: "newGame", humanSide: "black" });
         expect(g).toMatchObject({ humanSide: "black", moves: [], legal: null, resigned: null, epoch: before + 1 });
+    });
+});
+
+describe("engine moves and the board's FEN", () => {
+    it("drops an engine move searched for an older epoch or ply", () => {
+        let g = newGame("white");
+        g = run(g, legal(g, ["e2e4"]), { type: "move", uci: "e2e4" });
+        g = gameReducer(g, legal(g, ["e7e5"]));
+        const searchedAt = { epoch: g.epoch, ply: g.moves.length };
+        const undone = gameReducer(g, { type: "undo" });
+        const late = gameReducer(undone, { type: "move", uci: "e7e5", ...searchedAt });
+        expect(late).toBe(undone);
+        expect(gameReducer(g, { type: "move", uci: "e7e5", ...searchedAt }).moves).toEqual(["e2e4", "e7e5"]);
+        expect(gameReducer(g, { type: "move", uci: "e7e5", epoch: g.epoch, ply: 0 })).toBe(g);
+    });
+
+    it("shows the engine's FEN, a preview while waiting, and the earlier FEN after undo", () => {
+        const afterE4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1";
+        let g = newGame("white");
+        expect(displayFen(g)).toBe(START_FEN);
+        g = gameReducer(g, legal(g, ["e2e4"]));
+        g = gameReducer(g, { type: "move", uci: "e2e4" });
+        expect(displayFen(g)).toBe("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1");  // preview
+        g = gameReducer(g, { type: "legal", epoch: g.epoch, ply: 1, legal: answer(["e7e5"], "ongoing", false, afterE4) });
+        expect(displayFen(g)).toBe(afterE4);
+        g = gameReducer(g, { type: "undo" });
+        expect(displayFen(g)).toBe(START_FEN);
+        expect(g.fens).toEqual([START_FEN]);
     });
 });

@@ -77,3 +77,43 @@ export const movableSquares = (legalMoves: readonly string[]): Set<Square> => ne
 
 const NAMES: Record<Piece["type"], string> = { P: "pawn", N: "knight", B: "bishop", R: "rook", Q: "queen", K: "king" };
 export const pieceName = (p: Piece): string => `${p.color} ${NAMES[p.type]}`;
+
+/** The FEN placement field for a square -> piece map. */
+export function placementField(pieces: Map<Square, PieceCode>): string {
+    const rows: string[] = [];
+    for (let rank = 8; rank >= 1; rank--) {
+        let row = "";
+        let empty = 0;
+        for (const f of FILES) {
+            const code = pieces.get(`${f}${rank}`);
+            if (!code) empty++;
+            else {
+                row += (empty || "") + code;
+                empty = 0;
+            }
+        }
+        rows.push(row + (empty || ""));
+    }
+    return rows.join("/");
+}
+
+/**
+ * A display-only guess at the position after `uci`, shown for the few ms
+ * until the engine's answer arrives: the piece moves (and promotes), the
+ * side to move flips. No rules: castling's rook and an en-passant capture
+ * are not moved; the engine's FEN replaces this one.
+ */
+export function previewFen(fen: string, uci: string): string {
+    const pieces = placement(fen);
+    const from = uci.slice(0, 2);
+    const code = pieces.get(from);
+    if (!code) return fen;
+    pieces.delete(from);
+    const promo = uci[4];
+    const placed = (promo ? (code === code.toUpperCase() ? promo.toUpperCase() : promo) : code) as PieceCode;
+    pieces.set(uci.slice(2, 4), placed);
+    const fields = fen.split(" ");
+    fields[0] = placementField(pieces);
+    fields[1] = fields[1] === "w" ? "b" : "w";
+    return fields.join(" ");
+}

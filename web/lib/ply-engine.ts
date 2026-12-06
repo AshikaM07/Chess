@@ -150,6 +150,12 @@ interface PendingSearch {
     timer?: ReturnType<typeof setTimeout>;
 }
 
+interface PendingLegal {
+    resolve: (lm: LegalMoves) => void;
+    reject: (e: Error) => void;
+    timer?: ReturnType<typeof setTimeout>;
+}
+
 type Waiter = { test: (line: string) => boolean; cancel: (e: Error) => void };
 
 export class PlyEngine {
@@ -158,6 +164,8 @@ export class PlyEngine {
     private waiters: Waiter[] = [];
     /** One entry per "go" sent; the engine answers each with one bestmove, in order. */
     private searches: PendingSearch[] = [];
+    /** One entry per "legalmoves" sent, answered in order. */
+    private legalRequests: PendingLegal[] = [];
     private failure: EngineError | null = null;
     private closed = false;
 
@@ -260,13 +268,24 @@ export class PlyEngine {
      * The legal moves and game status for the engine's current position
      * (the last "position" sent). Answers during a search too.
      */
-    async legalMoves(timeoutMs = 5000): Promise<LegalMoves> {
-        const reply = this.waitFor(/^legalmoves /, timeoutMs, "legalmoves");
-        this.send("legalmoves");
-        const line = await reply;
-        const parsed = parseLegalMoves(line);
-        if (!parsed) throw new EngineError(`bad legalmoves line: ${line}`);
-        return parsed;
+    legalMoves(timeoutMs = 5000): Promise<LegalMoves> {
+        if (this.failure) return Promise.reject(this.failure);
+        return new Promise((resolve, reject) => {
+            // Answers come back in the order asked, so each call takes the
+            // oldest unanswered request's place in the queue.
+            const request: PendingLegal = { resolve, reject };
+            request.timer = setTimeout(() => {
+                this.fail(new EngineError(`timeout after ${timeoutMs} ms waiting for legalmoves`));
+            }, timeoutMs);
+            this.legalRequests.push(request);
+            try {
+                this.send("legalmoves");
+            } catch (e) {
+                this.legalRequests = this.legalRequests.filter((r) => r !== request);
+                clearTimeout(request.timer);
+                reject(e as Error);
+            }
+        });
     }
 
     /**
@@ -320,6 +339,14 @@ export class PlyEngine {
             const info = parseInfo(line);
             const current = this.searches[0];
             if (info && current?.onInfo) current.onInfo(info, line);
+        } else if (line.startsWith("legalmoves ")) {
+            const request = this.legalRequests.shift();
+            if (request) {
+                clearTimeout(request.timer);
+                const parsed = parseLegalMoves(line);
+                if (parsed) request.resolve(parsed);
+                else request.reject(new EngineError(`bad legalmoves line: ${line}`));
+            }
         } else if (line.startsWith("bestmove")) {
             const bm = parseBestMove(line);
             const search = this.searches.shift();
@@ -343,6 +370,10 @@ export class PlyEngine {
         for (const s of this.searches.splice(0)) {
             if (s.timer) clearTimeout(s.timer);
             s.reject(error);
+        }
+        for (const r of this.legalRequests.splice(0)) {
+            clearTimeout(r.timer);
+            r.reject(error);
         }
         for (const w of this.waiters.splice(0)) w.cancel(error);
     }
