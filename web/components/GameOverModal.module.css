@@ -1,0 +1,38 @@
+/* The design canvas's GameOverModal. */
+.backdrop { position: fixed; inset: 0; z-index: 30; background: rgba(5, 8, 7, 0.66); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.modal {
+    position: relative;
+    width: min(100%, 400px);
+    padding: 24px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    box-shadow: 0 32px 64px rgba(0, 0, 0, 0.5);
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    color: var(--text);
+}
+.close { position: absolute; top: 12px; right: 12px; width: 40px; height: 40px; border: 0; border-radius: 10px; background: transparent; color: var(--text-2); display: flex; align-items: center; justify-content: center; }
+.kings { display: flex; align-items: flex-end; justify-content: center; gap: 10px; height: 84px; padding-top: 4px; }
+.king { width: 72px; height: 72px; border-radius: 20px; background: var(--surface-1); display: flex; align-items: center; justify-content: center; }
+.king svg { width: 56px; height: 56px; }
+.up { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.down { opacity: 0.55; }
+.down svg { transform: rotate(90deg); }
+.text { display: flex; flex-direction: column; gap: 8px; text-align: center; }
+.tag { font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.win { color: var(--accent); }
+.loss { color: var(--danger); }
+.draw { color: var(--warn, #e9c46a); }
+@media (prefers-color-scheme: light) { .draw { color: #9a6b00; } }
+.title { margin: 0; font-size: 24px; line-height: 30px; font-weight: 700; letter-spacing: -0.01em; }
+.sub { margin: 0; font-size: 14px; line-height: 21px; color: var(--text-2); }
+.chips { display: flex; justify-content: center; gap: 8px; font: 500 12px/16px var(--font-mono); color: var(--text-2); flex-wrap: wrap; }
+.chips span { padding: 6px 10px; border-radius: 8px; background: var(--surface-1); }
+.chips .result { color: var(--text); font-weight: 600; }
+.actions { display: flex; flex-direction: column; gap: 10px; }
+.primary { height: 48px; border: 0; border-radius: 12px; background: var(--accent); color: var(--on-accent, #0b1411); font: 600 15px var(--font-ui); display: flex; align-items: center; justify-content: center; gap: 8px; }
+.secondary { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; }
+.secondary button { height: 44px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-1); color: var(--text); font: 600 13px var(--font-ui); display: flex; align-items: center; justify-content: center; gap: 6px; }
+.secondary button:disabled { opacity: 0.45; }

@@ -18,12 +18,14 @@ import {
     type Outcome,
     type Side,
 } from "@/lib/game";
+import { canExport, copyText, downloadText, gamePgn, pgnFileName } from "@/lib/export";
 import { createPlyEngine, type PlyEngine } from "@/lib/ply-engine";
 import { TIME_CONTROLS, clockGoParams, flagged, newClock, press, startClock, stopClock, type Clock } from "@/lib/clock";
 import { DEFAULT_SETTINGS, MOVE_TIMES_MS, STRENGTHS, depthCap, goParams, settingsText, strengthLabel, type GameSettings } from "@/lib/strength";
 import { addInfo, createThrottle, emptySearch, numberLine, scoreText, speedText, type SearchView } from "@/lib/thinking";
 import Board from "./Board";
 import ClockText from "./ClockText";
+import GameOverModal from "./GameOverModal";
 import MoveList, { MoveNav } from "./MoveList";
 import EvalBar from "./EvalBar";
 import Icon from "./Icon";
@@ -126,6 +128,10 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     // game epoch it was chosen in; null shows the live game. Viewing reads
     // only stored FENs and check flags: nothing is sent to the engine.
     const [browse, setBrowse] = useState<{ epoch: number; ply: number } | null>(null);
+    // When the game began (PGN Date), and whether its game-over modal was closed.
+    const [startedAt, setStartedAt] = useState(() => new Date());
+    const [overClosed, setOverClosed] = useState<number | null>(null);
+    const [copied, setCopied] = useState(false);
     const [timing, setTiming] = useState<Timings>({});
     const [panel, setPanel] = useState<PanelState | null>(null);
     const [pvSan, setPvSan] = useState<{ key: string; pv: string; san: string[] } | null>(null);
@@ -378,12 +384,15 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         const lead = side === "white" ? caps.lead : -caps.lead;
         return lead > 0 ? `+${lead}` : "";
     };
-    const start = () => {
-        const side = nextSide === "random" ? (Math.random() < 0.5 ? "white" : "black") : nextSide;
+    const start = (rematch?: { side: Side; settings: GameSettings }) => {
+        const side = rematch ? rematch.side : nextSide === "random" ? (Math.random() < 0.5 ? "white" : "black") : nextSide;
+        const chosen = rematch ? rematch.settings : draft;
         setFlipped(false);
         setNewOpen(false);
-        setSettings(draft);
-        const tc = TIME_CONTROLS.find((t) => t.id === draft.clock)?.tc;
+        setSettings(chosen);
+        setStartedAt(new Date());
+        setOverClosed(null);
+        const tc = TIME_CONTROLS.find((t) => t.id === chosen.clock)?.tc;
         updateClock(() => (tc ? newClock(tc) : null));
         setPanel(null);
         live.current = null;
@@ -411,6 +420,13 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         <ThinkingPanel view={view} line={lineTokens} thinking={thinkingNow && !!shown?.thinking} nowMs={shown?.nowMs ?? 0} compact={compact} />
     );
     const shownPly = viewPly ?? game.moves.length;
+    const exportPgn = () => downloadText(gamePgn(game, settings, startedAt), pgnFileName(startedAt));
+    const copyPgn = async () => {
+        if (await copyText(gamePgn(game, settings, startedAt))) {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+        }
+    };
     const moveList = (maxRows?: number) => (
         <>
             <MoveList
@@ -421,6 +437,16 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                 onSelect={(i) => goTo(i + 1)}
             />
             <MoveNav ply={shownPly} total={game.moves.length} onGo={goTo} live={viewPly === null} onBackToGame={() => setBrowse(null)} />
+            <div className={styles.exportRow}>
+                <button type="button" onClick={copyPgn} disabled={!game.moves.length || !canExport(game)}>
+                    <Icon name="copy" size={16} />
+                    {copied ? "Copied" : "Copy PGN"}
+                </button>
+                <button type="button" onClick={exportPgn} disabled={!game.moves.length || !canExport(game)}>
+                    <Icon name="download" size={16} />
+                    Download
+                </button>
+            </div>
         </>
     );
     const controls = [
@@ -568,6 +594,24 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                 </>
             )}
 
+            {o && overClosed !== game.epoch && !newOpen && (
+                <GameOverModal
+                    outcome={o}
+                    humanSide={game.humanSide}
+                    plies={game.moves.length}
+                    lastSan={game.san[game.moves.length - 1] ?? null}
+                    toMove={sideToMove(game)}
+                    strength={strengthLabel(settings.strength)}
+                    onRematch={() => start({ side: game.humanSide, settings })}
+                    onNewGame={() => {
+                        setDraft(settings);
+                        setNewOpen(true);
+                    }}
+                    onExport={exportPgn}
+                    exportReady={canExport(game)}
+                    onClose={() => setOverClosed(game.epoch)}
+                />
+            )}
             {newOpen && (
                 <div className={styles.backdrop} onClick={() => setNewOpen(false)}>
                     <div
@@ -612,7 +656,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                             <button type="button" onClick={() => setNewOpen(false)}>
                                 Cancel
                             </button>
-                            <button type="button" className={styles.primary} onClick={start}>
+                            <button type="button" className={styles.primary} onClick={() => start()}>
                                 Start
                             </button>
                         </div>

@@ -402,6 +402,38 @@ describe("Play", () => {
         }
     });
 
+    it("game over: the canvas's modal with the result, then Rematch with the same side and settings", async () => {
+        const { worker, sq } = setup(script({ "position startpos moves e2e4": { status: "checkmate", check: true, fen: AFTER_E4, moves: [] } }));
+        await settle();
+        await userEvent.click(sq("e2"));
+        await userEvent.click(sq("e4"));
+        await settle();
+        const dialog = screen.getByRole("dialog", { name: "Checkmate." });
+        expect(dialog.textContent).toContain("You win");
+        expect(dialog.textContent).toContain("You mated Ply with e4 on move 1.");
+        expect(dialog.textContent).toContain("1–0");
+        expect(dialog.textContent).toContain("Ply · Medium");
+        expect(screen.getByRole("button", { name: "Export PGN" })).toHaveProperty("disabled", false);
+        const sent = worker.sent.length;
+        await userEvent.click(screen.getByRole("button", { name: "Rematch" }));
+        await settle();
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(worker.sent.slice(sent)).toEqual(["position startpos", "legalmoves"]);
+        expect(screen.getByText(/Medium · 1.5 s per move · You play White/)).toBeTruthy();
+    });
+
+    it("the modal closes and the result stays; resignation and time have their own words", async () => {
+        setup();
+        await settle();
+        await userEvent.click(screen.getByRole("button", { name: "Resign" }));
+        expect(screen.getByRole("dialog", { name: "You resigned." }).textContent).toContain("Ply wins by resignation on move 1.");
+        expect(screen.getByRole("dialog").textContent).toContain("1 move");
+        expect(screen.getByRole("dialog").textContent).not.toContain("1 moves");
+        await userEvent.click(screen.getByRole("button", { name: "Close" }));
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(screen.getByRole("status").textContent).toBe("Ply wins by resignation (0-1).");
+    });
+
     it("resign ends the game", async () => {
         setup();
         await settle();
