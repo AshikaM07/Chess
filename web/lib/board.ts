@@ -29,6 +29,7 @@ export function placement(fen: string): Map<Square, PieceCode> {
         let file = 0;
         for (const ch of row) {
             if (/\d/.test(ch)) file += Number(ch);
+            else if (!/[pnbrqkPNBRQK]/.test(ch)) file++;  // not a piece: skipped (a bad FEN never crashes the board)
             else {
                 out.set(`${FILES[file]}${8 - i}`, ch as PieceCode);
                 file++;

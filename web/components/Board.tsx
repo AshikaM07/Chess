@@ -31,6 +31,8 @@ export interface BoardProps {
     lastMove?: string | null;
     /** The side to move is in check. */
     check?: boolean;
+    /** An arrow over the board (Ply's best move while analysing), as UCI. */
+    arrow?: string | null;
     onMove: (uci: string) => void;
 }
 
@@ -52,7 +54,7 @@ const DRAG_START = 4;
  * reports a move from the legal moves it was given. Moves are made by
  * tapping (a piece, then a target) or by dragging; promotions open a picker.
  */
-export default function Board({ fen, legalMoves, orientation, interactive, lastMove = null, check = false, onMove }: BoardProps) {
+export default function Board({ fen, legalMoves, orientation, interactive, lastMove = null, check = false, arrow = null, onMove }: BoardProps) {
     const pieces = useMemo(() => placement(fen), [fen]);
     const checkSquare = check ? kingSquare(pieces, sideToMoveOf(fen)) : null;
     const lastFrom = lastMove?.slice(0, 2);
@@ -260,6 +262,7 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
             onPointerCancel={onPointerCancel}
         >
             {squares}
+            {arrow && <Arrow uci={arrow} orientation={orientation} />}
             <div className={styles.visuallyHidden} aria-live="polite" data-testid="announcer">
                 {announcement}
             </div>
@@ -280,5 +283,23 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
                 />
             )}
         </div>
+    );
+}
+
+/** An arrow from one square's centre to another's (design canvas: Ply's best move in Analysis). */
+function Arrow({ uci, orientation }: { uci: string; orientation: Side }) {
+    const a = screenOf(uci.slice(0, 2), orientation);
+    const b = screenOf(uci.slice(2, 4), orientation);
+    const [x1, y1, x2, y2] = [a.col * 100 + 50, a.row * 100 + 50, b.col * 100 + 50, b.row * 100 + 50];
+    const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+    const [ux, uy] = [(x2 - x1) / len, (y2 - y1) / len];
+    const head = 34;
+    const [bx, by] = [x2 - ux * head, y2 - uy * head];
+    const [px, py] = [-uy * 20, ux * 20];
+    return (
+        <svg className={styles.arrow} viewBox="0 0 800 800" aria-hidden="true" data-testid="best-move-arrow" data-move={uci}>
+            <path d={`M${x1} ${y1}L${bx.toFixed(1)} ${by.toFixed(1)}`} strokeWidth={18} strokeLinecap="round" fill="none" />
+            <path d={`M${x2} ${y2}L${(bx + px).toFixed(1)} ${(by + py).toFixed(1)}L${(bx - px).toFixed(1)} ${(by - py).toFixed(1)}Z`} strokeWidth={4} strokeLinejoin="round" />
+        </svg>
     );
 }

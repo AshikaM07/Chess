@@ -86,6 +86,7 @@ export function MoveNav({
     onGo,
     live,
     onBackToGame,
+    label,
 }: {
     /** The position shown: plies played to reach it. */
     ply: number;
@@ -94,6 +95,8 @@ export function MoveNav({
     /** Whether the live position is shown; when false a "Back to game" button appears. */
     live?: boolean;
     onBackToGame?: () => void;
+    /** What the middle says instead of "Move N of M" (Analysis on a phone: "12… Qd7"). */
+    label?: string;
 }) {
     return (
         <div className={styles.nav} aria-label="Move navigation">
@@ -104,7 +107,7 @@ export function MoveNav({
                 <Icon name="chevL" size={20} />
             </button>
             <span className={styles.where} aria-live="polite">
-                {total ? `Move ${ply} of ${total}` : "Start position"}
+                {label ?? (total ? `Move ${ply} of ${total}` : "Start position")}
             </span>
             {live === false && onBackToGame ? (
                 <button type="button" className={styles.back} onClick={onBackToGame}>

@@ -172,3 +172,7 @@
 @media (prefers-reduced-motion: reduce) {
     .board * { transition: none !important; animation: none !important; }
 }
+
+/* Ply's best move in Analysis. */
+.arrow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
+.arrow path { stroke: rgba(139, 211, 174, 0.85); fill: rgba(139, 211, 174, 0.85); }

@@ -452,6 +452,8 @@ describe("Play", () => {
         });
         const games = await listGames();
         expect(games.length).toBe(before + 1);
+        await userEvent.click(screen.getByRole("button", { name: "Analyse" }));
+        expect(pushed).toEqual([`/analysis/#game=${games[0]!.id}`]);
         expect(games[0]).toMatchObject({ result: "1-0", reason: "checkmate", yours: "win", strength: "Medium", plies: 1 });
         expect(games[0]!.pgn).toContain("1. e4 1-0");
     });

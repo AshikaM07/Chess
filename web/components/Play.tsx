@@ -410,12 +410,16 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     // Every finished game is saved on this device (Saved games), once its
     // SAN is all back from the engine.
     const savedEpoch = useRef<number | null>(null);
+    const [savedId, setSavedId] = useState<{ epoch: number; id: string } | null>(null);
     useEffect(() => {
         if (savedEpoch.current === game.epoch) return;
         const rec = savedRecord(game, settings, startedAt);
         if (!rec) return;
         savedEpoch.current = game.epoch;
-        saveGame(rec).catch((e: Error) => console.warn("Ply: couldn't save the game:", e.message));
+        const { epoch } = game;
+        saveGame(rec)
+            .then(() => setSavedId({ epoch, id: rec.id }))
+            .catch((e: Error) => console.warn("Ply: couldn't save the game:", e.message));
     }, [game, settings, startedAt]);
 
     const humanMove = (uci: string) => {
@@ -686,6 +690,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                     onNewGame={() => router.push("/")}
                     onExport={exportPgn}
                     exportReady={canExport(game)}
+                    onAnalyse={savedId?.epoch === game.epoch ? () => router.push(`/analysis/#game=${savedId.id}`) : undefined}
                     onClose={() => setOverClosed(game.epoch)}
                 />
             )}
