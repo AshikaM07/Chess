@@ -5265,3 +5265,94 @@ as White and as Black,** with dragging, promotion, Undo and resignation.
 Clock games are not yet checked on the phone (planned: 3+2 on Hard in
 Weeks 8–9). (The airplane-mode and installability boxes come with
 the PWA in Weeks 12–13.)
+
+## 2026-12-06 — Phase 3, Weeks 8–9: move list, PGN, saved games — and every page built to the design canvas
+
+**Engine: `fromsan`** (non-UCI). It converts SAN as written in a PGN to
+UCI by matching it against the engine's own SAN for every legal move.
+- **Leniency:** + # ! ? and "e.p." are ignored; 0-0 is read as O-O and
+  e8Q as e8=Q; over-specified moves (Ng1f3) and moves without "x" are
+  accepted.
+- **Errors:** an under-specified move that fits two pieces is
+  "ambiguous", and the reply says which move failed.
+- **Tests:** 6 gtests, including a round trip with `san`, and an answer
+  during a search. Native tests: 122/122. Bench: 289,924.
+
+**PGN: our own reader and writer** (`web/lib/pgn.ts`).
+- **What the reader skips:** comments, nested variations, NAGs,
+  annotation marks and `%` lines.
+- **What it reads:** glued and black move numbers, several games in one
+  text, FEN starts, a BOM and CRLF line endings.
+- **Errors** carry a line and column; move errors name the side and the
+  move number.
+
+**Test corpus** (`web/test/pgn-corpus/`, 2.2 MB, README with sources,
+licences and sampling):
+- **Lichess, CC0:** 2,000 games sampled at random from all 121,332 games
+  of January 2013, by a script. The 17.8 MB download stays in
+  `chess-data`. The Lichess files are pzstd-framed: Node's streaming
+  zstd stops at the first skippable frame, so the script walks the
+  frames itself.
+- **Our own games:** 200 of 69,726.
+- **Tricky cases:** 5 hand-written games.
+
+| Prediction | Result |
+|---|---|
+| Corpus: 0 differences from chess.js, every game round-trips | **0 differences, 2,200/2,200 round trips**: 2,000 Lichess games (133,526 moves) and 200 of ours (22,164 moves) |
+| `fromsan` read-back of the 60 seeded games | 0 differences |
+| 1,000 games parsed and checked in under 2 s on the laptop | **2,000 games in 578 ms** (CI); phone: not yet measured |
+| A save under 50 ms; 500 saved games listed in under 300 ms on the phone | Save: **0.2–0.3 ms median** (laptop, Edge). Listing 500 at once took **~780 ms after the page was ready, on the laptop: missed**, because of 500 small boards. Now the newest 40 show, with "Show more": **~54 ms**. Phone: not yet measured |
+| Stepping through moves sends no engine command | **Confirmed by tests**: the command count is unchanged, and a running search isn't stopped |
+| Play page first-load JS grows by under 15 KB | **+9.8 KB** (189.8 → 199.6 KB gzipped) |
+| Bench unchanged | 289,924 |
+
+**Built, by commit:**
+- the move list and viewing past positions;
+- PGN export and the game-over modal;
+- the IndexedDB store, with finished games saved automatically;
+- Home, with the routes, nav rail, phone menu and resuming the game in
+  progress;
+- Saved games;
+- Analysis (import, viewer, Ply's analysis with a 15 s cap, best-move
+  arrow, keys);
+- Settings, applied on every page with a pre-paint script;
+- the engine loading and error screens.
+
+All of it is per the canvas. CI tests: 176+ web, 122 native.
+
+**Browser checks (headless Edge, static export):**
+- Home on the phone and desktop.
+- The game-over modal.
+- Settings.
+- Analysis with a real Lichess game: validated (30 half-moves), opened,
+  analysed (depth 20, a SAN line, the arrow), on the phone and desktop.
+
+Problems along the way, all fixed:
+- **Resuming lost the game:** a freshly opened Play saved its blank
+  starting game over the one it was about to resume. Found by a test;
+  saving now waits until Play has finished opening.
+- **Saved-game ids didn't sort by time:** base-36 timestamps of
+  different lengths compare wrongly as strings. Found by a test; ids are
+  now padded.
+- **Desktop pages grew taller than the window** with a long move list.
+  The side column now fits the window and the move list scrolls.
+- **Tests checked hrefs with a trailing slash:** Next's `Link` drops it
+  in jsdom, though the export keeps it (`trailingSlash`).
+- **A malformed FEN crashed the board.** The cause was a bad FEN in my
+  test fake, but `placement()` now skips anything that isn't a piece
+  letter, so a bad FEN can never crash a page.
+- **My own fixture and test mistakes, caught by the tests:**
+  - a "tricky" game castled through a square a pawn attacked;
+  - two expected columns were off by one;
+  - a `%` escape line not at column 1 (correctly rejected by the
+    reader);
+  - a backslash lost from a test string.
+- **The corpus push dropped once** ("remote end hung up"); it went
+  through with a larger HTTP buffer.
+
+Still to check on the phone (Weeks 8–9 phone check):
+- the user's 3+2 game on Hard;
+- PGN import speed;
+- the saved list;
+- Analysis;
+- Settings in light mode.

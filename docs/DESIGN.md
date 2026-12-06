@@ -2531,3 +2531,23 @@ rail on a desktop. Both link Play, Saved games, Import PGN and About.
   counts them) and stays smooth while Ply thinks.
 - **Size:** first-load JS on the Play page grows by under 15 KB gzipped.
 - **Bench:** unchanged at 289,924. `fromsan` isn't on the search path.
+
+**Scope change during Weeks 8-9 (the user's instruction: "design every
+page like this", pointing at the canvas).** Besides the planned move
+list, PGN, saved games and import, every page now follows the canvas:
+- Home: New game, and Continue game for the game in progress, which is
+  now kept on the device and resumed;
+- Play at `/play/`;
+- Analysis, with Ply analysing each viewed position for at most 15 s and
+  a best-move arrow (the plan's "view only" was superseded by the
+  canvas);
+- Settings, applied on every page;
+- the game-over modal;
+- the engine loading and error screens;
+- the nav rail on desktop, and a back arrow plus a menu on the phone.
+
+**Not built:** the install and offline banners and the "Works offline"
+labels wait for the PWA (Weeks 12-13). "Why?", Sounds and "Play like a
+human" are shown as Coming soon, as on the canvas. The canvas's
+loading-progress percentages aren't shown: the app can't measure them,
+so the bar is indeterminate.
