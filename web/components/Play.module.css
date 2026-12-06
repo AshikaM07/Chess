@@ -84,7 +84,7 @@
 .aside .header { padding: 0; min-height: 64px; }
 .aside .title { font-size: 20px; line-height: 26px; }
 .aside .config { font-size: 13px; line-height: 18px; }
-.movesBox { flex: 1; min-height: 120px; padding: 16px; background: var(--surface-1); border: 1px solid var(--line); border-radius: 16px; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
+.movesBox { flex: 1; gap: 10px !important; min-height: 120px; padding: 16px; background: var(--surface-1); border: 1px solid var(--line); border-radius: 16px; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
 .label { font-size: 11px; line-height: 14px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
 .controlGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .controlGrid button {

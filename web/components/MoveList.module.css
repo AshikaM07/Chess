@@ -1,0 +1,34 @@
+/* The design canvas's MoveList: numbered rows, the current move lit. */
+.list { display: flex; flex-direction: column; font: 500 14px/1 var(--font-mono); }
+.row { display: grid; grid-template-columns: 3em 1fr 1fr; align-items: center; height: 32px; border-radius: 8px; padding: 0 6px; }
+.row:nth-child(even) { background: var(--zebra, rgba(255, 255, 255, 0.025)); }
+@media (prefers-color-scheme: light) { .row:nth-child(even) { background: rgba(20, 25, 23, 0.03); } }
+.no { color: var(--text-3); font-weight: 400; }
+.move {
+    height: 26px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    justify-self: start;
+    min-width: 4.5em;
+}
+.move:hover { background: var(--surface-2); }
+.move:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.current { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.pending { color: var(--accent); animation: dot 1.2s infinite; padding: 0 8px; }
+@keyframes dot { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .pending { animation: none; } }
+.earlier { align-self: flex-start; margin: 0 0 4px 6px; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); font: 500 12px var(--font-ui); cursor: pointer; }
+.empty { margin: 0; color: var(--text-3); font: 13px var(--font-ui); padding: 4px 6px; }
+
+/* First / previous / next / last, and where you are. */
+.nav { display: flex; align-items: center; gap: 6px; }
+.nav button { width: 44px; height: 40px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-1); color: var(--text); display: flex; align-items: center; justify-content: center; }
+.nav button:disabled { opacity: 0.35; }
+.where { flex: 1; text-align: center; font: 500 12px var(--font-ui); color: var(--text-3); }
+.back { width: auto !important; padding: 0 12px; gap: 6px; font: 600 13px var(--font-ui); color: var(--accent) !important; border-color: var(--accent) !important; background: var(--accent-soft) !important; }

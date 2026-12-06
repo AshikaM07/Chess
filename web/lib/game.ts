@@ -18,6 +18,8 @@ export interface GameState {
     legal: LegalMoves | null;
     /** fens[ply]: the engine's FEN for the position after `ply` moves, once answered. */
     fens: string[];
+    /** checks[ply]: whether the side to move was in check there (for viewing past positions). */
+    checks: boolean[];
     /** san[i]: move i in SAN, from the engine ("san"), once answered. */
     san: string[];
     resigned: Side | null;
@@ -53,7 +55,7 @@ export interface Outcome {
 export const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 export function newGame(humanSide: Side = "white", epoch = 0): GameState {
-    return { epoch, humanSide, moves: [], legal: null, fens: [START_FEN], san: [], resigned: null, flagged: null };
+    return { epoch, humanSide, moves: [], legal: null, fens: [START_FEN], checks: [false], san: [], resigned: null, flagged: null };
 }
 
 export const other = (s: Side): Side => (s === "white" ? "black" : "white");
@@ -118,7 +120,7 @@ export function gameReducer(g: GameState, a: GameAction): GameState {
             return newGame(a.humanSide, g.epoch + 1);
         case "legal":
             if (a.epoch !== g.epoch || a.ply !== g.moves.length) return g;  // stale
-            return { ...g, legal: a.legal, fens: [...g.fens.slice(0, a.ply), a.legal.fen] };
+            return { ...g, legal: a.legal, fens: [...g.fens.slice(0, a.ply), a.legal.fen], checks: [...g.checks.slice(0, a.ply), a.legal.check] };
         case "move":
             if (a.epoch !== undefined && a.epoch !== g.epoch) return g;
             if (a.ply !== undefined && a.ply !== g.moves.length) return g;
@@ -140,7 +142,7 @@ export function gameReducer(g: GameState, a: GameAction): GameState {
                 moves.pop();
                 if (mover === g.humanSide) break;
             }
-            return { ...g, epoch: g.epoch + 1, moves, legal: null, fens: g.fens.slice(0, moves.length + 1), san: g.san.slice(0, moves.length) };
+            return { ...g, epoch: g.epoch + 1, moves, legal: null, fens: g.fens.slice(0, moves.length + 1), checks: g.checks.slice(0, moves.length + 1), san: g.san.slice(0, moves.length) };
         }
         case "resign":
             if (outcome(g)) return g;

@@ -254,6 +254,69 @@ describe("Play", () => {
         expect(screen.getByTestId("best-line").textContent).toBe("1…e52.Nf3Nc6");
     });
 
+    async function playE4E5(worker: ScriptedWorker, sq: (s: string) => HTMLElement) {
+        await settle();
+        await userEvent.click(sq("e2"));
+        await userEvent.click(sq("e4"));
+        await settle();
+        await act(async () => worker.release());
+        await settle();
+        await userEvent.click(screen.getByRole("tab", { name: "Moves" }));
+    }
+
+    it("viewing a past move shows its position, takes no moves, and sends nothing to the engine", async () => {
+        const { worker, sq } = setup();
+        await playE4E5(worker, sq);
+        const sent = worker.sent.length;
+        await userEvent.click(screen.getByRole("button", { name: "Move 1 for White: e4" }));
+        expect(worker.sent.length).toBe(sent);
+        expect(sq("e4").querySelector("[data-piece]")?.getAttribute("data-piece")).toBe("wP");
+        expect(sq("e5").querySelector("[data-piece]")).toBeNull();  // Black hasn't replied yet in that position
+        expect(sq("e2").getAttribute("aria-label")).toContain("last move");
+        expect(screen.getByText("Move 1 of 2")).toBeTruthy();
+        await userEvent.click(sq("g1"));
+        expect(sq("g1").classList).not.toContain("selected");
+        await userEvent.click(screen.getByRole("button", { name: "First position" }));
+        expect(sq("e2").querySelector("[data-piece]")?.getAttribute("data-piece")).toBe("wP");
+        expect(worker.sent.length).toBe(sent);
+        await userEvent.click(screen.getByRole("button", { name: "Back to game" }));
+        expect(sq("e5").querySelector("[data-piece]")?.getAttribute("data-piece")).toBe("bP");
+        expect(screen.getByText("Move 2 of 2")).toBeTruthy();
+    });
+
+    it("looking back while Ply thinks doesn't disturb the search; its move arrives, the view stays", async () => {
+        const { worker, sq } = setup();
+        await settle();
+        await userEvent.click(sq("e2"));
+        await userEvent.click(sq("e4"));
+        await settle();
+        await userEvent.click(screen.getByRole("tab", { name: "Moves" }));
+        await userEvent.click(screen.getByRole("button", { name: "First position" }));
+        expect(worker.isSearching).toBe(true);
+        expect(worker.sent).not.toContain("stop");
+        await act(async () => worker.release());
+        await settle();
+        expect(screen.getByRole("button", { name: "Move 1 for Black: e5" })).toBeTruthy();
+        expect(screen.getByText("Move 0 of 2")).toBeTruthy();
+        expect(sq("e2").querySelector("[data-piece]")?.getAttribute("data-piece")).toBe("wP");  // still the start position
+    });
+
+    it("arrow keys, Home and End step through the moves (not while the board has focus)", async () => {
+        const { worker, sq } = setup();
+        await playE4E5(worker, sq);
+        await userEvent.keyboard("{ArrowLeft}");
+        expect(screen.getByText("Move 1 of 2")).toBeTruthy();
+        await userEvent.keyboard("{Home}");
+        expect(screen.getByText("Move 0 of 2")).toBeTruthy();
+        await userEvent.keyboard("{ArrowRight}");
+        expect(screen.getByText("Move 1 of 2")).toBeTruthy();
+        await userEvent.keyboard("{End}");
+        expect(screen.getByText("Move 2 of 2")).toBeTruthy();
+        sq("e2").focus();
+        await userEvent.keyboard("{ArrowLeft}");  // the board's own square focus, not move stepping
+        expect(screen.getByText("Move 2 of 2")).toBeTruthy();
+    });
+
     it("the Moves tab lists the game in SAN from the engine", async () => {
         const { worker, sq } = setup();
         await settle();
@@ -264,6 +327,7 @@ describe("Play", () => {
         await settle();
         await userEvent.click(screen.getByRole("tab", { name: "Moves" }));
         expect(screen.getByTestId("move-list").textContent).toBe("1.e4e5");
+        expect(screen.getByRole("button", { name: "Move 1 for White: e4" })).toBeTruthy();
     });
 
     it("Hide turns the thinking off and is remembered", async () => {

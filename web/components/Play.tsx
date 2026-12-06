@@ -24,6 +24,7 @@ import { DEFAULT_SETTINGS, MOVE_TIMES_MS, STRENGTHS, depthCap, goParams, setting
 import { addInfo, createThrottle, emptySearch, numberLine, scoreText, speedText, type SearchView } from "@/lib/thinking";
 import Board from "./Board";
 import ClockText from "./ClockText";
+import MoveList, { MoveNav } from "./MoveList";
 import EvalBar from "./EvalBar";
 import Icon from "./Icon";
 import PlayerBar from "./PlayerBar";
@@ -121,6 +122,10 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     const [flipped, setFlipped] = useState(false);
     const [tab, setTab] = useState<"thinking" | "moves">("thinking");
     const [newOpen, setNewOpen] = useState(false);
+    // A past position being looked at (plies from the start), tied to the
+    // game epoch it was chosen in; null shows the live game. Viewing reads
+    // only stored FENs and check flags: nothing is sent to the engine.
+    const [browse, setBrowse] = useState<{ epoch: number; ply: number } | null>(null);
     const [timing, setTiming] = useState<Timings>({});
     const [panel, setPanel] = useState<PanelState | null>(null);
     const [pvSan, setPvSan] = useState<{ key: string; pv: string; san: string[] } | null>(null);
@@ -319,6 +324,36 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         return () => clearInterval(watch);
     }, [clock?.running, updateClock]);
 
+    // ← → Home End step through the moves, except where the keys already
+    // mean something: on the board (square focus) and in form fields.
+    const movesRef = useRef(game.moves.length);
+    const epochRef = useRef(game.epoch);
+    useEffect(() => {
+        movesRef.current = game.moves.length;
+        epochRef.current = game.epoch;
+    });
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            const t = e.target as HTMLElement | null;
+            if (t?.closest('[role="group"][aria-label^="Chess board"], input, select, textarea, [role="dialog"]')) return;
+            const total = movesRef.current;
+            const step = (f: (ply: number) => number) => {
+                e.preventDefault();
+                setBrowse((v) => {
+                    const cur = v && v.epoch === epochRef.current && v.ply < total ? v.ply : total;
+                    const next = Math.max(0, Math.min(total, f(cur)));
+                    return next >= total ? null : { epoch: epochRef.current, ply: next };
+                });
+            };
+            if (e.key === "ArrowLeft") step((p) => p - 1);
+            else if (e.key === "ArrowRight") step((p) => p + 1);
+            else if (e.key === "Home") step(() => 0);
+            else if (e.key === "End") step(() => total);
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, []);
+
     const humanMove = (uci: string) => {
         if (!pressClock()) return;
         const { epoch } = game;
@@ -331,7 +366,9 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     };
 
     const o = outcome(game);
-    const fen = displayFen(game);
+    const viewPly = browse && browse.epoch === game.epoch && browse.ply < game.moves.length ? browse.ply : null;
+    const fen = viewPly !== null ? (game.fens[viewPly] ?? displayFen(game)) : displayFen(game);
+    const goTo = (ply: number) => setBrowse(ply >= game.moves.length ? null : { epoch: game.epoch, ply: Math.max(0, ply) });
     const orientation = flipped ? other(game.humanSide) : game.humanSide;
     const thinkingNow = !!engine && engineToMove(game);
     const caps = capturedPieces(fen);
@@ -373,17 +410,18 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     const thinkingPanel = (compact: boolean) => (
         <ThinkingPanel view={view} line={lineTokens} thinking={thinkingNow && !!shown?.thinking} nowMs={shown?.nowMs ?? 0} compact={compact} />
     );
-    const moveList = (
-        <ol className={styles.moves} aria-label="Moves" data-testid="move-list">
-            {Array.from({ length: Math.ceil(game.moves.length / 2) }, (_, i) => (
-                <li key={i}>
-                    <span className={styles.moveNo}>{i + 1}.</span>
-                    <span>{game.san[2 * i] ?? game.moves[2 * i]}</span>
-                    <span>{game.moves[2 * i + 1] ? (game.san[2 * i + 1] ?? game.moves[2 * i + 1]) : ""}</span>
-                </li>
-            ))}
-            {!game.moves.length && <li className={styles.empty}>No moves yet.</li>}
-        </ol>
+    const shownPly = viewPly ?? game.moves.length;
+    const moveList = (maxRows?: number) => (
+        <>
+            <MoveList
+                moves={game.moves.map((m, i) => game.san[i] ?? m)}
+                current={shownPly - 1}
+                pending={thinkingNow && viewPly === null}
+                maxRows={maxRows}
+                onSelect={(i) => goTo(i + 1)}
+            />
+            <MoveNav ply={shownPly} total={game.moves.length} onGo={goTo} live={viewPly === null} onBackToGame={() => setBrowse(null)} />
+        </>
     );
     const controls = [
         // No takebacks in a clock game.
@@ -426,11 +464,11 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     const board = (
         <Board
             fen={fen}
-            legalMoves={engine && humanToMove(game) ? game.legal!.moves : []}
+            legalMoves={viewPly === null && engine && humanToMove(game) ? game.legal!.moves : []}
             orientation={orientation}
-            interactive={!!engine && humanToMove(game)}
-            lastMove={game.moves.at(-1) ?? null}
-            check={game.legal?.check ?? false}
+            interactive={viewPly === null && !!engine && humanToMove(game)}
+            lastMove={viewPly !== null ? (game.moves[viewPly - 1] ?? null) : (game.moves.at(-1) ?? null)}
+            check={viewPly !== null ? (game.checks[viewPly] ?? false) : (game.legal?.check ?? false)}
             onMove={humanMove}
         />
     );
@@ -494,7 +532,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                         {showThinking && thinkingPanel(false)}
                         <section className={styles.movesBox} aria-label="Moves">
                             <span className={styles.label}>Moves</span>
-                            {moveList}
+                            {moveList(7)}
                         </section>
                         {controlBar}
                         <Timing timing={timing} />
@@ -522,7 +560,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                             </button>
                         </div>
                         <div className={styles.sheetBody}>
-                            {tab === "thinking" ? (showThinking ? thinkingPanel(true) : <p className={styles.empty}>Ply&apos;s thinking is hidden.</p>) : moveList}
+                            {tab === "thinking" ? (showThinking ? thinkingPanel(true) : <p className={styles.empty}>Ply&apos;s thinking is hidden.</p>) : moveList(3)}
                         </div>
                         {controlBar}
                         <Timing timing={timing} />
