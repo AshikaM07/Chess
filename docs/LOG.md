@@ -5357,6 +5357,23 @@ Still to check on the phone (Weeks 8–9 phone check):
 - Analysis;
 - Settings in light mode.
 
+**Phone check of the Weeks 8–9 build (2026-12-06, Galaxy A05s, the user's
+report): everything worked.**
+- **A 3+2 clock game on Hard, as Black,** played to the end with correct
+  clocks. **This closes the open "clock game: not yet checked on phone"
+  item** from Weeks 6–7.
+- **Continue game:** leaving mid-game and coming back resumed the game
+  and both clocks.
+- **Saved games:** the finished game was saved automatically, and open,
+  export and delete worked.
+- **Import PGN:** a Lichess PGN imported.
+- **Analysis:** Ply's best-move arrow and score showed.
+- **Settings:** light mode and the board colours applied on every page.
+- **Not measured on the phone:** PGN import speed and the time to list
+  the saved games. The user reported no timings, so those two
+  predictions stay "phone: not yet measured". The Weeks 10–11
+  measurements under phone-like throttling are meant to cover them.
+
 **A flaky test, found on CI (two of eight runs, commits 3429fb5 and
 f66697d):** "a clock that runs out loses on time". Since Home starts
 games through an IndexedDB request, the test's game can start later on a
