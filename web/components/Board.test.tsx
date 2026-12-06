@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { START_FEN } from "@/lib/game";
 import Board, { type BoardProps } from "./Board";
 
@@ -57,5 +58,78 @@ describe("Board (static)", () => {
         rerender(<Board {...props({ orientation: "black" })} />);
         expect([label(container, "h8", "file"), label(container, "h8", "rank")]).toEqual(["h", "8"]);
         expect(label(container, "a8", "file")).toBe("a");
+    });
+});
+
+const START_MOVES = ["a2a3", "a2a4", "b2b3", "b2b4", "e2e3", "e2e4", "g1f3", "g1h3", "b1a3", "b1c3"];
+
+describe("Board (tap-to-move)", () => {
+    it("tap a piece, then a target: reports the move", async () => {
+        const onMove = vi.fn();
+        const { container } = render(<Board {...props({ legalMoves: START_MOVES, interactive: true, onMove })} />);
+        await userEvent.click(sq(container, "e2"));
+        expect(sq(container, "e2").classList).toContain("selected");
+        expect(sq(container, "e3").classList).toContain("target");
+        expect(sq(container, "e4").classList).toContain("target");
+        expect(sq(container, "d4").classList).not.toContain("target");
+        await userEvent.click(sq(container, "e4"));
+        expect(onMove).toHaveBeenCalledWith("e2e4");
+        expect(sq(container, "e2").classList).not.toContain("selected");
+    });
+
+    it("an illegal target clears the selection and reports nothing", async () => {
+        const onMove = vi.fn();
+        const { container } = render(<Board {...props({ legalMoves: START_MOVES, interactive: true, onMove })} />);
+        await userEvent.click(sq(container, "e2"));
+        await userEvent.click(sq(container, "e5"));
+        expect(onMove).not.toHaveBeenCalled();
+        expect(container.querySelector(".selected")).toBeNull();
+        expect(container.querySelector(".target")).toBeNull();
+    });
+
+    it("tapping another movable piece switches; tapping the same piece again deselects", async () => {
+        const { container } = render(<Board {...props({ legalMoves: START_MOVES, interactive: true })} />);
+        await userEvent.click(sq(container, "e2"));
+        await userEvent.click(sq(container, "g1"));
+        expect(sq(container, "g1").classList).toContain("selected");
+        expect(sq(container, "f3").classList).toContain("target");
+        expect(sq(container, "e4").classList).not.toContain("target");
+        await userEvent.click(sq(container, "g1"));
+        expect(container.querySelector(".selected")).toBeNull();
+    });
+
+    it("pieces without legal moves (and the opponent's) can't be selected", async () => {
+        const { container } = render(<Board {...props({ legalMoves: START_MOVES, interactive: true })} />);
+        await userEvent.click(sq(container, "d1"));
+        await userEvent.click(sq(container, "e7"));
+        expect(container.querySelector(".selected")).toBeNull();
+        expect(sq(container, "e2").classList).toContain("movable");
+        expect(sq(container, "d1").classList).not.toContain("movable");
+    });
+
+    it("does nothing while not interactive", async () => {
+        const onMove = vi.fn();
+        const { container } = render(<Board {...props({ legalMoves: START_MOVES, interactive: false, onMove })} />);
+        await userEvent.click(sq(container, "e2"));
+        await userEvent.click(sq(container, "e4"));
+        expect(onMove).not.toHaveBeenCalled();
+        expect(container.querySelector(".selected, .movable, .target")).toBeNull();
+    });
+
+    it("marks captures with a ring", async () => {
+        const fen = "rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 2";
+        const { container } = render(<Board {...props({ fen, legalMoves: ["e4e5", "e4d5"], interactive: true })} />);
+        await userEvent.click(sq(container, "e4"));
+        expect(sq(container, "d5").classList).toContain("capture");
+        expect(sq(container, "e5").classList).not.toContain("capture");
+    });
+
+    it("a new position clears the selection", async () => {
+        const { container, rerender } = render(<Board {...props({ legalMoves: START_MOVES, interactive: true })} />);
+        await userEvent.click(sq(container, "e2"));
+        rerender(
+            <Board {...props({ fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1", legalMoves: ["e7e5"], interactive: true })} />,
+        );
+        expect(container.querySelector(".selected")).toBeNull();
     });
 });
