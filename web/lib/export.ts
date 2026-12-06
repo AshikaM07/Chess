@@ -1,5 +1,6 @@
 // A game as PGN, and getting it off the device (DESIGN.md, Weeks 8-9).
-import { outcome, type GameState } from "./game";
+import { displayFen, outcome, type GameState } from "./game";
+import { newGameId, type SavedGame } from "./store";
 import { writePgn } from "./pgn";
 import { strengthLabel, type GameSettings } from "./strength";
 
@@ -67,4 +68,23 @@ export async function copyText(text: string): Promise<boolean> {
     } catch {
         return false;
     }
+}
+
+/** A finished game as a saved-games record (lib/store); null while it's still going or its SAN isn't all back. */
+export function savedRecord(g: GameState, s: GameSettings, startedAt: Date, now = Date.now()): SavedGame | null {
+    const o = outcome(g);
+    if (!o || !canExport(g)) return null;
+    return {
+        id: newGameId(now),
+        savedAt: now,
+        pgn: gamePgn(g, s, startedAt),
+        result: o.result,
+        reason: o.reason,
+        yours: o.winner === null ? "draw" : o.winner === g.humanSide ? "win" : "loss",
+        humanSide: g.humanSide,
+        strength: strengthLabel(s.strength),
+        clock: s.clock,
+        plies: g.moves.length,
+        finalFen: displayFen(g),
+    };
 }

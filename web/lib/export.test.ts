@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { START_FEN, gameReducer, newGame, type GameAction, type GameState } from "./game";
-import { canExport, gamePgn, pgnFileName } from "./export";
+import { canExport, gamePgn, pgnFileName, savedRecord } from "./export";
 import { parsePgn, tag } from "./pgn";
 
 const legal = (g: GameState, moves: string[], status: "ongoing" | "checkmate" = "ongoing"): GameAction => ({
@@ -46,6 +46,13 @@ describe("export", () => {
         expect(text).toContain('[White "You"]\n[Black "Ply (Max)"]\n[Result "*"]\n[TimeControl "180+2"]\n[PlyCount "1"]');
         expect(text).not.toContain("Termination");
         expect(text.trim().endsWith("1. e4 *")).toBe(true);
+    });
+
+    it("a finished game becomes a saved record from your side; a game still going doesn't", () => {
+        const rec = savedRecord(foolsMate(), { strength: "medium", moveTimeMs: 1500, clock: null }, date, 5000)!;
+        expect(rec).toMatchObject({ savedAt: 5000, result: "0-1", reason: "checkmate", yours: "win", humanSide: "black", strength: "Medium", clock: null, plies: 4 });
+        expect(rec.pgn).toContain("Qh4# 0-1");
+        expect(savedRecord(newGame("white"), { strength: "medium", moveTimeMs: 1500, clock: null }, date)).toBeNull();
     });
 
     it("names files by date and time", () => {

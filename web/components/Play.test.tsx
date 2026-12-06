@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "fake-indexeddb/auto";
 // The play loop against a scripted fake engine: what the page sends, and
 // how it reacts to legalmoves answers and bestmoves.
 import { act, cleanup, render, screen } from "@testing-library/react";
@@ -6,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { START_FEN } from "@/lib/game";
 import { PlyEngine, type WorkerLike } from "@/lib/ply-engine";
+import { listGames } from "@/lib/store";
 import Play from "./Play";
 
 type Answer = { status?: string; check?: boolean; fen: string; moves: string[] };
@@ -420,6 +422,22 @@ describe("Play", () => {
         expect(screen.queryByRole("dialog")).toBeNull();
         expect(worker.sent.slice(sent)).toEqual(["position startpos", "legalmoves"]);
         expect(screen.getByText(/Medium · 1.5 s per move · You play White/)).toBeTruthy();
+    });
+
+    it("a finished game is saved on the device, once", async () => {
+        const before = (await listGames()).length;
+        const { sq } = setup(script({ "position startpos moves e2e4": { status: "checkmate", check: true, fen: AFTER_E4, moves: [] } }));
+        await settle();
+        await userEvent.click(sq("e2"));
+        await userEvent.click(sq("e4"));
+        await settle();
+        await act(async () => {
+            await new Promise((r) => setTimeout(r, 50));
+        });
+        const games = await listGames();
+        expect(games.length).toBe(before + 1);
+        expect(games[0]).toMatchObject({ result: "1-0", reason: "checkmate", yours: "win", strength: "Medium", plies: 1 });
+        expect(games[0]!.pgn).toContain("1. e4 1-0");
     });
 
     it("the modal closes and the result stays; resignation and time have their own words", async () => {

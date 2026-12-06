@@ -18,7 +18,8 @@ import {
     type Outcome,
     type Side,
 } from "@/lib/game";
-import { canExport, copyText, downloadText, gamePgn, pgnFileName } from "@/lib/export";
+import { canExport, copyText, downloadText, gamePgn, pgnFileName, savedRecord } from "@/lib/export";
+import { saveGame } from "@/lib/store";
 import { createPlyEngine, type PlyEngine } from "@/lib/ply-engine";
 import { TIME_CONTROLS, clockGoParams, flagged, newClock, press, startClock, stopClock, type Clock } from "@/lib/clock";
 import { DEFAULT_SETTINGS, MOVE_TIMES_MS, STRENGTHS, depthCap, goParams, settingsText, strengthLabel, type GameSettings } from "@/lib/strength";
@@ -359,6 +360,17 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
     }, []);
+
+    // Every finished game is saved on this device (Saved games), once its
+    // SAN is all back from the engine.
+    const savedEpoch = useRef<number | null>(null);
+    useEffect(() => {
+        if (savedEpoch.current === game.epoch) return;
+        const rec = savedRecord(game, settings, startedAt);
+        if (!rec) return;
+        savedEpoch.current = game.epoch;
+        saveGame(rec).catch((e: Error) => console.warn("Ply: couldn't save the game:", e.message));
+    }, [game, settings, startedAt]);
 
     const humanMove = (uci: string) => {
         if (!pressClock()) return;
