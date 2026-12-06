@@ -117,3 +117,23 @@ export function previewFen(fen: string, uci: string): string {
     fields[1] = fields[1] === "w" ? "b" : "w";
     return fields.join(" ");
 }
+
+const VALUE: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+const FULL: Record<string, number> = { p: 8, n: 2, b: 2, r: 2, q: 1 };
+
+/**
+ * Captured pieces and the material lead, counted from the placement alone
+ * (pieces missing from a full set; display only, as in the design's player
+ * bars). byWhite: Black's pieces White has taken, as FEN letters.
+ */
+export function capturedPieces(fen: string): { byWhite: string; byBlack: string; lead: number } {
+    const count: Record<string, number> = {};
+    for (const code of placement(fen).values()) count[code] = (count[code] ?? 0) + 1;
+    const missing = (lower: boolean) =>
+        Object.keys(FULL)
+            .map((k) => (lower ? k : k.toUpperCase()).repeat(Math.max(0, FULL[k]! - (count[lower ? k : k.toUpperCase()] ?? 0))))
+            .join("");
+    const material = (upper: boolean) =>
+        Object.entries(count).reduce((sum, [code, n]) => ((code === code.toUpperCase()) === upper ? sum + VALUE[code.toLowerCase()]! * n : sum), 0);
+    return { byWhite: missing(true), byBlack: missing(false), lead: material(true) - material(false) };
+}

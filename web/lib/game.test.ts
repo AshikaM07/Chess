@@ -164,3 +164,20 @@ describe("engine moves and the board's FEN", () => {
         expect(g.fens).toEqual([START_FEN]);
     });
 });
+
+describe("SAN of the moves played", () => {
+    it("stores the engine's SAN per move, drops stale answers, and undo trims it", () => {
+        let g = newGame("white");
+        g = run(g, legal(g, ["e2e4"]), { type: "move", uci: "e2e4" });
+        g = gameReducer(g, { type: "san", epoch: g.epoch, ply: 0, san: "e4" });
+        expect(g.san).toEqual(["e4"]);
+        expect(gameReducer(g, { type: "san", epoch: g.epoch + 1, ply: 0, san: "x" })).toBe(g);
+        expect(gameReducer(g, { type: "san", epoch: g.epoch, ply: 1, san: "x" })).toBe(g);  // no such move yet
+        g = gameReducer(g, legal(g, ["e7e5"]));
+        g = gameReducer(g, { type: "move", uci: "e7e5" });
+        g = gameReducer(g, { type: "san", epoch: g.epoch, ply: 1, san: "e5" });
+        g = gameReducer(g, legal(g, ["g1f3"]));
+        g = gameReducer(g, { type: "undo" });
+        expect(g.san).toEqual([]);
+    });
+});

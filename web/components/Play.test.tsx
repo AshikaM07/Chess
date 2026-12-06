@@ -16,6 +16,7 @@ class ScriptedWorker implements WorkerLike {
     private onMessage: ((e: { data: unknown }) => void)[] = [];
     private position = "position startpos";
     private searching = false;
+    private sanMap: Record<string, string> = { e2e4: "e4", e7e5: "e5", c7c5: "c5", g1f3: "Nf3", b8c6: "Nc6", f1c4: "Bc4", d2d4: "d4" };
     constructor(private positions: Record<string, Answer & { best?: string }>) {}
 
     postMessage(line: string): void {
@@ -27,6 +28,8 @@ class ScriptedWorker implements WorkerLike {
             if (!a) throw new Error(`no script for ${this.position}`);
             const status = a.status ?? "ongoing";
             this.emit(`legalmoves status ${status} check ${a.check ? "yes" : "no"} fen ${a.fen} moves ${status === "ongoing" ? a.moves.join(" ") : ""}`.trimEnd());
+        } else if (line === "san" || line.startsWith("san ")) {
+            this.emit(["san", ...line.split(" ").slice(1).map((m) => this.sanMap[m] ?? m)].join(" "));
         } else if (line.startsWith("go")) this.searching = true;
         else if (line === "stop" && this.searching) this.release();
     }
@@ -39,6 +42,10 @@ class ScriptedWorker implements WorkerLike {
         if (!this.searching) throw new Error("no search running");
         this.searching = false;
         this.emit(`bestmove ${this.positions[this.position]?.best ?? "0000"}`);
+    }
+    /** The engine prints an info line. */
+    info(line: string): void {
+        this.emit(line);
     }
     get isSearching(): boolean {
         return this.searching;
@@ -92,13 +99,14 @@ describe("Play", () => {
         await userEvent.click(sq("e2"));
         await userEvent.click(sq("e4"));
         await settle();
-        expect(worker.sent.slice(3)).toEqual(["position startpos moves e2e4", "legalmoves", "go movetime 1000"]);
+        // The move's SAN is asked for before the position changes.
+        expect(worker.sent.slice(3)).toEqual(["san e2e4", "position startpos moves e2e4", "legalmoves", "go movetime 1500"]);
         expect(screen.getByRole("status").textContent).toBe("Ply is thinking…");
         expect(sq("e4").querySelector('[data-piece^="w"]')).not.toBeNull();
         expect(sq("e2").getAttribute("aria-label")).toBe("e2, empty, last move");
         await act(async () => worker.release());
         await settle();
-        expect(worker.sent.slice(6)).toEqual(["position startpos moves e2e4 e7e5", "legalmoves"]);
+        expect(worker.sent.slice(7)).toEqual(["san e7e5", "position startpos moves e2e4 e7e5", "legalmoves"]);
         expect(sq("e5").querySelector('[data-piece^="b"]')).not.toBeNull();
         expect(screen.getByRole("status").textContent).toBe("Your move.");
     });
@@ -132,7 +140,7 @@ describe("Play", () => {
         await settle();
         await userEvent.click(screen.getByRole("button", { name: "Undo" }));
         await settle();
-        expect(worker.sent.slice(6)).toEqual(["stop", "position startpos", "legalmoves"]);
+        expect(worker.sent.slice(7, 10)).toEqual(["stop", "position startpos", "legalmoves"]);
         expect(sq("e2").querySelector('[data-piece^="w"]')).not.toBeNull();
         expect(sq("e5").querySelector("[data-piece]")).toBeNull();  // the late bestmove e7e5 was dropped
         expect(screen.getByRole("status").textContent).toBe("Your move.");
@@ -141,11 +149,12 @@ describe("Play", () => {
     it("new game as black: Ply moves first, the board turns round", async () => {
         const { worker, sq, container } = setup();
         await settle();
+        await userEvent.click(screen.getByRole("button", { name: "New" }));
         await userEvent.selectOptions(screen.getByLabelText(/You play/), "black");
         await userEvent.click(screen.getByRole("button", { name: "Start" }));
         await settle();
         expect(container.querySelector("[data-orientation]")?.getAttribute("data-orientation")).toBe("black");
-        expect(worker.sent.slice(-1)).toEqual(["go movetime 1000"]);
+        expect(worker.sent.slice(-1)).toEqual(["go movetime 1500"]);
         await act(async () => worker.release());
         await settle();
         expect(sq("e4").querySelector('[data-piece^="w"]')).not.toBeNull();
@@ -155,11 +164,63 @@ describe("Play", () => {
     it("the time per move setting is used for Ply's searches", async () => {
         const { worker, sq } = setup();
         await settle();
-        await userEvent.selectOptions(screen.getByLabelText(/Ply thinks/), "2000");
+        await userEvent.click(screen.getByRole("button", { name: "New" }));
+        await userEvent.selectOptions(screen.getByLabelText(/Ply thinks/), "5000");
+        await userEvent.click(screen.getByRole("button", { name: "Start" }));
+        await settle();
         await userEvent.click(sq("e2"));
         await userEvent.click(sq("e4"));
         await settle();
-        expect(worker.sent.at(-1)).toBe("go movetime 2000");
+        expect(worker.sent.at(-1)).toBe("go movetime 5000");
+    });
+
+    it("the panel shows Ply's search live: depth, White's score, and the PV in SAN", async () => {
+        const { worker, sq } = setup();
+        await settle();
+        await userEvent.click(sq("e2"));
+        await userEvent.click(sq("e4"));
+        await settle();
+        // Black to move: the engine's +35 for Black is -0.35 for White.
+        await act(async () => {
+            worker.info("info depth 1 score cp 20 nodes 30 nps 30000 time 1 pv e7e5");
+            worker.info("info depth 2 score cp 35 nodes 900 nps 450000 time 2 pv e7e5 g1f3 b8c6");
+            await new Promise((r) => setTimeout(r, 250));  // past the throttle
+        });
+        await settle();
+        const panel = screen.getByTestId("thinking-panel");
+        expect(panel.textContent).toContain("Ply is thinking");
+        expect(screen.getByTestId("score").textContent).toBe("-0.35");
+        expect(screen.getByTestId("best-line").textContent).toBe("1…e52.Nf3Nc6");
+        expect(worker.sent).toContain("san e7e5 g1f3 b8c6");
+        expect(screen.getByRole("meter").getAttribute("aria-valuetext")).toBe("-0.35");
+        await act(async () => worker.release());
+        await settle();
+        expect(screen.getByTestId("thinking-panel").textContent).toContain("Ply’s view");
+    });
+
+    it("the Moves tab lists the game in SAN from the engine", async () => {
+        const { worker, sq } = setup();
+        await settle();
+        await userEvent.click(sq("e2"));
+        await userEvent.click(sq("e4"));
+        await settle();
+        await act(async () => worker.release());
+        await settle();
+        await userEvent.click(screen.getByRole("tab", { name: "Moves" }));
+        expect(screen.getByTestId("move-list").textContent).toBe("1.e4e5");
+    });
+
+    it("Hide turns the thinking off and is remembered", async () => {
+        localStorage.removeItem("ply.showThinking");
+        setup();
+        await settle();
+        expect(screen.queryByTestId("thinking-panel")).not.toBeNull();
+        await userEvent.click(screen.getByRole("button", { name: "Hide" }));
+        expect(screen.queryByTestId("thinking-panel")).toBeNull();
+        expect(screen.queryByRole("meter")).toBeNull();
+        expect(localStorage.getItem("ply.showThinking")).toBe("false");
+        await userEvent.click(screen.getByRole("button", { name: "Show" }));
+        expect(screen.queryByTestId("thinking-panel")).not.toBeNull();
     });
 
     it("resign ends the game", async () => {

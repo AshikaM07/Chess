@@ -1,0 +1,55 @@
+/* The design's EvalBar: White's share of the bar, from White's point of view. */
+.bar {
+    position: relative;
+    overflow: hidden;
+    border-radius: 999px;
+    background: #1a201d;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+    font-family: var(--font-mono);
+    flex-shrink: 0;
+}
+.horizontal { height: 8px; flex: 1; min-width: 0; }
+.vertical { width: 22px; height: 100%; border-radius: 9px; }
+
+.fill {
+    position: absolute;
+    background: #edeae0;
+    transition: width 0.6s cubic-bezier(0.2, 0.8, 0.2, 1), height 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.horizontal .fill { left: 0; top: 0; bottom: 0; transform-origin: left; }
+.vertical .fill { left: 0; right: 0; bottom: 0; transform-origin: bottom; }
+
+/* The line between the two sides; glows while Ply thinks. */
+.marker {
+    position: absolute;
+    background: rgba(139, 211, 174, 0.9);
+    transition: left 0.6s cubic-bezier(0.2, 0.8, 0.2, 1), bottom 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.horizontal .marker { top: 0; bottom: 0; width: 2px; margin-left: -1px; }
+.vertical .marker { left: 0; right: 0; height: 2px; margin-bottom: -1px; }
+
+.thinking.horizontal .fill { animation: breatheX 1.8s ease-in-out infinite; }
+.thinking.vertical .fill { animation: breathe 1.8s ease-in-out infinite; }
+.thinking .marker { animation: glow 1.2s ease-in-out infinite; }
+
+.label {
+    position: absolute;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: 9px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.02em;
+}
+.labelWhite { bottom: 6px; color: #141917; }
+.labelBlack { top: 6px; color: #e9eeea; }
+
+@keyframes breathe { 50% { transform: scale(1, 1.025); } }
+@keyframes breatheX { 50% { transform: scale(1.03, 1); } }
+@keyframes glow { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+
+/* Reduced motion: no transition, no breathing; the bar jumps to the value. */
+@media (prefers-reduced-motion: reduce) {
+    .fill, .marker { transition: none; animation: none !important; }
+}

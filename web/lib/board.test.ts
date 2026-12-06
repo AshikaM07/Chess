@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { START_FEN } from "./game";
-import { isLight, kingSquare, movableSquares, placement, placementField, previewFen, screenOf, squareAt, targetsFrom } from "./board";
+import { capturedPieces, isLight, kingSquare, movableSquares, placement, placementField, previewFen, screenOf, squareAt, targetsFrom } from "./board";
 
 describe("board helpers", () => {
     it("reads the placement of a FEN", () => {
@@ -56,5 +56,13 @@ describe("preview FEN", () => {
     });
     it("leaves the FEN alone if there is no piece on the from-square", () => {
         expect(previewFen(START_FEN, "e4e5")).toBe(START_FEN);
+    });
+});
+
+describe("captured pieces", () => {
+    it("counts what is missing from each side and the material lead", () => {
+        expect(capturedPieces(START_FEN)).toEqual({ byWhite: "", byBlack: "", lead: 0 });
+        // White has taken a knight and two pawns (38 v 34 in material); Black a pawn.
+        expect(capturedPieces("r1bqkbnr/ppp2ppp/8/8/8/8/PPPP1PPP/RNBQKBNR w KQkq - 0 4")).toEqual({ byWhite: "ppn", byBlack: "P", lead: 4 });
     });
 });

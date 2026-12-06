@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { capturedPieces, sideToMoveOf } from "@/lib/board";
 import {
     canUndo,
     displayFen,
@@ -17,10 +18,15 @@ import {
     type Side,
 } from "@/lib/game";
 import { createPlyEngine, type PlyEngine } from "@/lib/ply-engine";
+import { addInfo, createThrottle, emptySearch, numberLine, scoreText, speedText, type SearchView } from "@/lib/thinking";
 import Board from "./Board";
+import EvalBar from "./EvalBar";
+import Icon from "./Icon";
+import PlayerBar from "./PlayerBar";
+import ThinkingPanel from "./ThinkingPanel";
 import styles from "./Play.module.css";
 
-const MOVE_TIMES = [500, 1000, 2000, 5000];
+const MOVE_TIMES = [500, 1500, 5000];
 const noSubscribe = () => () => {};
 
 const REASONS: Record<Outcome["reason"], string> = {
@@ -42,21 +48,78 @@ function statusText(g: GameState, o: Outcome | null): string {
     return "Ply is thinking…";
 }
 
+// "Show Ply's thinking", remembered in localStorage (read through
+// useSyncExternalStore, so the static pre-render and the browser agree).
+const SHOW_KEY = "ply.showThinking";
+const showListeners = new Set<() => void>();
+const subscribeShow = (fn: () => void) => {
+    showListeners.add(fn);
+    window.addEventListener("storage", fn);
+    return () => {
+        showListeners.delete(fn);
+        window.removeEventListener("storage", fn);
+    };
+};
+const readShow = () => {
+    try {
+        return localStorage.getItem(SHOW_KEY) !== "false";
+    } catch {
+        return true;
+    }
+};
+const writeShow = (v: boolean) => {
+    try {
+        localStorage.setItem(SHOW_KEY, String(v));
+    } catch {
+        // private mode: the toggle still works for this page
+    }
+    showListeners.forEach((fn) => fn());
+};
+
+// Wide screens get the desktop layout (board beside the panel).
+const WIDE = "(min-width: 1024px)";
+const subscribeWide = (fn: () => void) => {
+    const m = window.matchMedia?.(WIDE);
+    m?.addEventListener("change", fn);
+    return () => m?.removeEventListener("change", fn);
+};
+
+/** The search being shown in the panel: filled from info lines, rendered through a throttle. */
+interface LiveSearch {
+    key: string;
+    view: SearchView;
+    startedAt: number;
+    done: boolean;
+    fullmove: number;
+}
+interface PanelState {
+    key: string;
+    view: SearchView;
+    nowMs: number;
+    thinking: boolean;
+    fullmove: number;
+}
+
 /**
- * The play page: a game against Ply, which runs in a Web Worker on this
- * device. Rules come from the engine (legalmoves) after every move.
+ * The play screen (design canvas "Play"): a game against Ply, which runs in
+ * a Web Worker on this device. Rules come from the engine (legalmoves)
+ * after every move; notation from the engine (san).
  */
 export default function Play({ createEngine = createPlyEngine }: { createEngine?: () => PlyEngine }) {
     const [game, dispatch] = useReducer(gameReducer, undefined, () => newGame("white"));
     const [engine, setEngine] = useState<PlyEngine | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const [moveTimeMs, setMoveTimeMs] = useState(1000);
+    const [moveTimeMs, setMoveTimeMs] = useState(1500);
     const [nextSide, setNextSide] = useState<Side | "random">("white");
     const [flipped, setFlipped] = useState(false);
-    // Timings shown under the board (Phase 3 predictions: load, legalmoves).
-    const [timing, setTiming] = useState<{ loadMs?: number; legalMs?: number }>({});
-    // null while pre-rendered (static export), then the browser's value.
+    const [tab, setTab] = useState<"thinking" | "moves">("thinking");
+    const [newOpen, setNewOpen] = useState(false);
+    const [timing, setTiming] = useState<Timings>({});
+    const [panel, setPanel] = useState<PanelState | null>(null);
+    const [pvSan, setPvSan] = useState<{ key: string; pv: string; san: string[] } | null>(null);
     const isolated = useSyncExternalStore(noSubscribe, () => self.crossOriginIsolated, () => null);
+    const showThinking = useSyncExternalStore(subscribeShow, readShow, () => true);
+    const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia?.(WIDE).matches ?? false, () => false);
 
     // Start the engine once the page is known to be cross-origin isolated.
     useEffect(() => {
@@ -72,10 +135,42 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         return () => ply.quit();
     }, [createEngine, isolated]);
 
+    // The live search and its throttled renders (at most once per frame and
+    // 10 a second). Each render also asks the engine for the PV in SAN while
+    // the search runs: the engine still has the search's position then.
+    const live = useRef<LiveSearch | null>(null);
+    const sanAsked = useRef("");
+    const throttle = useRef<ReturnType<typeof createThrottle> | null>(null);
+    useEffect(() => {
+        if (!engine) return;
+        const th = createThrottle(() => {
+            const s = live.current;
+            if (!s) return;
+            setPanel({ key: s.key, view: s.view, nowMs: performance.now() - s.startedAt, thinking: !s.done, fullmove: s.fullmove });
+            const pv = s.view.pv.slice(0, 8);
+            const pvKey = `${s.key}|${pv.join(" ")}`;
+            if (!s.done && pv.length && sanAsked.current !== pvKey) {
+                sanAsked.current = pvKey;
+                engine
+                    .san(pv)
+                    .then((san) => setPvSan({ key: s.key, pv: pv.join(" "), san }))
+                    .catch(() => {});
+            }
+        });
+        throttle.current = th;
+        // The clock in the panel moves on between info lines.
+        const tick = setInterval(() => {
+            if (live.current && !live.current.done) th.poke();
+        }, 250);
+        return () => {
+            th.stop();
+            clearInterval(tick);
+        };
+    }, [engine]);
+
     // After every move (and on new game or undo), ask the engine for the
-    // legal moves and status of the new position. A search still running
-    // (undo or new game while Ply thinks) is stopped first; its bestmove
-    // is dropped by the reducer (older epoch).
+    // legal moves and status of the new position. A search still running is
+    // stopped first; its bestmove is dropped by the reducer (older epoch).
     const asked = useRef("");
     useEffect(() => {
         if (!engine || game.legal) return;
@@ -99,7 +194,8 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     }, [engine, game]);
 
     // Ply's turn: search the position the engine already has (the
-    // legalmoves request above set it), then play the bestmove.
+    // legalmoves request above set it), show the search, then play the
+    // bestmove: its SAN is asked for before the position changes.
     const searched = useRef("");
     useEffect(() => {
         if (!engine || !engineToMove(game)) return;
@@ -108,19 +204,69 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         searched.current = key;
         const { epoch } = game;
         const ply = game.moves.length;
+        const fen = displayFen(game);
+        live.current = {
+            key,
+            view: emptySearch(sideToMoveOf(fen)),
+            startedAt: performance.now(),
+            done: false,
+            fullmove: Number(fen.split(" ")[5] ?? 1),
+        };
+        throttle.current?.poke();
         engine
-            .go(`movetime ${moveTimeMs}`)
-            .then((bm) => dispatch({ type: "move", uci: bm.move, epoch, ply }))
+            .go(`movetime ${moveTimeMs}`, {
+                onInfo: (info) => {
+                    const s = live.current;
+                    if (!s || s.key !== key) return;
+                    s.view = addInfo(s.view, info);
+                    throttle.current?.poke();
+                },
+            })
+            .then((bm) => {
+                if (live.current?.key === key) {
+                    live.current.done = true;
+                    const nps = live.current.view.nps;
+                    if (nps) setTiming((t) => ({ ...t, nps }));
+                }
+                throttle.current?.poke();
+                engine
+                    .san([bm.move])
+                    .then(([san]) => san && dispatch({ type: "san", epoch, ply, san }))
+                    .catch(() => {});
+                dispatch({ type: "move", uci: bm.move, epoch, ply });
+            })
             .catch((e: Error) => {
                 if (engine.error) setError(e.message);  // else closed on unmount
             });
     }, [engine, game, moveTimeMs]);
 
+    const humanMove = (uci: string) => {
+        const { epoch } = game;
+        const ply = game.moves.length;
+        engine
+            ?.san([uci])
+            .then(([san]) => san && dispatch({ type: "san", epoch, ply, san }))
+            .catch(() => {});
+        dispatch({ type: "move", uci });
+    };
+
     const o = outcome(game);
+    const fen = displayFen(game);
     const orientation = flipped ? other(game.humanSide) : game.humanSide;
+    const thinkingNow = !!engine && engineToMove(game);
+    const caps = capturedPieces(fen);
+    const plySide = other(game.humanSide);
+    const capOf = (side: Side) => (side === "white" ? caps.byWhite : caps.byBlack);
+    const leadOf = (side: Side) => {
+        const lead = side === "white" ? caps.lead : -caps.lead;
+        return lead > 0 ? `+${lead}` : "";
+    };
     const start = () => {
         const side = nextSide === "random" ? (Math.random() < 0.5 ? "white" : "black") : nextSide;
         setFlipped(false);
+        setNewOpen(false);
+        setPanel(null);
+        live.current = null;
         dispatch({ type: "newGame", humanSide: side });
     };
 
@@ -130,66 +276,215 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     else if (!engine) status = "Loading Ply…";
     else status = statusText(game, o);
 
-    return (
-        <main className={styles.page}>
-            <header className={styles.header}>
-                <h1 className={styles.title}>Ply</h1>
-                <p className={`${styles.status} ${o ? styles.over : ""} ${error ? styles.error : ""}`} role="status" aria-live="polite">
-                    {status}
-                </p>
-            </header>
+    const view = panel?.view ?? null;
+    const lineTokens =
+        panel && pvSan && pvSan.key === panel.key && pvSan.pv === panel.view.pv.slice(0, 8).join(" ")
+            ? numberLine(pvSan.san, panel.fullmove, panel.view.mover)
+            : null;
+    const config = `${(moveTimeMs / 1000).toString()} s per move · You play ${game.humanSide === "white" ? "White" : "Black"}`;
 
-            <Board
-                fen={displayFen(game)}
-                legalMoves={engine && humanToMove(game) ? game.legal!.moves : []}
-                orientation={orientation}
-                interactive={!!engine && humanToMove(game)}
-                lastMove={game.moves.at(-1) ?? null}
-                check={game.legal?.check ?? false}
-                onMove={(uci) => dispatch({ type: "move", uci })}
-            />
-
-            <div className={styles.controls}>
-                <button type="button" onClick={() => dispatch({ type: "undo" })} disabled={!engine || !canUndo(game)}>
-                    Undo
+    const thinkingPanel = (compact: boolean) => (
+        <ThinkingPanel view={view} line={lineTokens} thinking={thinkingNow && !!panel?.thinking} nowMs={panel?.nowMs ?? 0} compact={compact} />
+    );
+    const moveList = (
+        <ol className={styles.moves} aria-label="Moves" data-testid="move-list">
+            {Array.from({ length: Math.ceil(game.moves.length / 2) }, (_, i) => (
+                <li key={i}>
+                    <span className={styles.moveNo}>{i + 1}.</span>
+                    <span>{game.san[2 * i] ?? game.moves[2 * i]}</span>
+                    <span>{game.moves[2 * i + 1] ? (game.san[2 * i + 1] ?? game.moves[2 * i + 1]) : ""}</span>
+                </li>
+            ))}
+            {!game.moves.length && <li className={styles.empty}>No moves yet.</li>}
+        </ol>
+    );
+    const controls = [
+        { icon: "undo" as const, label: "Undo", onClick: () => dispatch({ type: "undo" }), disabled: !engine || !canUndo(game) },
+        { icon: "flip" as const, label: "Flip", onClick: () => setFlipped((f) => !f) },
+        {
+            icon: showThinking ? ("eyeoff" as const) : ("eye" as const),
+            label: showThinking ? "Hide" : "Show",
+            onClick: () => writeShow(!showThinking),
+            pressed: !showThinking,
+        },
+        { icon: "flag" as const, label: "Resign", onClick: () => dispatch({ type: "resign" }), disabled: !engine || o !== null, danger: true },
+        { icon: "plus" as const, label: "New", onClick: () => setNewOpen(true), disabled: !engine },
+    ];
+    const controlBar = (
+        <nav className={wide ? styles.controlGrid : styles.controlBar} aria-label="Game controls">
+            {controls.map((c) => (
+                <button
+                    key={c.label}
+                    type="button"
+                    onClick={c.onClick}
+                    disabled={c.disabled}
+                    aria-pressed={c.pressed}
+                    className={c.danger ? styles.danger : undefined}
+                >
+                    <Icon name={c.icon} size={wide ? 18 : 22} />
+                    {c.label}
                 </button>
-                <button type="button" onClick={() => dispatch({ type: "resign" })} disabled={!engine || o !== null}>
-                    Resign
-                </button>
-                <button type="button" onClick={() => setFlipped((f) => !f)}>
-                    Flip board
-                </button>
+            ))}
+        </nav>
+    );
+    const board = (
+        <Board
+            fen={fen}
+            legalMoves={engine && humanToMove(game) ? game.legal!.moves : []}
+            orientation={orientation}
+            interactive={!!engine && humanToMove(game)}
+            lastMove={game.moves.at(-1) ?? null}
+            check={game.legal?.check ?? false}
+            onMove={humanMove}
+        />
+    );
+    const plyBar = (
+        <PlayerBar
+            who="ply"
+            sub={`Engine · ${(moveTimeMs / 1000).toString()} s`}
+            captured={capOf(plySide)}
+            diff={leadOf(plySide)}
+            thinking={thinkingNow}
+        />
+    );
+    const youBar = (
+        <PlayerBar
+            who="you"
+            sub={game.humanSide === "white" ? "White" : "Black"}
+            captured={capOf(game.humanSide)}
+            diff={leadOf(game.humanSide)}
+            active={engine && humanToMove(game) ? "Your move" : null}
+        />
+    );
+    const header = (
+        <header className={styles.header}>
+            <div className={styles.titles}>
+                <h1 className={styles.title}>You vs Ply</h1>
+                <span className={styles.config}>{config}</span>
             </div>
-
-            <fieldset className={styles.newGame}>
-                <legend>New game</legend>
-                <label>
-                    You play{" "}
-                    <select value={nextSide} onChange={(e) => setNextSide(e.target.value as Side | "random")}>
-                        <option value="white">White</option>
-                        <option value="black">Black</option>
-                        <option value="random">Random</option>
-                    </select>
-                </label>
-                <label>
-                    Ply thinks{" "}
-                    <select value={moveTimeMs} onChange={(e) => setMoveTimeMs(Number(e.target.value))}>
-                        {MOVE_TIMES.map((ms) => (
-                            <option key={ms} value={ms}>
-                                {ms / 1000} s per move
-                            </option>
-                        ))}
-                    </select>
-                </label>
-                <button type="button" onClick={start} disabled={!engine}>
-                    Start
-                </button>
-            </fieldset>
-
-            <p className={styles.timing}>
-                {timing.loadMs !== undefined && `Engine loaded in ${timing.loadMs} ms`}
-                {timing.legalMs !== undefined && ` · legal moves in ${timing.legalMs} ms`}
+            <p
+                className={`${styles.status} ${o ? styles.over : ""} ${error ? styles.error : ""} ${engine && !o && !error ? styles.quiet : ""}`}
+                role="status"
+                aria-live="polite"
+            >
+                {status}
             </p>
+        </header>
+    );
+
+    return (
+        <main className={wide ? styles.wide : styles.page}>
+            {wide ? (
+                <>
+                    <div className={styles.boardColumn}>
+                        {showThinking && (
+                            <div className={styles.evalVertical}>
+                                <EvalBar score={view?.score ?? null} orientation="vertical" thinking={thinkingNow} />
+                            </div>
+                        )}
+                        <div className={styles.boardStack}>
+                            {plyBar}
+                            {board}
+                            {youBar}
+                        </div>
+                    </div>
+                    <aside className={styles.aside}>
+                        {header}
+                        {showThinking && thinkingPanel(false)}
+                        <section className={styles.movesBox} aria-label="Moves">
+                            <span className={styles.label}>Moves</span>
+                            {moveList}
+                        </section>
+                        {controlBar}
+                        <Timing timing={timing} />
+                    </aside>
+                </>
+            ) : (
+                <>
+                    {header}
+                    {showThinking && (
+                        <div className={styles.evalRow}>
+                            <EvalBar score={view?.score ?? null} orientation="horizontal" thinking={thinkingNow} />
+                            <span className={styles.evalScore}>{view?.score ? scoreText(view.score) : ""}</span>
+                        </div>
+                    )}
+                    {plyBar}
+                    {board}
+                    {youBar}
+                    <section className={styles.sheet} aria-label="Engine and moves">
+                        <div className={styles.tabs} role="tablist">
+                            <button type="button" role="tab" aria-selected={tab === "thinking"} onClick={() => setTab("thinking")}>
+                                Thinking
+                            </button>
+                            <button type="button" role="tab" aria-selected={tab === "moves"} onClick={() => setTab("moves")}>
+                                Moves
+                            </button>
+                        </div>
+                        <div className={styles.sheetBody}>
+                            {tab === "thinking" ? (showThinking ? thinkingPanel(true) : <p className={styles.empty}>Ply&apos;s thinking is hidden.</p>) : moveList}
+                        </div>
+                        {controlBar}
+                        <Timing timing={timing} />
+                    </section>
+                </>
+            )}
+
+            {newOpen && (
+                <div className={styles.backdrop} onClick={() => setNewOpen(false)}>
+                    <div
+                        role="dialog"
+                        aria-label="New game"
+                        className={styles.dialog}
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.key === "Escape" && setNewOpen(false)}
+                    >
+                        <h2 className={styles.dialogTitle}>New game</h2>
+                        <label className={styles.field}>
+                            You play
+                            <select value={nextSide} onChange={(e) => setNextSide(e.target.value as Side | "random")}>
+                                <option value="white">White</option>
+                                <option value="black">Black</option>
+                                <option value="random">Random</option>
+                            </select>
+                        </label>
+                        <label className={styles.field}>
+                            Ply thinks
+                            <select value={moveTimeMs} onChange={(e) => setMoveTimeMs(Number(e.target.value))}>
+                                {MOVE_TIMES.map((ms) => (
+                                    <option key={ms} value={ms}>
+                                        {ms / 1000} s per move
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                        <div className={styles.dialogButtons}>
+                            <button type="button" onClick={() => setNewOpen(false)}>
+                                Cancel
+                            </button>
+                            <button type="button" className={styles.primary} onClick={start}>
+                                Start
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </main>
+    );
+}
+
+interface Timings {
+    loadMs?: number;
+    legalMs?: number;
+    /** Ply's speed in its last search (nodes per second). */
+    nps?: number;
+}
+
+function Timing({ timing }: { timing: Timings }) {
+    return (
+        <p className={styles.timing} data-testid="timing">
+            {timing.loadMs !== undefined && `Engine loaded in ${timing.loadMs} ms`}
+            {timing.legalMs !== undefined && ` · legal moves in ${timing.legalMs} ms`}
+            {timing.nps !== undefined && ` · last search ${speedText(timing.nps)}`}
+        </p>
     );
 }

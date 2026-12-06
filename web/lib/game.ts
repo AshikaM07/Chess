@@ -18,6 +18,8 @@ export interface GameState {
     legal: LegalMoves | null;
     /** fens[ply]: the engine's FEN for the position after `ply` moves, once answered. */
     fens: string[];
+    /** san[i]: move i in SAN, from the engine ("san"), once answered. */
+    san: string[];
     resigned: Side | null;
 }
 
@@ -31,6 +33,8 @@ export type GameAction =
      * bestmove that arrives after an undo or a new game is dropped.
      */
     | { type: "move"; uci: string; epoch?: number; ply?: number }
+    /** The engine's SAN for move `ply` (0-based) of `epoch`. */
+    | { type: "san"; epoch: number; ply: number; san: string }
     | { type: "undo" }
     | { type: "resign" };
 
@@ -45,7 +49,7 @@ export interface Outcome {
 export const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 export function newGame(humanSide: Side = "white", epoch = 0): GameState {
-    return { epoch, humanSide, moves: [], legal: null, fens: [START_FEN], resigned: null };
+    return { epoch, humanSide, moves: [], legal: null, fens: [START_FEN], san: [], resigned: null };
 }
 
 export const other = (s: Side): Side => (s === "white" ? "black" : "white");
@@ -109,6 +113,12 @@ export function gameReducer(g: GameState, a: GameAction): GameState {
             if (a.ply !== undefined && a.ply !== g.moves.length) return g;
             if (!g.legal || outcome(g) || !g.legal.moves.includes(a.uci)) return g;
             return { ...g, moves: [...g.moves, a.uci], legal: null };
+        case "san": {
+            if (a.epoch !== g.epoch || a.ply >= g.moves.length || !a.san) return g;
+            const san = [...g.san];
+            san[a.ply] = a.san;
+            return { ...g, san };
+        }
         case "undo": {
             if (!canUndo(g)) return g;
             // Take back moves until the human's last move is gone: one move
@@ -119,7 +129,7 @@ export function gameReducer(g: GameState, a: GameAction): GameState {
                 moves.pop();
                 if (mover === g.humanSide) break;
             }
-            return { ...g, epoch: g.epoch + 1, moves, legal: null, fens: g.fens.slice(0, moves.length + 1) };
+            return { ...g, epoch: g.epoch + 1, moves, legal: null, fens: g.fens.slice(0, moves.length + 1), san: g.san.slice(0, moves.length) };
         }
         case "resign":
             if (outcome(g)) return g;
