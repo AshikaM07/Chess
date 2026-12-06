@@ -26,3 +26,4 @@
 .creditsTitle { margin: 4px 4px 8px; font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
 .credit { display: flex; justify-content: space-between; gap: 12px; padding: 9px 4px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .creditValue { color: var(--text-3); text-align: right; }
+.notice { margin: 12px 4px 0; font-size: 12px; line-height: 18px; color: var(--text-3); }

@@ -14,11 +14,12 @@ const POINTS = [
     "Your games stay in this browser. No account, no tracking.",
 ];
 
-// Credits and licences (design canvas "About"). The engine's own licence
-// is not decided yet: the placeholder stays visible until it is.
+// Credits and licences (design canvas "About"). Ply itself is not
+// open source (LICENSE at the repository root); third parties keep theirs.
+const COPYRIGHT = "Copyright (c) 2026 Ashika Maji. All rights reserved.";
 const CREDITS: [string, string][] = [
     ["Engine and app", "Ashika Maji"],
-    ["Ply engine licence", "[LICENCE]"],
+    ["Ply engine and app licence", "All rights reserved"],
     ["Pieces and icons", "Original, made for Ply"],
     ["Inter", "SIL Open Font License 1.1"],
     ["JetBrains Mono", "SIL Open Font License 1.1"],
@@ -99,6 +100,9 @@ export default function About() {
                         <span className={styles.creditValue}>{b}</span>
                     </div>
                 ))}
+                <p className={styles.notice}>
+                    {COPYRIGHT} The name &ldquo;Ply&rdquo; and the Ply logo are not licensed for reuse.
+                </p>
             </section>
         </main>
     );

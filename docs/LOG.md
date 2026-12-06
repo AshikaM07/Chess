@@ -5202,3 +5202,11 @@ Still open:
 - **From the Weeks 3–5 phone check:** dragging, a game as Black, a
   promotion and Undo during a game (still not reported).
 - **The engine's licence.**
+
+**Licence decided (2026-12-06, the user's decision):** not open source for
+now. `LICENSE` at the repository root reads "Copyright (c) 2026 Ashika
+Maji. All rights reserved." It adds that the name "Ply" and the Ply logo
+are not licensed for reuse, and that third-party components keep their
+own licences. The About page shows the same notice in place of the
+"[LICENCE]" placeholder; its third-party credits are unchanged. The user
+may switch to an open-source licence later.
