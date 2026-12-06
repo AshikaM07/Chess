@@ -2290,3 +2290,116 @@ the build contains no chess.js.
   engine or in the test.
 - **Bench:** unchanged at 289,924. `legalmoves` and `repetitionCount()`
   aren't on the search path.
+
+## Thinking panel, SAN, strength, clock, and the Ply design (Weeks 6-7)
+
+The look follows the user's design canvas, "Ply · Chess App Design"
+(a claude.ai design artifact): its colours, type, pieces and Play-screen
+layout. This step builds the parts the plan covers: the Play screen, the
+thinking panel, the eval bar, the depth graph, strength, the clock and
+About. Home, Analysis, Saved games and Settings come in later weeks.
+- **Colours:** a dark green-grey theme (background #0D1110, surfaces
+  #151B19 and #1C2421, text #E9EEEA, accent #8BD3AE) and the canvas's
+  light theme, following the system setting.
+- **Type:** Inter, and JetBrains Mono for numbers and moves. Both are
+  self-hosted by `next/font` at build time, so they work offline.
+- **Board:** the "sage" colours (#E6E1CF and #7F9C7C).
+- **Pieces: "Ply Flat",** the canvas's own original SVG pieces ("Original,
+  made for Ply"), drawn in `PieceView`. This replaces the placeholders,
+  and no third-party licence is involved.
+
+**SAN lives in the engine** (the user's decision): a non-UCI command
+alongside `legalmoves`.
+
+    san <uci> <uci> ...   ->   san <SAN> <SAN> ...
+
+It converts a move sequence starting from the engine's current position.
+Each move is made on a copy of the board, so `g_board` is untouched and
+the command answers mid-search like `legalmoves`.
+- **Contents of each SAN:** piece letter; disambiguation by file, then
+  rank, then both, from the other legal moves of the same piece type to
+  the same square; "x" for captures, including en passant; "=Q" for
+  promotions; O-O and O-O-O; then "+" or "#" from the position after the
+  move.
+- **Illegal moves:** an illegal move in the list stops the conversion
+  there; the reply has one SAN per legal prefix move.
+- **Tests:** gtests for every case, a check that `san` answers during a
+  search, and a chess.js SAN cross-check over the same seeded random
+  games as `legalmoves`.
+
+**Thinking panel** (the canvas's ThinkingPanel component).
+- **Status line:** "Ply is thinking" with animated dots, and the time.
+- **Score:** large, from White's point of view (+0.48, -1.20, #3 or
+  #-3), with a one-line note ("White is slightly better").
+- **Best line:** the PV in SAN, first 8 moves, with move numbers.
+- **Stats:** depth, speed (Mn/s) and nodes.
+- **Search depth over time:** an SVG polyline of the depth reached at each
+  completed iteration against elapsed time, for the current search. No
+  chart library: one `<polyline>` and an area `<path>`, recomputed at
+  most once per animation frame.
+- **Update rate:** `info` lines are collected, and the panel re-renders
+  at most once per animation frame and no more than about 10 times a
+  second.
+- **SAN for the PV:** the PV shows in UCI first and switches to SAN when
+  the engine's `san` answer arrives. Answers for an older search are
+  dropped (epoch and ply, as before).
+- **After Ply moves:** the panel keeps the last search ("Ply's view",
+  depth, score, line) until the next one starts.
+- **Hide:** a toggle, remembered in `localStorage`.
+
+**Eval bar** (the canvas's EvalBar): from White's point of view. It is
+horizontal above the board on a phone and vertical beside it on a
+desktop.
+- **Fill:** the white share is `1 / (1 + e^(-0.55 x pawns))`, kept
+  between 3% and 97%.
+- **Mate:** a mate score is capped, not scaled: the bar is full (or
+  empty) and the label reads "M".
+- **Animation:** changes are animated with a 0.6 s CSS transition
+  (cubic-bezier(.2,.8,.2,1)), and the bar "breathes" while Ply thinks.
+  Under `prefers-reduced-motion` both are off: the bar jumps to the new
+  value.
+- **Accessibility:** `role="meter"`, with the score as its value text.
+
+**Strength** (the canvas's levels).
+- **Levels:** Easy = `go depth 2`, Medium = `depth 5`, Hard = `depth 9`,
+  and Max = no depth cap. Each is combined with a time per move of 0.5,
+  1.5 or 5 s (`movetime`); the default is Medium at 1.5 s, as in the
+  canvas. The engine honours both limits together: checked, `go depth 3
+  movetime 5000` stops at depth 3 and `go depth 30 movetime 300` stops on
+  time.
+- **No rating claims** beyond the CCRL estimate already logged, and only
+  for Max.
+
+**Clock game, built last** (the user's order; stop and report if it
+grows past about 2 days).
+- **Time controls:** base + increment (3+2, 5+3, 10+5). Both clocks are
+  shown in the player bars.
+- **Ply's moves:** `go wtime btime winc binc` (the engine's own time
+  management), with the strength's depth cap if any.
+- **Flag:** the side whose clock reaches 0 loses. The game state gets a
+  "timeout" outcome; it is a UI status, like resignation. Insufficient
+  material for the side with time left is not special-cased.
+- **Timing:** clocks run on `performance.now()` deltas, not on timer
+  ticks.
+
+**About** (the canvas's About screen): engine and app version, the
+privacy points, "Source on GitHub", and credits: Ply Flat pieces
+(original), and Inter and JetBrains Mono (SIL OFL 1.1). The engine's own
+licence is shown as the placeholder the canvas uses ("[LICENCE]") until
+the user decides it.
+
+**Predictions:**
+- **SAN cross-check:** 0 differences against chess.js on the seeded
+  games.
+- **`san` speed:** answers in under 5 ms on the phone for an 8-move PV.
+- **Panel cost:** Ply's nps with the panel shown is within 5% of hidden.
+  The depth graph adds no measurable nps cost: it is drawn from data the
+  panel already has, at most once per frame, on the page's thread, not
+  the engine's.
+- **Update rate:** the panel and graph re-render at most 10 times a
+  second during a search, counted in a test with a fake clock.
+- **Dragging** stays smooth while Ply thinks: the search is in the
+  worker, and the panel's renders are throttled.
+- **First-load JS** grows by under 10 KB gzipped, plus the self-hosted
+  fonts (about 60-100 KB of woff2, cached after the first load).
+- **Bench:** unchanged at 289,924. `san` isn't on the search path.
