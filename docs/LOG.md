@@ -5356,3 +5356,11 @@ Still to check on the phone (Weeks 8–9 phone check):
 - the saved list;
 - Analysis;
 - Settings in light mode.
+
+**A flaky test, found on CI (two of eight runs, commits 3429fb5 and
+f66697d):** "a clock that runs out loses on time". Since Home starts
+games through an IndexedDB request, the test's game can start later on a
+slow runner. If White's clock started after the test moved
+`performance.now` forward, it took that moved-on time as its start and
+never ran out. The test now waits until White's clock is running before
+moving time on (passed 3 runs in a row locally). The app was right.

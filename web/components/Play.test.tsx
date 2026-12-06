@@ -3,7 +3,7 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 // The play loop against a scripted fake engine: what the page sends, and
 // how it reacts to legalmoves answers and bestmoves.
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { START_FEN } from "@/lib/game";
@@ -406,13 +406,14 @@ describe("Play", () => {
     it("a clock that runs out loses on time", async () => {
         setup(script(), { side: "white", settings: { strength: "medium", moveTimeMs: 1500, clock: "3+2" } });
         await settle();
+        // The game starts from Home's request (IndexedDB) and White's clock once the first
+        // position is answered: wait for it to run before moving time on, or on a slow
+        // machine the clock would start from the moved-on time and never run out.
+        await waitFor(() => expect(screen.getByTestId("clock-white").classList).toContain("clockRunning"), { timeout: 3000 });
         const real = performance.now.bind(performance);
         const spy = vi.spyOn(performance, "now").mockImplementation(() => real() + 200_000);
         try {
-            await act(async () => {
-                await new Promise((r) => setTimeout(r, 250));
-            });
-            expect(screen.getByRole("status").textContent).toBe("Ply wins on time (0-1).");
+            await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Ply wins on time (0-1)."), { timeout: 3000 });
             expect(screen.getByTestId("clock-white").textContent).toBe("0:00.0");
             expect(screen.getByRole("button", { name: "Resign" })).toHaveProperty("disabled", true);
         } finally {
