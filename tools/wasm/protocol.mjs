@@ -122,6 +122,23 @@ try {
         engine.send("stop");
         await p;
     });
+    await check("san during a search: answered before the bestmove", async () => {
+        engine.send("position startpos moves e2e4 e7e5");
+        let finished = false;
+        const p = engine.waitFor(/^bestmove /, 5000, "bestmove").then(() => { finished = true; });
+        engine.send("go infinite");
+        await sleep(100);
+        const t0 = Date.now();
+        const reply = engine.waitFor(/^san( |$)/, 1000, "san");
+        engine.send("san g1f3 b8c6 f1b5 a7a6 b5c6 d7c6 e1g1");
+        const line = await reply;
+        const ms = Date.now() - t0;
+        if (finished) throw new Error("the search finished before san was answered");
+        if (line !== "san Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O") throw new Error(line);
+        console.log(`    san answered in ${ms} ms during the search`);
+        engine.send("stop");
+        await p;
+    });
     await check("isready during a search -> readyok", async () => {
         const r = engine.waitFor(/^readyok$/, 1000, "readyok");
         const p = engine.waitFor(/^bestmove /, 3000, "bestmove");

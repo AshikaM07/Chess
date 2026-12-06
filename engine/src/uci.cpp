@@ -96,6 +96,74 @@ void handleGo(std::istringstream &iss) {
 
 }  // namespace
 
+namespace {
+
+// One move in SAN; `b` is the position before it, `legal` its legal moves.
+// Makes the move on `b` (the caller passes a copy).
+std::string toSan(BitBoard &b, const Move &m, const std::vector<Move> &legal) {
+    static const char kLetters[] = "PNBRQK";
+    const PieceType pt = typeOfPiece(b.pieceAt(m.from()));
+    std::string san;
+    if (m.isCastle()) {
+        san = m.flag() == KING_CASTLE ? "O-O" : "O-O-O";
+    } else {
+        const std::string to = squareToStr(m.to());
+        if (pt == PAWN) {
+            if (m.isCapture()) {
+                san += static_cast<char>('a' + fileOf(m.from()));
+                san += 'x';
+            }
+            san += to;
+            if (m.isPromotion()) {
+                san += '=';
+                san += kLetters[m.promoType()];
+            }
+        } else {
+            san += kLetters[pt];
+            // Other pieces of the same type that can also go to this square.
+            bool other = false, sameFile = false, sameRank = false;
+            for (const Move &o : legal) {
+                if (o == m || o.to() != m.to() || o.from() == m.from()) continue;
+                if (typeOfPiece(b.pieceAt(o.from())) != pt) continue;
+                other = true;
+                if (fileOf(o.from()) == fileOf(m.from())) sameFile = true;
+                if (rankOf(o.from()) == rankOf(m.from())) sameRank = true;
+            }
+            if (other) {
+                if (!sameFile) san += static_cast<char>('a' + fileOf(m.from()));
+                else if (!sameRank) san += static_cast<char>('1' + rankOf(m.from()));
+                else san += squareToStr(m.from());
+            }
+            if (m.isCapture()) san += 'x';
+            san += to;
+        }
+    }
+    b.makeMove(m);
+    if (b.inCheck(b.sideToMove())) san += b.generateLegalMoves().empty() ? '#' : '+';
+    return san;
+}
+
+}  // namespace
+
+std::string sanLine(const BitBoard &board, const std::vector<std::string> &uci) {
+    BitBoard b = board;  // never touches the caller's board
+    std::string line = "san";
+    for (const std::string &u : uci) {
+        const std::vector<Move> legal = b.generateLegalMoves();
+        const Move *found = nullptr;
+        for (const Move &m : legal) {
+            if (moveToUCI(m) == u) {
+                found = &m;
+                break;
+            }
+        }
+        if (!found) break;
+        line += ' ';
+        line += toSan(b, *found, legal);
+    }
+    return line;
+}
+
 std::string legalMovesLine(const BitBoard &board) {
     BitBoard b = board;  // generateLegalMoves makes and unmakes moves
     const std::vector<Move> moves = b.generateLegalMoves();
@@ -202,6 +270,12 @@ bool handle(const std::string &line) {
         // so this answers mid-search too. One write, so the line can't
         // interleave with the search thread's output.
         std::cout << legalMovesLine(g_board) + "\n" << std::flush;
+    } else if (cmd == "san") {
+        // Not UCI: SAN for moves from the current position (sanLine). Like
+        // legalmoves, it reads g_board only, so it answers mid-search.
+        std::vector<std::string> moves;
+        for (std::string tok; iss >> tok;) moves.push_back(tok);
+        std::cout << sanLine(g_board, moves) + "\n" << std::flush;
     } else if (cmd == "d") {
         // Not part of the UCI spec, but a near-universal engine
         // convention (Stockfish, etc.) for eyeballing board state

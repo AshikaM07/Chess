@@ -150,11 +150,16 @@ interface PendingSearch {
     timer?: ReturnType<typeof setTimeout>;
 }
 
-interface PendingLegal {
-    resolve: (lm: LegalMoves) => void;
+/** A command answered by one reply line starting with its keyword ("legalmoves", "san"). */
+interface PendingReply {
+    resolve: (line: string) => void;
     reject: (e: Error) => void;
     timer?: ReturnType<typeof setTimeout>;
 }
+
+/** Commands whose reply is one line starting with the command's own name. */
+const REPLY_KEYWORDS = ["legalmoves", "san"] as const;
+type ReplyKeyword = (typeof REPLY_KEYWORDS)[number];
 
 type Waiter = { test: (line: string) => boolean; cancel: (e: Error) => void };
 
@@ -164,8 +169,8 @@ export class PlyEngine {
     private waiters: Waiter[] = [];
     /** One entry per "go" sent; the engine answers each with one bestmove, in order. */
     private searches: PendingSearch[] = [];
-    /** One entry per "legalmoves" sent, answered in order. */
-    private legalRequests: PendingLegal[] = [];
+    /** Per reply keyword, one entry per command sent, answered in order. */
+    private replies = new Map<ReplyKeyword, PendingReply[]>(REPLY_KEYWORDS.map((k) => [k, []]));
     private failure: EngineError | null = null;
     private closed = false;
 
@@ -268,21 +273,39 @@ export class PlyEngine {
      * The legal moves and game status for the engine's current position
      * (the last "position" sent). Answers during a search too.
      */
-    legalMoves(timeoutMs = 5000): Promise<LegalMoves> {
+    async legalMoves(timeoutMs = 5000): Promise<LegalMoves> {
+        const line = await this.request("legalmoves", "legalmoves", timeoutMs);
+        const parsed = parseLegalMoves(line);
+        if (!parsed) throw new EngineError(`bad legalmoves line: ${line}`);
+        return parsed;
+    }
+
+    /**
+     * The moves `uci` (played in order from the engine's current position)
+     * in standard algebraic notation, from the engine ("san", non-UCI).
+     * Stops at the first illegal move, so the result may be shorter.
+     * Answers during a search too.
+     */
+    async san(uci: readonly string[], timeoutMs = 5000): Promise<string[]> {
+        const line = await this.request(uci.length ? `san ${uci.join(" ")}` : "san", "san", timeoutMs);
+        return line.trim().split(/\s+/).slice(1);
+    }
+
+    /** Sends `command` and resolves with its reply line; replies come back in the order asked. */
+    private request(command: string, keyword: ReplyKeyword, timeoutMs: number): Promise<string> {
         if (this.failure) return Promise.reject(this.failure);
+        const queue = this.replies.get(keyword)!;
         return new Promise((resolve, reject) => {
-            // Answers come back in the order asked, so each call takes the
-            // oldest unanswered request's place in the queue.
-            const request: PendingLegal = { resolve, reject };
-            request.timer = setTimeout(() => {
-                this.fail(new EngineError(`timeout after ${timeoutMs} ms waiting for legalmoves`));
+            const pending: PendingReply = { resolve, reject };
+            pending.timer = setTimeout(() => {
+                this.fail(new EngineError(`timeout after ${timeoutMs} ms waiting for ${keyword}`));
             }, timeoutMs);
-            this.legalRequests.push(request);
+            queue.push(pending);
             try {
-                this.send("legalmoves");
+                this.send(command);
             } catch (e) {
-                this.legalRequests = this.legalRequests.filter((r) => r !== request);
-                clearTimeout(request.timer);
+                queue.splice(queue.indexOf(pending), 1);
+                clearTimeout(pending.timer);
                 reject(e as Error);
             }
         });
@@ -339,13 +362,11 @@ export class PlyEngine {
             const info = parseInfo(line);
             const current = this.searches[0];
             if (info && current?.onInfo) current.onInfo(info, line);
-        } else if (line.startsWith("legalmoves ")) {
-            const request = this.legalRequests.shift();
-            if (request) {
-                clearTimeout(request.timer);
-                const parsed = parseLegalMoves(line);
-                if (parsed) request.resolve(parsed);
-                else request.reject(new EngineError(`bad legalmoves line: ${line}`));
+        } else if (this.replies.has(line.split(" ", 1)[0] as ReplyKeyword)) {
+            const pending = this.replies.get(line.split(" ", 1)[0] as ReplyKeyword)!.shift();
+            if (pending) {
+                clearTimeout(pending.timer);
+                pending.resolve(line);
             }
         } else if (line.startsWith("bestmove")) {
             const bm = parseBestMove(line);
@@ -371,9 +392,11 @@ export class PlyEngine {
             if (s.timer) clearTimeout(s.timer);
             s.reject(error);
         }
-        for (const r of this.legalRequests.splice(0)) {
-            clearTimeout(r.timer);
-            r.reject(error);
+        for (const queue of this.replies.values()) {
+            for (const r of queue.splice(0)) {
+                clearTimeout(r.timer);
+                r.reject(error);
+            }
         }
         for (const w of this.waiters.splice(0)) w.cancel(error);
     }

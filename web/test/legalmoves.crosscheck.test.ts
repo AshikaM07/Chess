@@ -1,4 +1,5 @@
-// Cross-checks the engine's "legalmoves" (the app's only chess rules)
+// Cross-checks the engine's "legalmoves" (the app's only chess rules) and
+// "san" (its notation: every game's moves, compared with chess.js's SAN)
 // against chess.js, on the bench positions and on positions from seeded
 // random games. chess.js is a devDependency used only here: it must never
 // ship in the app (CI checks the build; ESLint forbids importing it outside
@@ -114,6 +115,8 @@ describe.skipIf(!engineBuilt)("legalmoves vs chess.js", () => {
     it(`${GAMES} seeded random games`, { timeout: 300000 }, async () => {
         const tally: Tally = { positions: 0, mismatches: [], bishopsCase: 0 };
         const endings: Record<string, number> = {};
+        const sanMismatches: string[] = [];
+        let sanMoves = 0;
         const random = rng(20261206);
         for (let g = 0; g < GAMES; g++) {
             const c = new Chess();
@@ -135,11 +138,21 @@ describe.skipIf(!engineBuilt)("legalmoves vs chess.js", () => {
                 c.move(m);
                 moves.push(uciOf(m));
             }
+            // SAN for the whole game, from the engine ("san") against chess.js.
+            engine.position("startpos");
+            const san = await engine.san(moves, 20000);
+            const want = c.history();
+            sanMoves += want.length;
+            want.forEach((w, i) => {
+                if (san[i] !== w) sanMismatches.push(`game ${g + 1} move ${i + 1} (${moves[i]}): engine ${san[i]}, chess.js ${w}`);
+            });
         }
         console.log(
             `cross-check: ${tally.positions} positions from ${GAMES} games; endings ${JSON.stringify(endings)}; ` +
-                `documented same-coloured-bishops difference: ${tally.bishopsCase}`,
+                `documented same-coloured-bishops difference: ${tally.bishopsCase}; ` +
+                `SAN: ${sanMoves} moves compared, ${sanMismatches.length} differences`,
         );
+        expect(sanMismatches.slice(0, 20)).toEqual([]);
         expect(tally.mismatches).toEqual([]);
         expect(tally.positions).toBeGreaterThan(2000);
     });

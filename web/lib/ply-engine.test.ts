@@ -200,6 +200,18 @@ describe("PlyEngine", () => {
         expect((await second).status).toBe("stalemate");
     });
 
+    it("san sends the moves and returns the SAN list; replies queue per command", async () => {
+        const { worker, engine } = setup();
+        const a = engine.san(["g1f3", "b8c6"]);
+        const lm = engine.legalMoves();
+        const b = engine.san([]);
+        expect(worker.sent).toEqual(["san g1f3 b8c6", "legalmoves", "san"]);
+        worker.emit("san Nf3 Nc6", "legalmoves status ongoing check no fen 8/8/8/8/8/8/8/K6k w - - 0 1 moves a1a2", "san");
+        await expect(a).resolves.toEqual(["Nf3", "Nc6"]);
+        await expect(lm).resolves.toMatchObject({ moves: ["a1a2"] });
+        await expect(b).resolves.toEqual([]);
+    });
+
     it("legalMoves rejects a malformed reply", async () => {
         const { worker, engine } = setup();
         const lm = engine.legalMoves();

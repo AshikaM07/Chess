@@ -122,6 +122,7 @@ add_executable(unit_tests
     tests/see_test.cpp
     tests/eval_test.cpp
     tests/legalmoves_test.cpp
+    tests/san_test.cpp
 )
 target_link_libraries(unit_tests PRIVATE engine_core GTest::gtest_main)
 
