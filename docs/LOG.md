@@ -5238,3 +5238,26 @@ The user found two things; the screenshots showed a third:
 
 Still not reported: whether dragging is smooth, a game as Black, a
 promotion, and Undo during a game.
+
+**Phone re-check after the fixes (2026-12-06, Galaxy A05s, the user's
+report and screenshots): all passed.**
+- **Undo:** clears Ply's last search. After Undo the panel shows "No
+  search yet"; before it, the panel showed Ply's view (−1.05, depth 5,
+  "4… Nc6" in SAN).
+- **Dragging is smooth while Ply thinks:** the Weeks 3–5 and 6–7 "drag at
+  60 fps" prediction holds, judged by eye (not measured in fps).
+- **A game as Black:** works.
+- **A promotion:** works.
+- **Timings:** engine loaded in 427 ms. Legal moves took 6.3 ms, and
+  **39.3 ms once (right after the Undo), above the predicted 30 ms**: a
+  single sample on a busy main thread (the Undo re-renders the page), so
+  not yet a pattern. The DevTools-driven checks in Weeks 10–11 will
+  measure it properly.
+- **One quick Medium search** shows 17 kn/s over 217 nodes. Searches that
+  short are dominated by fixed overhead, so their speed isn't
+  meaningful.
+
+**Phase 3 "done when" box closed: a full game works on the user's phone,
+as White and as Black,** with dragging, promotion, Undo, resignation and
+a 3+2 clock game. (The airplane-mode and installability boxes come with
+the PWA in Weeks 12–13.)
