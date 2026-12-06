@@ -272,3 +272,65 @@ describe("Board (promotion)", () => {
         expect(labels).toEqual(["black queen", "black knight"]);
     });
 });
+
+describe("Board (accessibility)", () => {
+    it("is one Tab stop; arrows move the focus in screen directions; Enter picks up and drops", async () => {
+        const onMove = vi.fn();
+        const { container } = render(<Board {...props({ legalMoves: START_MOVES, interactive: true, onMove })} />);
+        const stops = container.querySelectorAll('[data-square][tabindex="0"]');
+        expect(stops).toHaveLength(1);
+        await userEvent.tab();
+        expect(document.activeElement).toBe(stops[0]);
+        // Put the focus on e2: from wherever the Tab stop is, go to a known corner first.
+        for (let i = 0; i < 8; i++) await userEvent.keyboard("{ArrowDown}{ArrowLeft}");
+        expect((document.activeElement as HTMLElement).dataset.square).toBe("a1");
+        await userEvent.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowUp}");
+        expect((document.activeElement as HTMLElement).dataset.square).toBe("e2");
+        await userEvent.keyboard("{Enter}");
+        expect(sq(container, "e2").getAttribute("aria-pressed")).toBe("true");
+        await userEvent.keyboard("{ArrowUp}{ArrowUp}");
+        expect((document.activeElement as HTMLElement).dataset.square).toBe("e4");
+        expect(document.activeElement?.getAttribute("aria-label")).toBe("e4, empty, legal move");
+        await userEvent.keyboard(" ");
+        expect(onMove).toHaveBeenCalledWith("e2e4");
+        expect(container.querySelectorAll('[data-square][tabindex="0"]')).toHaveLength(1);
+    });
+
+    it("arrow keys follow the screen when black is at the bottom", async () => {
+        const { container } = render(<Board {...props({ orientation: "black", legalMoves: [], interactive: true })} />);
+        sq(container, "e7").focus();
+        await userEvent.keyboard("{ArrowUp}");
+        expect((document.activeElement as HTMLElement).dataset.square).toBe("e6");
+        await userEvent.keyboard("{ArrowLeft}");
+        expect((document.activeElement as HTMLElement).dataset.square).toBe("f6");
+    });
+
+    it("Escape clears the selection", async () => {
+        const { container } = render(<Board {...props({ legalMoves: START_MOVES, interactive: true })} />);
+        sq(container, "g1").focus();
+        await userEvent.keyboard("{Enter}");
+        expect(container.querySelector(".selected")).not.toBeNull();
+        await userEvent.keyboard("{Escape}");
+        expect(container.querySelector(".selected")).toBeNull();
+    });
+
+    it("labels squares with piece and state", () => {
+        const fen = "rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3";
+        const { container } = render(<Board {...props({ fen, lastMove: "d8h4", check: true })} />);
+        expect(sq(container, "h4").getAttribute("aria-label")).toBe("h4, black queen, last move");
+        expect(sq(container, "e1").getAttribute("aria-label")).toBe("e1, white king, in check");
+        expect(sq(container, "e4").getAttribute("aria-label")).toBe("e4, empty");
+        expect(screen.getByRole("group").getAttribute("aria-label")).toBe("Chess board, white at the bottom");
+    });
+
+    it("announces each move in a polite live region", () => {
+        const { rerender } = render(<Board {...props()} />);
+        const live = screen.getByTestId("announcer");
+        expect(live.getAttribute("aria-live")).toBe("polite");
+        expect(live.textContent).toBe("");
+        rerender(<Board {...props({ fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1", lastMove: "e2e4" })} />);
+        expect(live.textContent).toBe("white pawn e2 to e4");
+        rerender(<Board {...props({ fen: "Q3k3/8/8/8/8/8/8/4K3 b - - 0 1", lastMove: "a7a8q", check: true })} />);
+        expect(live.textContent).toBe("white queen a7 to a8 promoted, check");
+    });
+});

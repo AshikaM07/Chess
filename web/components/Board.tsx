@@ -1,14 +1,16 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { Side } from "@/lib/game";
 import {
     FILES,
     isLight,
     kingSquare,
     movableSquares,
+    pieceName,
     pieceOf,
     placement,
+    screenOf,
     sideToMoveOf,
     squareAt,
     targetsFrom,
@@ -168,6 +170,45 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
         if (fromKeyboard || !movable.has(sq)) tap(sq);
     };
 
+    // Keyboard: the board is one Tab stop (roving tabindex). Arrow keys move
+    // the focus square in screen directions; Enter or Space on a square
+    // acts like a tap; Escape clears the selection.
+    const [focusSquare, setFocusSquare] = useState<Square | null>(null);
+    const tabStop = focusSquare ?? selected ?? [...movable][0] ?? squareAt(7, 0, orientation);
+    const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+    const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+        const sq = (e.target as HTMLElement).closest<HTMLElement>("[data-square]")?.dataset.square;
+        if (!sq) return;
+        const step = ARROWS[e.key];
+        if (step) {
+            e.preventDefault();
+            const { row, col } = screenOf(sq, orientation);
+            const next = squareAt(Math.min(7, Math.max(0, row + step[0])), Math.min(7, Math.max(0, col + step[1])), orientation);
+            setFocusSquare(next);
+            boardRef.current?.querySelector<HTMLElement>(`[data-square="${next}"]`)?.focus();
+        } else if (e.key === "Escape") {
+            setSelection(null);
+        }
+    };
+
+    // What a screen reader hears for a square.
+    const labelOf = (sq: Square): string => {
+        const code = pieces.get(sq);
+        const parts = [sq, code ? pieceName(pieceOf(code)) : "empty"];
+        if (sq === selected) parts.push("selected");
+        if (targets.has(sq)) parts.push(code ? "capture" : "legal move");
+        if (sq === lastFrom || sq === lastTo) parts.push("last move");
+        if (sq === checkSquare) parts.push("in check");
+        return parts.join(", ");
+    };
+
+    // Announced after each move (a polite live region).
+    const lastPiece = lastTo ? pieces.get(lastTo) : undefined;
+    const announcement =
+        lastMove && lastPiece
+            ? `${pieceName(pieceOf(lastPiece))} ${lastFrom} to ${lastTo}${lastMove.length === 5 ? " promoted" : ""}${check ? ", check" : ""}`
+            : "";
+
     const squares = [];
     for (let row = 0; row < 8; row++) {
         for (let col = 0; col < 8; col++) {
@@ -190,7 +231,10 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
                     key={sq}
                     className={cls.filter(Boolean).join(" ")}
                     data-square={sq}
-                    tabIndex={-1}
+                    tabIndex={sq === tabStop ? 0 : -1}
+                    aria-label={labelOf(sq)}
+                    aria-pressed={sq === selected}
+                    onFocus={() => setFocusSquare(sq)}
                     onClick={(e) => onSquareClick(sq, e.detail === 0)}
                 >
                     {row === 7 && <span className={styles.file}>{FILES[orientation === "white" ? col : 7 - col]}</span>}
@@ -207,12 +251,18 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
             ref={boardRef}
             className={styles.board}
             data-orientation={orientation}
+            role="group"
+            aria-label={`Chess board, ${orientation} at the bottom`}
+            onKeyDown={onKeyDown}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerCancel}
         >
             {squares}
+            <div className={styles.visuallyHidden} aria-live="polite" data-testid="announcer">
+                {announcement}
+            </div>
             {draggedCode && (
                 <div ref={ghostRef} className={styles.ghost} data-testid="drag-ghost">
                     <PieceView piece={pieceOf(draggedCode)} />
