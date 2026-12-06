@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { Side } from "@/lib/game";
 import {
     FILES,
@@ -15,6 +15,7 @@ import {
     type Square,
 } from "@/lib/board";
 import PieceView from "./PieceView";
+import PromotionPicker from "./PromotionPicker";
 import styles from "./Board.module.css";
 
 export interface BoardProps {
@@ -31,9 +32,23 @@ export interface BoardProps {
     onMove: (uci: string) => void;
 }
 
+/** A pointer is down on a movable piece; past DRAG_START px it becomes a drag. */
+interface Press {
+    pointerId: number;
+    from: Square;
+    startX: number;
+    startY: number;
+    dragging: boolean;
+    /** The piece was already selected when pressed: a tap on it deselects. */
+    wasSelected: boolean;
+}
+
+const DRAG_START = 4;
+
 /**
  * The chess board. It knows nothing about the engine: it shows a FEN and
- * reports a move from the legal moves it was given.
+ * reports a move from the legal moves it was given. Moves are made by
+ * tapping (a piece, then a target) or by dragging; promotions open a picker.
  */
 export default function Board({ fen, legalMoves, orientation, interactive, lastMove = null, check = false, onMove }: BoardProps) {
     const pieces = useMemo(() => placement(fen), [fen]);
@@ -41,29 +56,116 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
     const lastFrom = lastMove?.slice(0, 2);
     const lastTo = lastMove?.slice(2, 4);
 
-    // The selected square, remembered with the position it was chosen in:
-    // a new position (a move by either side) clears it.
+    // Selection, drag and promotion are remembered with the position they
+    // belong to: a new position (a move by either side) clears them.
     const [selection, setSelection] = useState<{ fen: string; square: Square } | null>(null);
+    const [dragFrom, setDragFrom] = useState<{ fen: string; square: Square } | null>(null);
+    const [promotion, setPromotion] = useState<{ fen: string; moves: string[] } | null>(null);
     const selected = interactive && selection?.fen === fen ? selection.square : null;
+    const dragging = interactive && dragFrom?.fen === fen ? dragFrom.square : null;
+    const promoting = interactive && promotion?.fen === fen ? promotion.moves : null;
+
     const movable = useMemo(() => (interactive ? movableSquares(legalMoves) : new Set<Square>()), [interactive, legalMoves]);
     const targets = useMemo(() => (selected ? targetsFrom(legalMoves, selected) : new Map<Square, string[]>()), [legalMoves, selected]);
 
+    const boardRef = useRef<HTMLDivElement>(null);
+    const ghostRef = useRef<HTMLDivElement>(null);
+    const press = useRef<Press | null>(null);
+    const lastPointer = useRef({ x: 0, y: 0 });
+
     const play = (moves: string[]) => {
-        // Several moves to one square are promotions; the picker comes with
-        // the next step, until then a queen.
-        const move = moves.find((m) => m.length === 4 || m.endsWith("q")) ?? moves[0]!;
         setSelection(null);
-        onMove(move);
+        if (moves.length > 1) setPromotion({ fen, moves });  // the same from/to: a promotion
+        else onMove(moves[0]!);
     };
 
     // Tap-to-move: tap a piece that can move, then one of its targets.
     // Tapping another movable piece switches to it; anything else clears.
-    const tap = (sq: Square) => {
+    const tap = (sq: Square, wasSelected = sq === selected) => {
         if (!interactive) return;
         const moves = targets.get(sq);
         if (moves) play(moves);
-        else if (movable.has(sq) && sq !== selected) setSelection({ fen, square: sq });
+        else if (movable.has(sq) && !wasSelected) setSelection({ fen, square: sq });
         else setSelection(null);
+    };
+
+    /** The square under a pointer position, from the board's box (null if outside). */
+    const squareAtPoint = (x: number, y: number): Square | null => {
+        const r = boardRef.current?.getBoundingClientRect();
+        if (!r || r.width === 0) return null;
+        const col = Math.floor(((x - r.left) / r.width) * 8);
+        const row = Math.floor(((y - r.top) / r.height) * 8);
+        return row >= 0 && row < 8 && col >= 0 && col < 8 ? squareAt(row, col, orientation) : null;
+    };
+
+    const moveGhost = (x: number, y: number) => {
+        const r = boardRef.current?.getBoundingClientRect();
+        const ghost = ghostRef.current;
+        if (!r || !ghost) return;
+        const size = r.width / 8;
+        ghost.style.width = ghost.style.height = `${size}px`;
+        ghost.style.transform = `translate(${x - r.left - size / 2}px, ${y - r.top - size / 2}px)`;
+    };
+
+    // The ghost exists only from the render that starts the drag: put it
+    // under the pointer before it is painted.
+    useLayoutEffect(() => {
+        if (dragging) moveGhost(lastPointer.current.x, lastPointer.current.y);
+    });
+
+    const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+        if (!interactive || promoting || e.button > 0) return;
+        const sq = (e.target as HTMLElement).closest<HTMLElement>("[data-square]")?.dataset.square ?? null;
+        if (!sq) return;
+        if (!movable.has(sq)) {
+            // Not a piece of ours: a tap, unless it's a target.
+            press.current = null;
+            return;
+        }
+        press.current = { pointerId: e.pointerId, from: sq, startX: e.clientX, startY: e.clientY, dragging: false, wasSelected: sq === selected };
+        setSelection({ fen, square: sq });
+        boardRef.current?.setPointerCapture?.(e.pointerId);
+    };
+
+    const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+        const p = press.current;
+        if (!p || p.pointerId !== e.pointerId) return;
+        lastPointer.current = { x: e.clientX, y: e.clientY };
+        if (!p.dragging && Math.hypot(e.clientX - p.startX, e.clientY - p.startY) > DRAG_START) {
+            p.dragging = true;
+            setDragFrom({ fen, square: p.from });
+        }
+        if (p.dragging) moveGhost(e.clientX, e.clientY);
+    };
+
+    const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+        const p = press.current;
+        press.current = null;
+        if (!p || p.pointerId !== e.pointerId) return;
+        boardRef.current?.releasePointerCapture?.(e.pointerId);
+        if (!p.dragging) {
+            // A tap on our own piece: select it, or deselect if it already was.
+            if (p.wasSelected) setSelection(null);
+            return;
+        }
+        setDragFrom(null);
+        const to = squareAtPoint(e.clientX, e.clientY);
+        const moves = to ? targetsFrom(legalMoves, p.from).get(to) : undefined;
+        if (moves) play(moves);
+        else if (to !== p.from) setSelection(null);  // dropped off target: cancel
+    };
+
+    const onPointerCancel = () => {
+        press.current = null;
+        setDragFrom(null);
+    };
+
+    // Clicks: from the keyboard (Enter / Space on a focused square), and
+    // taps on squares that a pointer press didn't claim (targets, empty
+    // squares, the opponent's pieces). Presses on our own pieces are
+    // handled by the pointer handlers above.
+    const onSquareClick = (sq: Square, fromKeyboard: boolean) => {
+        if (fromKeyboard || !movable.has(sq)) tap(sq);
     };
 
     const squares = [];
@@ -80,6 +182,7 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
                 movable.has(sq) ? styles.movable : "",
                 targets.has(sq) ? styles.target : "",
                 targets.has(sq) && code ? styles.capture : "",
+                sq === dragging ? styles.dragOrigin : "",
             ];
             squares.push(
                 <button
@@ -88,7 +191,7 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
                     className={cls.filter(Boolean).join(" ")}
                     data-square={sq}
                     tabIndex={-1}
-                    onClick={() => tap(sq)}
+                    onClick={(e) => onSquareClick(sq, e.detail === 0)}
                 >
                     {row === 7 && <span className={styles.file}>{FILES[orientation === "white" ? col : 7 - col]}</span>}
                     {col === 0 && <span className={styles.rank}>{orientation === "white" ? 8 - row : row + 1}</span>}
@@ -98,9 +201,34 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
         }
     }
 
+    const draggedCode = dragging ? pieces.get(dragging) : undefined;
     return (
-        <div className={styles.board} data-orientation={orientation}>
+        <div
+            ref={boardRef}
+            className={styles.board}
+            data-orientation={orientation}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerCancel}
+        >
             {squares}
+            {draggedCode && (
+                <div ref={ghostRef} className={styles.ghost} data-testid="drag-ghost">
+                    <PieceView piece={pieceOf(draggedCode)} />
+                </div>
+            )}
+            {promoting && (
+                <PromotionPicker
+                    moves={promoting}
+                    color={sideToMoveOf(fen)}
+                    onPick={(m) => {
+                        setPromotion(null);
+                        onMove(m);
+                    }}
+                    onCancel={() => setPromotion(null)}
+                />
+            )}
         </div>
     );
 }

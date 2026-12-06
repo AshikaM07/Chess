@@ -101,3 +101,60 @@
 }
 .white { background: #fbfaf7; color: #1b1b1d; border: 2px solid #1b1b1d; }
 .black { background: #2a2a2d; color: #fbfaf7; border: 2px solid #fbfaf7; box-shadow: 0 0 0 1px #2a2a2d; }
+
+/* Dragging: the piece follows the pointer; its square shows it faded. */
+.dragOrigin .piece { opacity: 0.3; }
+.ghost {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    will-change: transform;
+}
+.ghost .piece { width: 92%; height: 92%; }
+
+/* Promotion picker: a column of choices over the board. */
+.promotionBackdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    background: rgba(0, 0, 0, 0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.promotion {
+    display: flex;
+    gap: 6px;
+    padding: 10px;
+    border-radius: 10px;
+    background: var(--light);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
+    align-items: center;
+}
+.promotionChoice {
+    width: min(18vw, 84px);
+    aspect-ratio: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 8px;
+    background: var(--dark);
+    cursor: pointer;
+}
+.promotionChoice:focus-visible { outline: 3px solid #1a73e8; }
+.promotionCancel {
+    margin-left: 6px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #1b1b1d;
+    font: inherit;
+    cursor: pointer;
+}

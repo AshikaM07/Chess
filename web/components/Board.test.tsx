@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { START_FEN } from "@/lib/game";
@@ -131,5 +131,144 @@ describe("Board (tap-to-move)", () => {
             <Board {...props({ fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1", legalMoves: ["e7e5"], interactive: true })} />,
         );
         expect(container.querySelector(".selected")).toBeNull();
+    });
+});
+
+// The board is 400 px square at (0, 0): each square is 50 px.
+function mockBox(container: HTMLElement) {
+    const board = container.firstElementChild as HTMLElement;
+    board.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 400, right: 400, bottom: 400, x: 0, y: 0, toJSON: () => ({}) });
+    return board;
+}
+/** The centre of `sq` on the 400 px board, white at the bottom. */
+const at = (sq: string) => ({ clientX: ("abcdefgh".indexOf(sq[0]!) + 0.5) * 50, clientY: (8 - Number(sq[1]) + 0.5) * 50 });
+
+function drag(container: HTMLElement, from: string, to: { clientX: number; clientY: number }) {
+    const board = mockBox(container);
+    fireEvent.pointerDown(sq(container, from), { pointerId: 7, button: 0, ...at(from) });
+    fireEvent.pointerMove(board, { pointerId: 7, clientX: (at(from).clientX + to.clientX) / 2, clientY: (at(from).clientY + to.clientY) / 2 });
+    fireEvent.pointerMove(board, { pointerId: 7, ...to });
+    fireEvent.pointerUp(board, { pointerId: 7, ...to });
+}
+
+describe("Board (drag)", () => {
+    it("drag a piece to a target: reports the move", () => {
+        const onMove = vi.fn();
+        const { container } = render(<Board {...props({ legalMoves: START_MOVES, interactive: true, onMove })} />);
+        drag(container, "g1", at("f3"));
+        expect(onMove).toHaveBeenCalledWith("g1f3");
+    });
+
+    it("shows the dragged piece under the pointer and fades its square", () => {
+        const { container } = render(<Board {...props({ legalMoves: START_MOVES, interactive: true })} />);
+        const board = mockBox(container);
+        fireEvent.pointerDown(sq(container, "e2"), { pointerId: 1, button: 0, ...at("e2") });
+        expect(screen.queryByTestId("drag-ghost")).toBeNull();  // not yet: could still be a tap
+        fireEvent.pointerMove(board, { pointerId: 1, clientX: 230, clientY: 260 });
+        const ghost = screen.getByTestId("drag-ghost");
+        expect(ghost.style.transform).toBe("translate(205px, 235px)");  // centred: 230 - 25, 260 - 25
+        expect(sq(container, "e2").classList).toContain("dragOrigin");
+        fireEvent.pointerUp(board, { pointerId: 1, clientX: 230, clientY: 260 });
+        expect(screen.queryByTestId("drag-ghost")).toBeNull();
+    });
+
+    it("dropping on an illegal square or off the board cancels", () => {
+        const onMove = vi.fn();
+        const { container } = render(<Board {...props({ legalMoves: START_MOVES, interactive: true, onMove })} />);
+        drag(container, "e2", at("e5"));
+        drag(container, "e2", { clientX: 600, clientY: 100 });
+        expect(onMove).not.toHaveBeenCalled();
+        expect(container.querySelector(".selected")).toBeNull();
+    });
+
+    it("dropping back on its own square keeps it selected (then a tap moves it)", async () => {
+        const onMove = vi.fn();
+        const { container } = render(<Board {...props({ legalMoves: START_MOVES, interactive: true, onMove })} />);
+        drag(container, "e2", { clientX: at("e2").clientX + 10, clientY: at("e2").clientY + 10 });
+        expect(sq(container, "e2").classList).toContain("selected");
+        await userEvent.click(sq(container, "e4"));
+        expect(onMove).toHaveBeenCalledWith("e2e4");
+    });
+
+    it("a press that barely moves is a tap, not a drag", () => {
+        const { container } = render(<Board {...props({ legalMoves: START_MOVES, interactive: true })} />);
+        drag(container, "e2", { clientX: at("e2").clientX + 2, clientY: at("e2").clientY + 1 });
+        expect(screen.queryByTestId("drag-ghost")).toBeNull();
+        expect(sq(container, "e2").classList).toContain("selected");
+    });
+
+    it("drags in the black orientation map to the right squares", () => {
+        const onMove = vi.fn();
+        const fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1";
+        const { container } = render(<Board {...props({ fen, orientation: "black", legalMoves: ["e7e5", "g8f6"], interactive: true, onMove })} />);
+        // Black at the bottom: e7 is at column 3, row 6; e5 at column 3, row 4.
+        const board = mockBox(container);
+        fireEvent.pointerDown(sq(container, "e7"), { pointerId: 2, button: 0, clientX: 175, clientY: 325 });
+        fireEvent.pointerMove(board, { pointerId: 2, clientX: 175, clientY: 225 });
+        fireEvent.pointerUp(board, { pointerId: 2, clientX: 175, clientY: 225 });
+        expect(onMove).toHaveBeenCalledWith("e7e5");
+    });
+});
+
+describe("Board (promotion)", () => {
+    const fen = "1n2k3/P7/8/8/8/8/8/4K3 w - - 0 1";
+    const moves = ["a7a8q", "a7a8r", "a7a8b", "a7a8n", "a7b8q", "a7b8r", "a7b8b", "a7b8n", "e1d1"];
+
+    it("a promotion opens the picker; the choice is reported", async () => {
+        const onMove = vi.fn();
+        const { container } = render(<Board {...props({ fen, legalMoves: moves, interactive: true, onMove })} />);
+        await userEvent.click(sq(container, "a7"));
+        await userEvent.click(sq(container, "a8"));
+        expect(onMove).not.toHaveBeenCalled();
+        const dialog = screen.getByRole("dialog", { name: "Promote to" });
+        expect([...dialog.querySelectorAll("button[aria-label]")].map((b) => b.getAttribute("aria-label"))).toEqual([
+            "white queen",
+            "white knight",
+            "white rook",
+            "white bishop",
+        ]);
+        await userEvent.click(screen.getByRole("button", { name: "white knight" }));
+        expect(onMove).toHaveBeenCalledWith("a7a8n");
+        expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("a capturing promotion by drag opens the picker too", async () => {
+        const onMove = vi.fn();
+        const { container } = render(<Board {...props({ fen, legalMoves: moves, interactive: true, onMove })} />);
+        drag(container, "a7", at("b8"));
+        await userEvent.click(screen.getByRole("button", { name: "white queen" }));
+        expect(onMove).toHaveBeenCalledWith("a7b8q");
+    });
+
+    it("Cancel, Escape and a tap outside close the picker without a move", async () => {
+        const onMove = vi.fn();
+        const { container } = render(<Board {...props({ fen, legalMoves: moves, interactive: true, onMove })} />);
+        const open = async () => {
+            await userEvent.click(sq(container, "a7"));
+            await userEvent.click(sq(container, "a8"));
+            expect(screen.getByRole("dialog")).toBeTruthy();
+        };
+        await open();
+        await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        expect(screen.queryByRole("dialog")).toBeNull();
+        await open();
+        await userEvent.keyboard("{Escape}");
+        expect(screen.queryByRole("dialog")).toBeNull();
+        await open();
+        await userEvent.click(screen.getByRole("dialog").parentElement!);
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(onMove).not.toHaveBeenCalled();
+    });
+
+    it("the picker offers only the promotions the engine listed, in black's colours for black", async () => {
+        const { container } = render(
+            <Board
+                {...props({ fen: "4k3/8/8/8/8/8/p7/4K3 b - - 0 1", orientation: "black", legalMoves: ["a2a1q", "a2a1n"], interactive: true })}
+            />,
+        );
+        await userEvent.click(sq(container, "a2"));
+        await userEvent.click(sq(container, "a1"));
+        const labels = [...screen.getByRole("dialog").querySelectorAll("button[aria-label]")].map((b) => b.getAttribute("aria-label"));
+        expect(labels).toEqual(["black queen", "black knight"]);
     });
 });
