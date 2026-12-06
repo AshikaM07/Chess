@@ -4969,7 +4969,7 @@ Open items from Weeks 1–2, both closed:
 The Debug timing flake stays as it is. If it happens again, the test's
 time limit is relaxed on CI only (the user's decision).
 
-## 2026-12-06 — Phase 3, Weeks 3–5: board and play page — built; phone check pending
+## 2026-12-06 — Phase 3, Weeks 3–5: board and play page — built; phone check partly done
 
 Built in the approved order (DESIGN.md, "The board and the play page"):
 - **Next.js 16 skeleton** in `web/`: a static export, COOP/COEP from
@@ -5018,9 +5018,9 @@ Predictions against results (DESIGN.md):
 | | Predicted | Measured |
 |---|---|---|
 | First-load JS | < 150 KB gz | **178.6 KB gz: missed**. Ply's own code is about 6 KB; React DOM is about 70 KB and the Next 16 app-router runtime about 100 KB. I underestimated the framework's baseline |
-| `legalmoves` time | < 5 ms laptop, < 30 ms phone | laptop: 38 µs native, about 1 ms WASM round trip in Node; phone: pending |
-| Board interactive after load | < 1 s on the phone | laptop (headless Edge, static export): 220 ms; phone: pending |
-| Drag at 60 fps on the A05s | yes | pending (phone) |
+| `legalmoves` time | < 5 ms laptop, < 30 ms phone | laptop: 38 µs native, about 1 ms WASM round trip in Node; **phone: 3.3 ms** (within) |
+| Board interactive after load | < 1 s on the phone | laptop (headless Edge, static export): 220 ms; **phone: engine loaded in 442 ms** (within) |
+| Drag at 60 fps on the A05s | yes | not reported yet |
 | Cross-check differences | 0 | 0 in 19,574 positions |
 | Bench | unchanged | 289,924 |
 
@@ -5062,3 +5062,22 @@ Problems along the way:
 
 Pieces are still placeholders. Three candidate sets with licences checked
 at the source (CC0, MIT, CC BY 4.0) are waiting for the user's choice.
+
+**Phone check (2026-12-06), user's report.** Samsung Galaxy A05s, Chrome
+158, the static export served from the laptop by
+`tools/web/serve_export.py`.
+- **Timings:** the engine loaded in 442 ms, and the last `legalmoves`
+  took 3.3 ms. Both are within the predictions (under 1 s, under 30 ms).
+- **A game as White, ended by resigning:** the game-over message was
+  right ("Ply wins by resignation (0-1)"), and Undo and Resign were
+  disabled after the game ended.
+- **Layout:** the board fills the width, with the controls below. The
+  user's verdict: good.
+- **The user's note:** the placeholder pawns are plain circles with no
+  letter, so they are hard to read. Fine until the real piece set lands.
+- **Not reported yet:** whether dragging is smooth (the 60 fps
+  prediction), a game as Black, a promotion, and Undo during a game. The
+  "done when" box (a full game works on the phone) stays open until
+  those are in.
+
+The test server is stopped.
