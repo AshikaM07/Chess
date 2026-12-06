@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import AppShell from "@/components/AppShell";
 import Icon from "@/components/Icon";
 import Logo from "@/components/Logo";
 import styles from "./about.module.css";
@@ -30,6 +31,7 @@ export default function About() {
     const version = process.env.NEXT_PUBLIC_PLY_VERSION ?? "0";
     const build = process.env.NEXT_PUBLIC_PLY_BUILD ?? "local";
     return (
+        <AppShell active="about">
         <main className={styles.page}>
             <header className={styles.header}>
                 <Link href="/" aria-label="Back to the game" className={styles.back}>
@@ -105,5 +107,6 @@ export default function About() {
                 </p>
             </section>
         </main>
+        </AppShell>
     );
 }

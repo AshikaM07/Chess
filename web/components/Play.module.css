@@ -100,35 +100,14 @@
     gap: 8px;
 }
 
-/* New game sheet. */
-.backdrop { position: fixed; inset: 0; z-index: 20; background: rgba(5, 8, 7, 0.6); display: flex; align-items: flex-end; justify-content: center; }
-@media (min-width: 600px) { .backdrop { align-items: center; } }
-.dialog {
-    width: min(100vw, 420px);
-    padding: 20px;
-    background: var(--surface-2);
-    border: 1px solid var(--line);
-    border-radius: 20px 20px 0 0;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-}
-@media (min-width: 600px) { .dialog { border-radius: 20px; } }
-.dialogTitle { margin: 0; font-size: 18px; line-height: 24px; }
-.choice { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.choice legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 600; color: var(--text-2); }
-.segments { display: flex; gap: 4px; padding: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; }
-.segment, .segmentOn { flex: 1; min-height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 9px; font-size: 14px; font-weight: 600; color: var(--text-2); cursor: pointer; position: relative; }
-.segmentOn { background: var(--surface-1); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
-.segment input, .segmentOn input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
-.segment:focus-within, .segmentOn:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
-.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-2); }
-.field select { height: 44px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-1); color: var(--text); }
-.dialogButtons { display: flex; gap: 8px; justify-content: flex-end; }
-.dialogButtons button { height: 44px; padding: 0 18px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-1); color: var(--text); font-weight: 600; }
-.dialogButtons .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #0b1411); }
-
 /* Copy PGN / Download under the move list. */
 .exportRow { display: flex; gap: 8px; margin-top: 8px; }
 .exportRow button { flex: 1; height: 40px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-1); color: var(--text); font: 600 13px var(--font-ui); display: flex; align-items: center; justify-content: center; gap: 6px; }
 .exportRow button:disabled { opacity: 0.4; }
+
+/* Phone header: back to Home, and the menu (Saved games, Import PGN, Settings, About). */
+.backLink { width: 40px; height: 44px; margin-left: -10px; border-radius: 12px; color: var(--text); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.menuWrap { position: relative; order: 3; }
+.menu { position: absolute; right: 0; top: 46px; z-index: 25; min-width: 200px; padding: 6px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45); display: flex; flex-direction: column; }
+.menuItem { height: 44px; padding: 0 12px; border-radius: 10px; color: var(--text); text-decoration: none; display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 500; }
+.menuItem:hover, .menuItem:focus-visible { background: var(--surface-1); }

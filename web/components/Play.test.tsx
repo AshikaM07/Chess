@@ -1,13 +1,20 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
 // The play loop against a scripted fake engine: what the page sends, and
 // how it reacts to legalmoves answers and bestmoves.
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { START_FEN } from "@/lib/game";
 import { PlyEngine, type WorkerLike } from "@/lib/ply-engine";
-import { listGames } from "@/lib/store";
+import { listGames, resetStoreForTests } from "@/lib/store";
+import { requestNewGame, type NewGameRequest } from "@/lib/session";
+import { DEFAULT_SETTINGS } from "@/lib/strength";
+
+// Play navigates with Next's router (New -> Home); record where it goes.
+const pushed: string[] = [];
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: (href: string) => pushed.push(href) }) }));
 import Play from "./Play";
 
 type Answer = { status?: string; check?: boolean; fen: string; moves: string[] };
@@ -69,7 +76,8 @@ const script = (extra: Record<string, Answer & { best?: string }> = {}) => ({
     ...extra,
 });
 
-function setup(positions = script()) {
+function setup(positions = script(), request?: NewGameRequest) {
+    if (request) void requestNewGame(request);
     const worker = new ScriptedWorker(positions);
     const createEngine = () => new PlyEngine(worker);
     const view = render(<Play createEngine={createEngine} />);
@@ -77,13 +85,20 @@ function setup(positions = script()) {
     return { worker, sq, ...view };
 }
 
-/** Lets queued engine replies and React updates run. */
+/** Lets queued engine replies, IndexedDB and React updates run. */
 const settle = () => act(async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 15));
     for (let i = 0; i < 10; i++) await Promise.resolve();
 });
 
 beforeAll(() => {
     Object.defineProperty(window, "crossOriginIsolated", { value: true, configurable: true });
+});
+beforeEach(() => {
+    globalThis.indexedDB = new IDBFactory();  // no game left over from another test
+    resetStoreForTests();
+    pushed.length = 0;
 });
 afterEach(cleanup);
 
@@ -148,12 +163,8 @@ describe("Play", () => {
         expect(screen.getByRole("status").textContent).toBe("Your move.");
     });
 
-    it("new game as black: Ply moves first, the board turns round", async () => {
-        const { worker, sq, container } = setup();
-        await settle();
-        await userEvent.click(screen.getByRole("button", { name: "New" }));
-        await userEvent.click(screen.getByRole("radio", { name: "Black" }));
-        await userEvent.click(screen.getByRole("button", { name: "Start" }));
+    it("a new game as Black (Home's request): Ply moves first, the board turns round", async () => {
+        const { worker, sq, container } = setup(script(), { side: "black", settings: DEFAULT_SETTINGS });
         await settle();
         expect(container.querySelector("[data-orientation]")?.getAttribute("data-orientation")).toBe("black");
         expect(worker.sent.slice(-1)).toEqual(["go depth 5 movetime 1500"]);
@@ -163,28 +174,44 @@ describe("Play", () => {
         expect(screen.getByRole("status").textContent).toBe("Your move.");
     });
 
-    it("strength and time per move apply from the next game: depth cap + movetime, none at Max", async () => {
-        const { worker, sq } = setup();
+    it("strength and time per move from Home: a depth cap plus movetime", async () => {
+        const { worker, sq } = setup(script(), { side: "white", settings: { strength: "hard", moveTimeMs: 5000, clock: null } });
         await settle();
-        expect(screen.getByText(/Medium · 1.5 s per move · You play White/)).toBeTruthy();
-        await userEvent.click(screen.getByRole("button", { name: "New" }));
-        await userEvent.click(screen.getByRole("radio", { name: "Hard" }));
-        await userEvent.click(screen.getByRole("radio", { name: "5 s" }));
-        await userEvent.click(screen.getByRole("button", { name: "Start" }));
-        await settle();
-        expect(screen.getByText(/Hard · 5 s per move/)).toBeTruthy();
+        expect(screen.getByText(/Hard · 5 s per move · You play White/)).toBeTruthy();
         await userEvent.click(sq("e2"));
         await userEvent.click(sq("e4"));
         await settle();
         expect(worker.sent.at(-1)).toBe("go depth 9 movetime 5000");
-        await act(async () => worker.release());
+    });
+
+    it("Max has no depth cap: movetime only", async () => {
+        const { worker } = setup(script(), { side: "black", settings: { strength: "max", moveTimeMs: 1500, clock: null } });
+        await settle();
+        expect(worker.sent.at(-1)).toBe("go movetime 1500");
+    });
+
+    it("a game in progress is resumed when Play opens again", async () => {
+        const first = setup();
+        await settle();
+        await userEvent.click(first.sq("e2"));
+        await userEvent.click(first.sq("e4"));
+        await settle();
+        await act(async () => first.worker.release());
+        await settle();
+        cleanup();
+        const again = setup();
+        await settle();
+        expect(again.worker.sent).toContain("position startpos moves e2e4 e7e5");
+        expect(again.sq("e5").querySelector("[data-piece]")?.getAttribute("data-piece")).toBe("bP");
+        await userEvent.click(screen.getByRole("tab", { name: "Moves" }));
+        expect(screen.getByTestId("move-list").textContent).toBe("1.e4e5");
+    });
+
+    it("New goes to Home, where new games start", async () => {
+        setup();
         await settle();
         await userEvent.click(screen.getByRole("button", { name: "New" }));
-        await userEvent.click(screen.getByRole("radio", { name: "Max" }));
-        await userEvent.click(screen.getByRole("radio", { name: "Black" }));
-        await userEvent.click(screen.getByRole("button", { name: "Start" }));
-        await settle();
-        expect(worker.sent.at(-1)).toBe("go movetime 5000");
+        expect(pushed).toEqual(["/"]);
     });
 
     it("the panel shows Ply's search live: depth, White's score, and the PV in SAN", async () => {
@@ -345,18 +372,9 @@ describe("Play", () => {
         expect(screen.queryByTestId("thinking-panel")).not.toBeNull();
     });
 
-    async function startClockGame(strength: string, tc: string) {
-        await userEvent.click(screen.getByRole("button", { name: "New" }));
-        await userEvent.click(screen.getByRole("radio", { name: strength }));
-        await userEvent.click(screen.getByRole("radio", { name: tc }));
-        await userEvent.click(screen.getByRole("button", { name: "Start" }));
-        await settle();
-    }
-
     it("clock game at Max: clocks shown, the engine gets wtime/btime/winc/binc, no undo", async () => {
-        const { worker, sq } = setup();
+        const { worker, sq } = setup(script(), { side: "white", settings: { strength: "max", moveTimeMs: 1500, clock: "3+2" } });
         await settle();
-        await startClockGame("Max", "3 + 2");
         expect(screen.getByText(/Max · 3 [+] 2 clock/)).toBeTruthy();
         expect(screen.getByTestId("clock-white").textContent).toBe("3:00");
         expect(screen.getByTestId("clock-black").textContent).toBe("3:00");
@@ -374,9 +392,8 @@ describe("Play", () => {
     });
 
     it("clock game with a depth cap: depth plus a per-move budget from the clock", async () => {
-        const { worker, sq } = setup();
+        const { worker, sq } = setup(script(), { side: "white", settings: { strength: "medium", moveTimeMs: 1500, clock: "5+3" } });
         await settle();
-        await startClockGame("Medium", "5 + 3");
         await userEvent.click(sq("e2"));
         await userEvent.click(sq("e4"));
         await settle();
@@ -387,9 +404,8 @@ describe("Play", () => {
     });
 
     it("a clock that runs out loses on time", async () => {
-        setup();
+        setup(script(), { side: "white", settings: { strength: "medium", moveTimeMs: 1500, clock: "3+2" } });
         await settle();
-        await startClockGame("Medium", "3 + 2");
         const real = performance.now.bind(performance);
         const spy = vi.spyOn(performance, "now").mockImplementation(() => real() + 200_000);
         try {

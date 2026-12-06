@@ -1,5 +1,5 @@
-import Play from "@/components/Play";
+import Home from "@/components/Home";
 
-export default function Home() {
-    return <Play />;
+export default function HomePage() {
+    return <Home />;
 }

@@ -1,0 +1,45 @@
+/* Shared pieces of the design canvas: segmented choices, cards, buttons. */
+.segments { display: flex; padding: 3px; gap: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; }
+.segment {
+    flex: 1;
+    min-height: 36px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--text-2);
+    font: 500 14px var(--font-ui);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+}
+.segment[aria-checked="true"] { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.segment:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dotWhite, .dotBlack { width: 10px; height: 10px; border-radius: 50%; }
+.dotWhite { background: #f3efe4; }
+.dotBlack { background: #2a302d; box-shadow: 0 0 0 1px var(--text-3); }
+
+.backHeader { height: 52px; flex-shrink: 0; display: flex; align-items: center; gap: 4px; padding: 0 4px; }
+.iconButton { width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; color: var(--text); display: flex; align-items: center; justify-content: center; }
+.pageTitle { margin: 0; font-size: 17px; line-height: 22px; font-weight: 600; flex: 1; }
+.primaryButton { height: 52px; border: 0; border-radius: 14px; background: var(--accent); color: var(--on-accent, #0b1411); font: 600 16px var(--font-ui); text-decoration: none; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
+.card { background: var(--surface-1); border: 1px solid var(--line); border-radius: 16px; }
+.soon { height: 22px; padding: 0 8px; border-radius: 6px; background: rgba(233, 196, 106, 0.14); color: #e9c46a; font: 600 11px/22px var(--font-ui); letter-spacing: 0.04em; text-transform: uppercase; }
+@media (prefers-color-scheme: light) { .soon { color: #9a6b00; } }
+
+/* The board in cards (MiniBoard). */
+.mini { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); aspect-ratio: 1; border-radius: 8px; overflow: hidden; flex-shrink: 0; }
+.mini span { display: flex; align-items: center; justify-content: center; }
+.mini svg { width: 92%; height: 92%; }
+.miniLight { background: var(--board-light, #e6e1cf); }
+.miniDark { background: var(--board-dark, #7f9c7c); }
+.miniLast { box-shadow: inset 0 0 0 999px rgba(240, 205, 95, 0.45); }
+
+/* Desktop: the nav rail beside every page. */
+.shell { display: flex; min-height: 100dvh; }
+.shellMain { flex: 1; min-width: 0; }
+.rail { width: 76px; flex-shrink: 0; position: sticky; top: 0; height: 100dvh; padding: 20px 0; background: var(--surface-1); border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.railLogo { margin-bottom: 20px; display: flex; }
+.railItem { width: 60px; height: 56px; border-radius: 12px; color: var(--text-2); text-decoration: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; line-height: 12px; font-weight: 500; }
+.railItem[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }

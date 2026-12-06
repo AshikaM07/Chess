@@ -42,7 +42,9 @@ export type GameAction =
     | { type: "undo" }
     | { type: "resign" }
     /** `side`'s clock ran out. */
-    | { type: "flag"; side: Side };
+    | { type: "flag"; side: Side }
+    /** Resume a saved game: its moves and engine answers, with a fresh epoch (the position is asked for again). */
+    | { type: "restore"; state: GameState };
 
 export type Result = "1-0" | "0-1" | "1/2-1/2";
 
@@ -150,5 +152,7 @@ export function gameReducer(g: GameState, a: GameAction): GameState {
         case "flag":
             if (outcome(g)) return g;
             return { ...g, flagged: a.side };
+        case "restore":
+            return { ...a.state, epoch: Math.max(g.epoch, a.state.epoch) + 1, legal: null };
     }
 }

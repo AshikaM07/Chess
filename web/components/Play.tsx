@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { capturedPieces, sideToMoveOf } from "@/lib/board";
 import {
@@ -20,9 +21,12 @@ import {
 } from "@/lib/game";
 import { canExport, copyText, downloadText, gamePgn, pgnFileName, savedRecord } from "@/lib/export";
 import { saveGame } from "@/lib/store";
+import { loadCurrent, saveCurrent, takeNewGameRequest, type NewGameRequest } from "@/lib/session";
+import { loadPrefs } from "@/lib/prefs";
+import AppShell, { NAV_ITEMS } from "./AppShell";
 import { createPlyEngine, type PlyEngine } from "@/lib/ply-engine";
 import { TIME_CONTROLS, clockGoParams, flagged, newClock, press, startClock, stopClock, type Clock } from "@/lib/clock";
-import { DEFAULT_SETTINGS, MOVE_TIMES_MS, STRENGTHS, depthCap, goParams, settingsText, strengthLabel, type GameSettings } from "@/lib/strength";
+import { DEFAULT_SETTINGS, depthCap, goParams, settingsText, strengthLabel, type GameSettings } from "@/lib/strength";
 import { addInfo, createThrottle, emptySearch, numberLine, scoreText, speedText, type SearchView } from "@/lib/thinking";
 import Board from "./Board";
 import ClockText from "./ClockText";
@@ -120,11 +124,10 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     const [error, setError] = useState<string | null>(null);
     // Settings of the game being played, and the New game sheet's draft.
     const [settings, setSettings] = useState<GameSettings>(DEFAULT_SETTINGS);
-    const [draft, setDraft] = useState<GameSettings>(DEFAULT_SETTINGS);
-    const [nextSide, setNextSide] = useState<Side | "random">("white");
+    const [menuOpen, setMenuOpen] = useState(false);
+    const router = useRouter();
     const [flipped, setFlipped] = useState(false);
     const [tab, setTab] = useState<"thinking" | "moves">("thinking");
-    const [newOpen, setNewOpen] = useState(false);
     // A past position being looked at (plies from the start), tied to the
     // game epoch it was chosen in; null shows the live game. Viewing reads
     // only stored FENs and check flags: nothing is sent to the engine.
@@ -229,10 +232,11 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
             .legalMoves()
             .then((legal) => {
                 setTiming((t) => ({ ...t, legalMs: Math.round((performance.now() - t0) * 10) / 10 }));
-                // A clock game: White's clock starts once the first position is answered.
+                // A clock game: the side to move's clock starts once its position is
+                // answered (the first position, or a resumed game's).
                 const c = clockRef.current;
-                if (c && !c.running && ply === 0 && legal.status === "ongoing") {
-                    clockRef.current = startClock(c, "white", performance.now());
+                if (c && !c.running && legal.status === "ongoing" && !outcome(gameRef.current)) {
+                    clockRef.current = startClock(c, sideToMoveOf(legal.fen), performance.now());
                     setClockState(clockRef.current);
                 }
                 dispatch({ type: "legal", epoch, ply, legal });
@@ -361,6 +365,48 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         return () => window.removeEventListener("keydown", onKey);
     }, []);
 
+    // Opening Play: Home's new-game request, else the game in progress
+    // (resumed: its moves, the engine's answers, settings, clocks), else a
+    // new game at the default strength from Settings.
+    const opened = useRef(false);
+    useEffect(() => {
+        let live = true;
+        (async () => {
+            const request = await takeNewGameRequest().catch(() => undefined);
+            if (!live) return;
+            if (request) {
+                opened.current = true;
+                return start(request);
+            }
+            const current = await loadCurrent().catch(() => undefined);
+            if (!live) return;
+            if (current && current.game.moves.length) {
+                opened.current = true;
+                setSettings(current.settings);
+                setStartedAt(new Date(current.startedAt));
+                updateClock(() => current.clock);
+                dispatch({ type: "restore", state: current.game });
+                return;
+            }
+            const prefs = await loadPrefs().catch(() => null);
+            if (!live) return;
+            opened.current = true;
+            if (prefs) setSettings((s) => ({ ...s, strength: prefs.defaultStrength }));
+        })();
+        return () => {
+            live = false;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when Play opens
+    }, []);
+
+    // The game in progress, kept on the device for Home's "Continue game"
+    // (not before the step above has read the saved one: the blank game Play
+    // starts with would overwrite it).
+    useEffect(() => {
+        if (!opened.current) return;
+        saveCurrent({ game, settings, startedAt: startedAt.getTime(), clock: clockRef.current }, performance.now()).catch(() => {});
+    }, [game, settings, startedAt, clock]);
+
     // Every finished game is saved on this device (Saved games), once its
     // SAN is all back from the engine.
     const savedEpoch = useRef<number | null>(null);
@@ -396,11 +442,10 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         const lead = side === "white" ? caps.lead : -caps.lead;
         return lead > 0 ? `+${lead}` : "";
     };
-    const start = (rematch?: { side: Side; settings: GameSettings }) => {
-        const side = rematch ? rematch.side : nextSide === "random" ? (Math.random() < 0.5 ? "white" : "black") : nextSide;
-        const chosen = rematch ? rematch.settings : draft;
+    function start(request: NewGameRequest) {
+        const side = request.side === "random" ? (Math.random() < 0.5 ? "white" : "black") : request.side;
+        const chosen = request.settings;
         setFlipped(false);
-        setNewOpen(false);
         setSettings(chosen);
         setStartedAt(new Date());
         setOverClosed(null);
@@ -409,7 +454,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         setPanel(null);
         live.current = null;
         dispatch({ type: "newGame", humanSide: side });
-    };
+    }
 
     let status: string;
     if (error) status = `Engine error: ${error}`;
@@ -475,11 +520,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         {
             icon: "plus" as const,
             label: "New",
-            onClick: () => {
-                setDraft(settings);
-                setNewOpen(true);
-            },
-            disabled: !engine,
+            onClick: () => router.push("/"),
         },
     ];
     const controlBar = (
@@ -532,13 +573,39 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     );
     const header = (
         <header className={styles.header}>
+            {!wide && (
+                <Link href="/" aria-label="Back to home" className={styles.backLink}>
+                    <Icon name="chevL" />
+                </Link>
+            )}
             <div className={styles.titles}>
                 <h1 className={styles.title}>You vs Ply</h1>
                 <span className={styles.config}>{config}</span>
             </div>
-            <Link href="/about" aria-label="About Ply" className={styles.iconLink}>
-                <Icon name="info" size={22} />
-            </Link>
+            {!wide && (
+                <div className={styles.menuWrap}>
+                    <button
+                        type="button"
+                        aria-label="Menu"
+                        aria-haspopup="menu"
+                        aria-expanded={menuOpen}
+                        className={styles.iconLink}
+                        onClick={() => setMenuOpen((m) => !m)}
+                    >
+                        <Icon name="more" size={22} />
+                    </button>
+                    {menuOpen && (
+                        <nav className={styles.menu} aria-label="Menu" onKeyDown={(e) => e.key === "Escape" && setMenuOpen(false)}>
+                            {NAV_ITEMS.filter((it) => it.id !== "play").map((it) => (
+                                <Link key={it.id} href={it.href} className={styles.menuItem} onClick={() => setMenuOpen(false)}>
+                                    <Icon name={it.icon} size={18} />
+                                    {it.id === "analysis" ? "Import PGN" : it.id === "saved" ? "Saved games" : it.label}
+                                </Link>
+                            ))}
+                        </nav>
+                    )}
+                </div>
+            )}
             <p
                 className={`${styles.status} ${o ? styles.over : ""} ${error ? styles.error : ""} ${engine && !o && !error ? styles.quiet : ""}`}
                 role="status"
@@ -550,6 +617,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     );
 
     return (
+        <AppShell active="play">
         <main className={wide ? styles.wide : styles.page}>
             {wide ? (
                 <>
@@ -606,7 +674,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                 </>
             )}
 
-            {o && overClosed !== game.epoch && !newOpen && (
+            {o && overClosed !== game.epoch && (
                 <GameOverModal
                     outcome={o}
                     humanSide={game.humanSide}
@@ -615,94 +683,14 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                     toMove={sideToMove(game)}
                     strength={strengthLabel(settings.strength)}
                     onRematch={() => start({ side: game.humanSide, settings })}
-                    onNewGame={() => {
-                        setDraft(settings);
-                        setNewOpen(true);
-                    }}
+                    onNewGame={() => router.push("/")}
                     onExport={exportPgn}
                     exportReady={canExport(game)}
                     onClose={() => setOverClosed(game.epoch)}
                 />
             )}
-            {newOpen && (
-                <div className={styles.backdrop} onClick={() => setNewOpen(false)}>
-                    <div
-                        role="dialog"
-                        aria-label="New game"
-                        className={styles.dialog}
-                        onClick={(e) => e.stopPropagation()}
-                        onKeyDown={(e) => e.key === "Escape" && setNewOpen(false)}
-                    >
-                        <h2 className={styles.dialogTitle}>New game</h2>
-                        <Choice
-                            legend="Play as"
-                            value={nextSide}
-                            options={[
-                                { value: "white", label: "White" },
-                                { value: "black", label: "Black" },
-                                { value: "random", label: "Random" },
-                            ]}
-                            onChange={(v) => setNextSide(v)}
-                        />
-                        <Choice
-                            legend="Engine strength"
-                            value={draft.strength}
-                            options={STRENGTHS.map((x) => ({ value: x.id, label: x.label }))}
-                            onChange={(v) => setDraft((d) => ({ ...d, strength: v }))}
-                        />
-                        <Choice
-                            legend="Time control"
-                            value={draft.clock ?? "move"}
-                            options={[{ value: "move", label: "Per move" }, ...TIME_CONTROLS.map((t) => ({ value: t.id, label: t.label }))]}
-                            onChange={(v) => setDraft((d) => ({ ...d, clock: v === "move" ? null : v }))}
-                        />
-                        {!draft.clock && (
-                            <Choice
-                                legend="Time per move"
-                                value={String(draft.moveTimeMs)}
-                                options={MOVE_TIMES_MS.map((ms) => ({ value: String(ms), label: `${ms / 1000} s` }))}
-                                onChange={(v) => setDraft((d) => ({ ...d, moveTimeMs: Number(v) }))}
-                            />
-                        )}
-                        <div className={styles.dialogButtons}>
-                            <button type="button" onClick={() => setNewOpen(false)}>
-                                Cancel
-                            </button>
-                            <button type="button" className={styles.primary} onClick={() => start()}>
-                                Start
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
         </main>
-    );
-}
-
-/** A segmented single choice (the design's pill rows), as a radio group. */
-function Choice<T extends string>({
-    legend,
-    value,
-    options,
-    onChange,
-}: {
-    legend: string;
-    value: T;
-    options: { value: T; label: string }[];
-    onChange: (v: T) => void;
-}) {
-    return (
-        <fieldset className={styles.choice}>
-            <legend>{legend}</legend>
-            <div className={styles.segments}>
-                {options.map((o) => (
-                    <label key={o.value} className={o.value === value ? styles.segmentOn : styles.segment}>
-                        <input type="radio" name={legend} value={o.value} checked={o.value === value} onChange={() => onChange(o.value)} />
-                        {o.label}
-                    </label>
-                ))}
-            </div>
-        </fieldset>
+        </AppShell>
     );
 }
 
