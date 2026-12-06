@@ -4968,3 +4968,97 @@ Open items from Weeks 1–2, both closed:
 
 The Debug timing flake stays as it is. If it happens again, the test's
 time limit is relaxed on CI only (the user's decision).
+
+## 2026-12-06 — Phase 3, Weeks 3–5: board and play page — built; phone check pending
+
+Built in the approved order (DESIGN.md, "The board and the play page"):
+- **Next.js 16 skeleton** in `web/`: a static export, COOP/COEP from
+  `next dev`, CSS Modules and ESLint. The engine files moved to
+  `web/public/engine/` and are served unbundled. `npm run engine:fetch`
+  downloads the CI build.
+- **`legalmoves` in the engine**, plus `BitBoard::repetitionCount()`,
+  `ply-engine.ts`'s `legalMoves()`, and the chess.js cross-check.
+- **Game state** (`web/lib/game.ts`).
+- **The board** in four commits: static, tap-to-move, drag and
+  promotion, accessibility.
+- **The play page**, a size report, and the export server
+  (`tools/web/serve_export.py`).
+- **CI** ("WASM and web") runs everything: engine, WASM checks, type
+  check, lint, 89 Vitest tests, the build, the no-chess.js check and the
+  size report.
+
+**One place for the rules.** The app has no chess rules. After every move
+it sends `position ...` and then `legalmoves`. The engine answers in one
+line with the legal moves, check, a status (ongoing, checkmate,
+stalemate, insufficient, repetition or fifty) and its FEN.
+- **Threefold repetition** counts earlier positions the way the rules do.
+  The engine's Zobrist hash marks the en-passant file after every double
+  push, so the new `repetitionCount()` walks back on a copy of the board
+  and ignores an en-passant square unless the capture is legal. A gtest
+  covers both directions: a square that can't be used (1.e4, then
+  knights shuffling, is the same position) and one that can (a usable
+  exd6 e.p. right makes it different).
+- **Mid-search: verified, not assumed.** A gtest runs `legalmoves` during
+  `go infinite` through the real handler; it answers in 38 µs, before any
+  bestmove. In WASM the protocol check answers in 1 ms during a search,
+  on CI.
+- **chess.js cross-check** (devDependency only): the 50 bench positions
+  plus 60 seeded random games, **19,574 positions, 0 differences**. The
+  moves, check, status and FEN were all compared. All five end statuses
+  occurred (endings: 13 checkmate, 2 stalemate, 19 insufficient material,
+  2 repetition, 2 fifty-move). The same-coloured-bishops difference
+  documented in DESIGN.md never came up.
+- **chess.js stays out of the app.** ESLint bans importing it outside
+  tests (checked by hand: an import from `lib/` fails lint), and CI greps
+  the build for a chess.js-only string.
+- **Bench** is unchanged at 289,924. Native tests: 108/108 (11 new).
+
+Predictions against results (DESIGN.md):
+
+| | Predicted | Measured |
+|---|---|---|
+| First-load JS | < 150 KB gz | **178.6 KB gz: missed**. Ply's own code is about 6 KB; React DOM is about 70 KB and the Next 16 app-router runtime about 100 KB. I underestimated the framework's baseline |
+| `legalmoves` time | < 5 ms laptop, < 30 ms phone | laptop: 38 µs native, about 1 ms WASM round trip in Node; phone: pending |
+| Board interactive after load | < 1 s on the phone | laptop (headless Edge, static export): 220 ms; phone: pending |
+| Drag at 60 fps on the A05s | yes | pending (phone) |
+| Cross-check differences | 0 | 0 in 19,574 positions |
+| Bench | unchanged | 289,924 |
+
+**Browser runs (headless Edge, driven over the DevTools protocol).** A
+script clicked random legal moves for the human against the real WASM
+engine at 0.5 s per move:
+- as white on `next dev`: Ply mated in 8 plies;
+- as black on `next dev`: Ply mated in 31 plies, with castling along the
+  way;
+- on the static export, served with COOP/COEP as Vercel will serve it:
+  Ply mated in 38 plies.
+
+Ply's moves took 330–360 ms on average against the 500 ms movetime,
+because the engine's soft limit stops early.
+
+Problems along the way:
+- **TypeScript 7.0.2 is too new for `eslint-config-next` 16.5**, which
+  supports TypeScript below 6.1. Pinned TypeScript 6.0.3.
+- **Next.js 16 writes an `AGENTS.md`** into the app folder on `next dev`.
+  Turned off in `next.config.ts` (`agentRules: false`,
+  `experimental.agentUpgrade: false`).
+- **Next built with 4 workers.** Capped at 2 (`experimental.cpus`) for
+  the low-CPU rule.
+- **My mid-search gtest hung the first time.** Its thread-safe capture
+  buffer locked a plain mutex in `xsputn`, which calls the overridden
+  `overflow`, which locked it again. The engine was fine; the buffer now
+  uses a recursive mutex. I killed the hung run after 10 minutes.
+- **A real bug in `ply-engine.ts`, found while writing the play page.**
+  Two `legalMoves()` calls in flight (a move, then an undo) both resolved
+  with the first answer, so the second position would have got the first
+  position's moves. Answers are now queued in order, like bestmoves; a
+  test failed before the fix and passes after.
+- **A colour bug caught by a test.** `isLight()` had the square-colour
+  parity backwards.
+- **CSS Modules hash class names in the browser,** so the automation
+  script selects squares by their accessible labels instead.
+- **The check highlight was hard to see** under the placeholder piece
+  discs. It's now a red inner ring.
+
+Pieces are still placeholders. Three candidate sets with licences checked
+at the source (CC0, MIT, CC BY 4.0) are waiting for the user's choice.
