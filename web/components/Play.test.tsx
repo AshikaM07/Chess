@@ -244,7 +244,13 @@ describe("Play", () => {
             await new Promise((r) => setTimeout(r, 150));
         });
         await settle();
-        expect(worker.sent).toContain("san e7e5 g1f3 b8c6");
+        // Converted from the search's root position: the san request goes out
+        // before the position after Ply's move is sent.
+        const asked = worker.sent.indexOf("san e7e5 g1f3 b8c6");
+        const moved = worker.sent.indexOf("position startpos moves e2e4 e7e5");
+        expect(asked).toBeGreaterThan(-1);
+        expect(moved).toBeGreaterThan(-1);
+        expect(asked).toBeLessThan(moved);
         expect(screen.getByTestId("best-line").textContent).toBe("1…e52.Nf3Nc6");
     });
 

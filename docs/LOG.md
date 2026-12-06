@@ -5215,7 +5215,10 @@ may switch to an open-source licence later.
 screenshots).**
 - **Timings:** engine loaded in 257 ms, legal moves in 4.5 ms, and the
   last search (Medium) ran at 192 kn/s.
-- **Played:** a game ending in resignation, and a 3+2 clock game.
+- **Played:** a game ending in resignation. A 3+2 clock game appeared in
+  one screenshot, but the user hasn't reported on it: **clock game: not
+  yet checked on phone.** The user will test a 3+2 game on Hard during
+  the Weeks 8–9 phone check.
 
 The user found two things; the screenshots showed a third:
 - **Bug: after Undo, the panel and eval bar kept Ply's last search**
@@ -5258,6 +5261,7 @@ report and screenshots): all passed.**
   meaningful.
 
 **Phase 3 "done when" box closed: a full game works on the user's phone,
-as White and as Black,** with dragging, promotion, Undo, resignation and
-a 3+2 clock game. (The airplane-mode and installability boxes come with
+as White and as Black,** with dragging, promotion, Undo and resignation.
+Clock games are not yet checked on the phone (planned: 3+2 on Hard in
+Weeks 8–9). (The airplane-mode and installability boxes come with
 the PWA in Weeks 12–13.)
