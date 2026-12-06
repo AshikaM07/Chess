@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { capturedPieces, sideToMoveOf } from "@/lib/board";
 import {
     canUndo,
@@ -19,9 +19,11 @@ import {
     type Side,
 } from "@/lib/game";
 import { createPlyEngine, type PlyEngine } from "@/lib/ply-engine";
-import { DEFAULT_SETTINGS, MOVE_TIMES_MS, STRENGTHS, goParams, settingsText, strengthLabel, type GameSettings } from "@/lib/strength";
+import { TIME_CONTROLS, clockGoParams, flagged, newClock, press, startClock, stopClock, type Clock } from "@/lib/clock";
+import { DEFAULT_SETTINGS, MOVE_TIMES_MS, STRENGTHS, depthCap, goParams, settingsText, strengthLabel, type GameSettings } from "@/lib/strength";
 import { addInfo, createThrottle, emptySearch, numberLine, scoreText, speedText, type SearchView } from "@/lib/thinking";
 import Board from "./Board";
+import ClockText from "./ClockText";
 import EvalBar from "./EvalBar";
 import Icon from "./Icon";
 import PlayerBar from "./PlayerBar";
@@ -37,12 +39,14 @@ const REASONS: Record<Outcome["reason"], string> = {
     repetition: "threefold repetition",
     fifty: "the 50-move rule",
     resignation: "resignation",
+    timeout: "time",
 };
 
 function statusText(g: GameState, o: Outcome | null): string {
     if (o) {
         if (!o.winner) return `Draw by ${REASONS[o.reason]}.`;
         const who = o.winner === g.humanSide ? "You win" : "Ply wins";
+        if (o.reason === "timeout") return `${who} on time (${o.result}).`;
         return `${who} by ${REASONS[o.reason]} (${o.result}).`;
     }
     if (sideToMove(g) === g.humanSide) return g.legal?.check ? "Your move: you are in check." : "Your move.";
@@ -120,6 +124,30 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     const [timing, setTiming] = useState<Timings>({});
     const [panel, setPanel] = useState<PanelState | null>(null);
     const [pvSan, setPvSan] = useState<{ key: string; pv: string; san: string[] } | null>(null);
+    // A clock game's clocks: the ref is the authority (read in engine
+    // callbacks without stale closures), the state is for rendering.
+    const clockRef = useRef<Clock | null>(null);
+    const [clock, setClockState] = useState<Clock | null>(null);
+    const updateClock = useCallback((fn: (c: Clock | null) => Clock | null) => {
+        clockRef.current = fn(clockRef.current);
+        setClockState(clockRef.current);
+    }, []);
+
+    // A move in a clock game: charge the mover, or report the flag if it
+    // fell before the move. False if the flag fell.
+    const pressClock = useCallback((): boolean => {
+        const c = clockRef.current;
+        if (!c?.running) return true;
+        const now = performance.now();
+        const side = flagged(c, now);
+        if (side) {
+            updateClock((x) => x && stopClock(x, now));
+            dispatch({ type: "flag", side });
+            return false;
+        }
+        updateClock((x) => x && press(x, now));
+        return true;
+    }, [updateClock]);
     const isolated = useSyncExternalStore(noSubscribe, () => self.crossOriginIsolated, () => null);
     const showThinking = useSyncExternalStore(subscribeShow, readShow, () => true);
     const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia?.(WIDE).matches ?? false, () => false);
@@ -189,6 +217,12 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
             .legalMoves()
             .then((legal) => {
                 setTiming((t) => ({ ...t, legalMs: Math.round((performance.now() - t0) * 10) / 10 }));
+                // A clock game: White's clock starts once the first position is answered.
+                const c = clockRef.current;
+                if (c && !c.running && ply === 0 && legal.status === "ongoing") {
+                    clockRef.current = startClock(c, "white", performance.now());
+                    setClockState(clockRef.current);
+                }
                 dispatch({ type: "legal", epoch, ply, legal });
             })
             .catch((e: Error) => {
@@ -216,8 +250,10 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
             fullmove: Number(fen.split(" ")[5] ?? 1),
         };
         throttle.current?.poke();
+        const c = clockRef.current;
+        const params = settings.clock && c ? clockGoParams(c, sideToMoveOf(fen), performance.now(), depthCap(settings.strength)) : goParams(settings);
         engine
-            .go(goParams(settings), {
+            .go(params, {
                 onInfo: (info) => {
                     const s = live.current;
                     if (!s || s.key !== key) return;
@@ -232,6 +268,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                     if (nps) setTiming((t) => ({ ...t, nps }));
                 }
                 throttle.current?.poke();
+                if (!pressClock()) return;  // Ply's flag fell first
                 engine
                     .san([bm.move])
                     .then(([san]) => san && dispatch({ type: "san", epoch, ply, san }))
@@ -241,9 +278,38 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
             .catch((e: Error) => {
                 if (engine.error) setError(e.message);  // else closed on unmount
             });
-    }, [engine, game, settings]);
+    }, [engine, game, settings, pressClock]);
+
+    // The latest game and engine, for the flag watcher's timer.
+    const gameRef = useRef(game);
+    const engineRef = useRef(engine);
+    useEffect(() => {
+        gameRef.current = game;
+        engineRef.current = engine;
+    });
+
+    // Watch for a flag while a clock runs; stop the clocks when the game ends.
+    useEffect(() => {
+        if (!clock?.running) return;
+        const watch = setInterval(() => {
+            const c = clockRef.current;
+            if (!c?.running) return;
+            if (outcome(gameRef.current)) {
+                updateClock((x) => x && stopClock(x, performance.now()));
+                return;
+            }
+            const side = flagged(c, performance.now());
+            if (side) {
+                updateClock((x) => x && stopClock(x, performance.now()));
+                if (engineRef.current?.searching) engineRef.current.stop();
+                dispatch({ type: "flag", side });
+            }
+        }, 100);
+        return () => clearInterval(watch);
+    }, [clock?.running, updateClock]);
 
     const humanMove = (uci: string) => {
+        if (!pressClock()) return;
         const { epoch } = game;
         const ply = game.moves.length;
         engine
@@ -269,6 +335,8 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         setFlipped(false);
         setNewOpen(false);
         setSettings(draft);
+        const tc = TIME_CONTROLS.find((t) => t.id === draft.clock)?.tc;
+        updateClock(() => (tc ? newClock(tc) : null));
         setPanel(null);
         live.current = null;
         dispatch({ type: "newGame", humanSide: side });
@@ -303,7 +371,8 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         </ol>
     );
     const controls = [
-        { icon: "undo" as const, label: "Undo", onClick: () => dispatch({ type: "undo" }), disabled: !engine || !canUndo(game) },
+        // No takebacks in a clock game.
+        { icon: "undo" as const, label: "Undo", onClick: () => dispatch({ type: "undo" }), disabled: !engine || !canUndo(game) || !!settings.clock },
         { icon: "flip" as const, label: "Flip", onClick: () => setFlipped((f) => !f) },
         {
             icon: showThinking ? ("eyeoff" as const) : ("eye" as const),
@@ -357,6 +426,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
             captured={capOf(plySide)}
             diff={leadOf(plySide)}
             thinking={thinkingNow}
+            clock={clock ? <ClockText clock={clock} side={plySide} /> : null}
         />
     );
     const youBar = (
@@ -365,7 +435,8 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
             sub={game.humanSide === "white" ? "White" : "Black"}
             captured={capOf(game.humanSide)}
             diff={leadOf(game.humanSide)}
-            active={engine && humanToMove(game) ? "Your move" : null}
+            active={engine && humanToMove(game) && !clock ? "Your move" : null}
+            clock={clock ? <ClockText clock={clock} side={game.humanSide} /> : null}
         />
     );
     const header = (
@@ -471,11 +542,19 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                             onChange={(v) => setDraft((d) => ({ ...d, strength: v }))}
                         />
                         <Choice
-                            legend="Time per move"
-                            value={String(draft.moveTimeMs)}
-                            options={MOVE_TIMES_MS.map((ms) => ({ value: String(ms), label: `${ms / 1000} s` }))}
-                            onChange={(v) => setDraft((d) => ({ ...d, moveTimeMs: Number(v) }))}
+                            legend="Time control"
+                            value={draft.clock ?? "move"}
+                            options={[{ value: "move", label: "Per move" }, ...TIME_CONTROLS.map((t) => ({ value: t.id, label: t.label }))]}
+                            onChange={(v) => setDraft((d) => ({ ...d, clock: v === "move" ? null : v }))}
                         />
+                        {!draft.clock && (
+                            <Choice
+                                legend="Time per move"
+                                value={String(draft.moveTimeMs)}
+                                options={MOVE_TIMES_MS.map((ms) => ({ value: String(ms), label: `${ms / 1000} s` }))}
+                                onChange={(v) => setDraft((d) => ({ ...d, moveTimeMs: Number(v) }))}
+                            />
+                        )}
                         <div className={styles.dialogButtons}>
                             <button type="button" onClick={() => setNewOpen(false)}>
                                 Cancel

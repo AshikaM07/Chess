@@ -3,7 +3,7 @@
 // how it reacts to legalmoves answers and bestmoves.
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { START_FEN } from "@/lib/game";
 import { PlyEngine, type WorkerLike } from "@/lib/ply-engine";
 import Play from "./Play";
@@ -232,6 +232,65 @@ describe("Play", () => {
         expect(localStorage.getItem("ply.showThinking")).toBe("false");
         await userEvent.click(screen.getByRole("button", { name: "Show" }));
         expect(screen.queryByTestId("thinking-panel")).not.toBeNull();
+    });
+
+    async function startClockGame(strength: string, tc: string) {
+        await userEvent.click(screen.getByRole("button", { name: "New" }));
+        await userEvent.click(screen.getByRole("radio", { name: strength }));
+        await userEvent.click(screen.getByRole("radio", { name: tc }));
+        await userEvent.click(screen.getByRole("button", { name: "Start" }));
+        await settle();
+    }
+
+    it("clock game at Max: clocks shown, the engine gets wtime/btime/winc/binc, no undo", async () => {
+        const { worker, sq } = setup();
+        await settle();
+        await startClockGame("Max", "3 + 2");
+        expect(screen.getByText(/Max · 3 [+] 2 clock/)).toBeTruthy();
+        expect(screen.getByTestId("clock-white").textContent).toBe("3:00");
+        expect(screen.getByTestId("clock-black").textContent).toBe("3:00");
+        await userEvent.click(sq("e2"));
+        await userEvent.click(sq("e4"));
+        await settle();
+        // White: 180 s minus the move, plus 2 s; Black's clock started when White moved.
+        const m = worker.sent.at(-1)!.match(/^go wtime (\d+) btime (\d+) winc 2000 binc 2000$/);
+        expect(m).not.toBeNull();
+        expect(Number(m![1])).toBeGreaterThan(178_000);
+        expect(Number(m![1])).toBeLessThanOrEqual(182_000);
+        expect(Number(m![2])).toBeGreaterThan(179_000);
+        expect(Number(m![2])).toBeLessThanOrEqual(180_000);
+        expect(screen.getByRole("button", { name: "Undo" })).toHaveProperty("disabled", true);
+    });
+
+    it("clock game with a depth cap: depth plus a per-move budget from the clock", async () => {
+        const { worker, sq } = setup();
+        await settle();
+        await startClockGame("Medium", "5 + 3");
+        await userEvent.click(sq("e2"));
+        await userEvent.click(sq("e4"));
+        await settle();
+        // Black has 300 s (minus the few ms since White moved): 300000/30 + 3/4 of 3000 = 12250 ms.
+        const m = worker.sent.at(-1)!.match(/^go depth 5 movetime (\d+)$/);
+        expect(Number(m![1])).toBeGreaterThan(12_200);
+        expect(Number(m![1])).toBeLessThanOrEqual(12_250);
+    });
+
+    it("a clock that runs out loses on time", async () => {
+        setup();
+        await settle();
+        await startClockGame("Medium", "3 + 2");
+        const real = performance.now.bind(performance);
+        const spy = vi.spyOn(performance, "now").mockImplementation(() => real() + 200_000);
+        try {
+            await act(async () => {
+                await new Promise((r) => setTimeout(r, 250));
+            });
+            expect(screen.getByRole("status").textContent).toBe("Ply wins on time (0-1).");
+            expect(screen.getByTestId("clock-white").textContent).toBe("0:00.0");
+            expect(screen.getByRole("button", { name: "Resign" })).toHaveProperty("disabled", true);
+        } finally {
+            spy.mockRestore();
+        }
     });
 
     it("resign ends the game", async () => {

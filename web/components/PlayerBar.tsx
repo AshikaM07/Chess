@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { pieceOf, type PieceCode } from "@/lib/board";
 import Icon from "./Icon";
 import Logo from "./Logo";
@@ -14,6 +15,7 @@ export default function PlayerBar({
     diff,
     thinking = false,
     active = null,
+    clock = null,
 }: {
     who: "ply" | "you";
     sub: string;
@@ -24,6 +26,8 @@ export default function PlayerBar({
     thinking?: boolean;
     /** A label for the active pill ("Your move"), or null. */
     active?: string | null;
+    /** A clock game's clock (ClockText), or null. */
+    clock?: ReactNode;
 }) {
     const caps = [...captured].sort((a, b) => ORDER.indexOf(a.toLowerCase()) - ORDER.indexOf(b.toLowerCase()));
     return (
@@ -60,6 +64,7 @@ export default function PlayerBar({
                 </span>
             )}
             {active && <span className={`${styles.pill} ${styles.active}`}>{active}</span>}
+            {clock}
         </div>
     );
 }

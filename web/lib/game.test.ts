@@ -181,3 +181,15 @@ describe("SAN of the moves played", () => {
         expect(g.san).toEqual([]);
     });
 });
+
+describe("loss on time", () => {
+    it("the flagged side loses; no moves after; a finished game can't flag", () => {
+        let g = newGame("white");
+        g = gameReducer(g, legal(g, ["e2e4"]));
+        g = gameReducer(g, { type: "flag", side: "white" });
+        expect(outcome(g)).toEqual({ result: "0-1", reason: "timeout", winner: "black" });
+        expect(gameReducer(g, { type: "move", uci: "e2e4" })).toBe(g);
+        expect(gameReducer(g, { type: "flag", side: "black" })).toBe(g);
+        expect(canUndo(g)).toBe(false);
+    });
+});

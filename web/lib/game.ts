@@ -21,6 +21,8 @@ export interface GameState {
     /** san[i]: move i in SAN, from the engine ("san"), once answered. */
     san: string[];
     resigned: Side | null;
+    /** The side whose clock ran out (clock games). */
+    flagged: Side | null;
 }
 
 export type GameAction =
@@ -36,20 +38,22 @@ export type GameAction =
     /** The engine's SAN for move `ply` (0-based) of `epoch`. */
     | { type: "san"; epoch: number; ply: number; san: string }
     | { type: "undo" }
-    | { type: "resign" };
+    | { type: "resign" }
+    /** `side`'s clock ran out. */
+    | { type: "flag"; side: Side };
 
 export type Result = "1-0" | "0-1" | "1/2-1/2";
 
 export interface Outcome {
     result: Result;
-    reason: Exclude<GameStatus, "ongoing"> | "resignation";
+    reason: Exclude<GameStatus, "ongoing"> | "resignation" | "timeout";
     winner: Side | null;
 }
 
 export const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 export function newGame(humanSide: Side = "white", epoch = 0): GameState {
-    return { epoch, humanSide, moves: [], legal: null, fens: [START_FEN], san: [], resigned: null };
+    return { epoch, humanSide, moves: [], legal: null, fens: [START_FEN], san: [], resigned: null, flagged: null };
 }
 
 export const other = (s: Side): Side => (s === "white" ? "black" : "white");
@@ -80,6 +84,12 @@ export function outcome(g: GameState): Outcome | null {
         const winner = other(g.resigned);
         return { result: winner === "white" ? "1-0" : "0-1", reason: "resignation", winner };
     }
+    if (g.flagged) {
+        // A loss on time; insufficient mating material for the other side
+        // is not special-cased (DESIGN.md).
+        const winner = other(g.flagged);
+        return { result: winner === "white" ? "1-0" : "0-1", reason: "timeout", winner };
+    }
     const status = g.legal?.status;
     if (!status || status === "ongoing") return null;
     if (status === "checkmate") {
@@ -99,7 +109,8 @@ export const engineToMove = (g: GameState): boolean =>
 
 /** Undo is possible once the human has made a move and nobody has resigned. */
 export const canUndo = (g: GameState): boolean =>
-    g.resigned === null && g.moves.some((_, i) => (i % 2 === 0 ? "white" : "black") === g.humanSide);
+    g.resigned === null &&
+    g.flagged === null && g.moves.some((_, i) => (i % 2 === 0 ? "white" : "black") === g.humanSide);
 
 export function gameReducer(g: GameState, a: GameAction): GameState {
     switch (a.type) {
@@ -134,5 +145,8 @@ export function gameReducer(g: GameState, a: GameAction): GameState {
         case "resign":
             if (outcome(g)) return g;
             return { ...g, resigned: g.humanSide };
+        case "flag":
+            if (outcome(g)) return g;
+            return { ...g, flagged: a.side };
     }
 }
