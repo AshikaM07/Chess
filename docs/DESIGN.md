@@ -2407,3 +2407,127 @@ the user decides it.
 - **First-load JS** grows by under 10 KB gzipped, plus the self-hosted
   fonts (about 60-100 KB of woff2, cached after the first load).
 - **Bench:** unchanged at 289,924. `san` isn't on the search path.
+
+## Move list, PGN and saved games (Weeks 8-9)
+
+This follows the user's design canvas: MoveList, Analysis (with Import
+PGN) and Saved games. The user's decisions: `fromsan` in the engine, a
+Lichess CC0 sample in the test corpus, IndexedDB, and navigation by a
+header menu on a phone and the canvas's nav rail on a desktop.
+
+**Viewing past positions never touches the engine.**
+- **What viewing reads:** the game state already keeps the engine's FEN
+  for every position (`fens[ply]`). It now also keeps each position's
+  check flag (`checks[ply]`). Viewing move N reads only those: no command
+  goes to the engine, so a running search carries on.
+- **The board while viewing:** read-only, with a "Back to game" bar. If
+  Ply moves meanwhile, its move joins the list but the view stays put.
+- **Navigation:** tap or click a move, or use the first / previous / next
+  / last buttons ("Move 12 of 24").
+- **Keys:** ← → step through moves, and Home / End jump to the start and
+  the end. The board uses the arrow keys for its own square focus, so
+  these keys step moves only when focus isn't on the board.
+
+**PGN: our own parser and writer** (`web/lib/pgn.ts`, no library).
+- **Tokens:**
+  - tags `[Name "Value"]`, with `\"` and `\` escapes;
+  - move numbers (`12.` and `12...`);
+  - SAN moves;
+  - results (`1-0`, `0-1`, `1/2-1/2`, `*`).
+- **Skipped safely:**
+  - `{…}` comments (they can't nest, and a `}` ends them) and `;` to end
+    of line;
+  - `( … )` variations, nested to any depth;
+  - NAGs (`$14`) and suffix marks (`!`, `?`, `!!`, `?!`);
+  - `%` escape lines;
+  - a byte-order mark and CRLF line endings.
+- **Several games in one text:** they are split apart. A `[FEN]` tag (with
+  `[SetUp "1"]`) starts a game from that position, for viewing.
+- **Moves are checked by the engine, not the app.** A new non-UCI command,
+  `fromsan`, converts SAN to UCI starting from the current position:
+
+      fromsan <SAN> <SAN> ...  ->  fromsan <uci> ... [error <n> illegal|ambiguous <SAN>]
+
+  It matches each SAN against the engine's own SAN (from `toSan`) for
+  every legal move. Before matching, it removes "+", "#", "!" and "?"
+  marks, reads "0-0" and "0-0-0" as O-O and O-O-O, and accepts a
+  promotion written without "=" ("e8Q").
+
+  A SAN that matches no legal move is "illegal". An under-specified one
+  that matches several (for example "Nd2" when both knights can go there)
+  is "ambiguous". One round trip per game: the app sends `position
+  startpos` (or `position fen`), then one `fromsan` with all the moves.
+- **Errors** carry a line and column, and say what was expected. For
+  example: "Line 12, column 7: 'Nf9' isn't a legal move for White at move
+  23", "Comment opened at line 4 never closes", "Unexpected ')' at line
+  9", "No moves", "Unknown result '2-0'".
+- **Writer:**
+  - the seven standard tags in order (Event, Site, Date, Round, White,
+    Black, Result), plus TimeControl for clock games, Termination and
+    PlyCount;
+  - SAN movetext with move numbers, wrapped at 80 columns, ending with the
+    result.
+- **Test corpus** (`web/test/pgn-corpus/`, a few MB at most), with a
+  README recording sources, licences and how each sample was chosen:
+  - **Lichess:** a seeded random sample from one month of the Lichess open
+    database (CC0), made by a script. The full download stays outside the
+    repo, in `chess-data`.
+  - **Our own games:** a seeded random sample of our fastchess and
+    gauntlet PGNs from `chess-data`, with real engine comments such as
+    `{+0.35/12 0.21s}`.
+  - **Tricky cases:** a hand-written set of edge cases.
+  - **Checks:** every game round-trips (parse, write, parse again gives
+    the same moves) and agrees move for move with chess.js's PGN loader
+    (a devDependency, as before).
+
+**Saved games: IndexedDB** (the user's decision).
+- **Why IndexedDB, not localStorage:**
+  - IndexedDB writes are asynchronous; a localStorage save rewrites one
+    big string synchronously on the main thread.
+  - Its quota is far larger than localStorage's ~5 MB.
+  - It stores records directly, with an index by date.
+- **Wrapper:** my own, about 60 lines over the raw API (`web/lib/store.ts`,
+  no library). The app calls `navigator.storage.persist()` once, so the
+  browser doesn't evict the games when space runs short. The result is
+  logged; it may be refused, and then the app goes on.
+- **Saving:** every finished game is saved automatically (the canvas:
+  "Every game you finish against Ply is saved here"), including
+  resignation and loss on time. Games in progress ("Continue game") come
+  with the Home screen, later.
+- **A record holds:** id, save time, the PGN, result, how the game ended,
+  your side, strength, time control, number of moves and the final FEN.
+- **The screen (the canvas's):**
+  - a game count and filters (All, Wins, Losses, Draws);
+  - cards with a small board of the final position;
+  - Open, Export (download a .pgn or copy it) and Delete, with a
+    confirmation;
+  - "Saved on this device only";
+  - the canvas's empty state.
+- **Tests:** with `fake-indexeddb` (a devDependency).
+
+**Import PGN and the viewer** (the canvas's Analysis screen).
+- **Input:** paste a PGN, or upload or drop a .pgn file. It is validated
+  live ("Valid PGN · 24 half-moves · White: You · Black: Ply (Medium)") or
+  the error is shown. A text with several games lists them to choose
+  from, and saved games are listed underneath.
+- **The viewer:** board, move list, navigation, Export PGN and Copy FEN.
+  It is labelled "View game": Ply analysing the game is not part of Weeks
+  8-9.
+
+**Navigation:** a menu in the Play header on a phone; the canvas's nav
+rail on a desktop. Both link Play, Saved games, Import PGN and About.
+
+**Predictions:**
+- **`fromsan` cross-check:** 0 differences against chess.js. Every corpus
+  game parses, agrees with chess.js and round-trips; any exception is a
+  bug in the parser or in the test.
+- **Speed:**
+  - a 1,000-game PGN text parses and checks in under 2 s on the laptop
+    and under 10 s on the phone;
+  - one game in under 50 ms on the phone.
+- **Saved games:** a save takes under 50 ms; a list of 500 shows in under
+  300 ms on the phone.
+- **Browsing:** stepping through moves sends no engine command (a test
+  counts them) and stays smooth while Ply thinks.
+- **Size:** first-load JS on the Play page grows by under 15 KB gzipped.
+- **Bench:** unchanged at 289,924. `fromsan` isn't on the search path.
