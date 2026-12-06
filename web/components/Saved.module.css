@@ -36,3 +36,4 @@
 .confirmButtons { display: flex; gap: 8px; justify-content: flex-end; }
 .confirmButtons button { height: 44px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-1); color: var(--text); font-weight: 600; }
 .confirmButtons .danger { background: var(--danger); border-color: var(--danger); color: #160a08; }
+.more { margin: 0 16px 16px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-1); color: var(--text); font: 600 14px var(--font-ui); }

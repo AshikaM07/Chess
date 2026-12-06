@@ -13,6 +13,7 @@ import styles from "./Saved.module.css";
 import ui from "./ui.module.css";
 
 type Filter = "all" | "win" | "loss" | "draw";
+const PAGE = 40;
 const HOW: Record<string, string> = {
     checkmate: "mate",
     resignation: "resigned",
@@ -36,6 +37,9 @@ export default function Saved() {
     const [games, setGames] = useState<SavedGame[] | null>(null);
     const [filter, setFilter] = useState<Filter>("all");
     const [confirm, setConfirm] = useState<SavedGame | null>(null);
+    // The newest PAGE games first; each card draws a small board, so 500 at
+    // once took ~0.8 s even on a laptop.
+    const [limit, setLimit] = useState(PAGE);
 
     useEffect(() => {
         let live = true;
@@ -111,7 +115,7 @@ export default function Saved() {
                             />
                         </div>
                         <ul className={styles.list} aria-label="Saved games">
-                            {shown.map((g) => (
+                            {shown.slice(0, limit).map((g) => (
                                 <li key={g.id} className={styles.card}>
                                     <MiniBoard fen={g.finalFen} size={76} orientation={g.humanSide} />
                                     <div className={styles.info}>
@@ -145,6 +149,11 @@ export default function Saved() {
                             ))}
                             {!shown.length && <li className={styles.meta}>No {filter === "win" ? "wins" : filter === "loss" ? "losses" : "draws"} yet.</li>}
                         </ul>
+                        {shown.length > limit && (
+                            <button type="button" className={styles.more} onClick={() => setLimit((l) => l + PAGE)}>
+                                Show {Math.min(PAGE, shown.length - limit)} more ({shown.length - limit} left)
+                            </button>
+                        )}
                         <div className={styles.footer}>
                             <Icon name="check" size={14} />
                             Saved on this device only

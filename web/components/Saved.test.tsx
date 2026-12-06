@@ -71,6 +71,15 @@ describe("Saved games", () => {
         expect(screen.getByRole("heading", { name: "No saved games yet" })).toBeTruthy();
     });
 
+    it("shows the newest 40, then more on request", async () => {
+        for (let i = 0; i < 45; i++) await saveGame(game(`g${String(i).padStart(2, "0")}`, 1000 + i, "win", "checkmate"));
+        render(<Saved />);
+        await settle();
+        expect(screen.getAllByRole("listitem")).toHaveLength(40);
+        await userEvent.click(screen.getByRole("button", { name: "Show 5 more (5 left)" }));
+        expect(screen.getAllByRole("listitem")).toHaveLength(45);
+    });
+
     it("dates: day and month this year, with the year otherwise", () => {
         const now = new Date(2026, 11, 6);
         expect(shortDate(new Date(2026, 11, 5).getTime(), now)).toBe("5 Dec");
