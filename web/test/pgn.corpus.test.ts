@@ -72,7 +72,7 @@ describe.skipIf(!engineBuilt)("PGN corpus", () => {
         ]);
         expect(read.map((g) => g.result)).toEqual(["1-0", "*", "*", "0-1", "*"]);
         expect(tag(games[0]!, "White")).toBe('A "quoted" name');
-        expect(tag(games[0]!, "Black")).toBe("Back\slash");
+        expect(tag(games[0]!, "Black")).toBe("Back\\slash");
     });
 
     it("a bad move in a real game names its line, column, side and move number", async () => {
