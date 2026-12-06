@@ -2159,3 +2159,134 @@ function-level `static`: it is allocated the first time bench runs (never,
 in the app) and then kept. The game table is allocated once at its WASM
 maximum, 32 MiB, and `resize` reuses that storage. Nothing large is freed
 and allocated again.
+
+## The board and the play page (Weeks 3-5)
+
+The goal is a full game against Ply in the browser, on a desktop and on
+the phone, with the engine running on the device. Next.js 16 (App Router,
+TypeScript strict, React 19, versions pinned exactly) in `web/`, styled
+with CSS Modules.
+
+**One place for the rules: the engine.** The app doesn't implement chess.
+A non-UCI command, `legalmoves`, answers for the engine's current
+position (whatever the last `position` set) in one line:
+
+    legalmoves status <s> check <yes|no> fen <6-field FEN> moves <uci> <uci> ...
+
+- `<s>` is one of `ongoing`, `checkmate`, `stalemate`, `repetition`,
+  `fifty` or `insufficient`.
+- `moves` is empty when the game is over.
+- A position with no legal moves is mate or stalemate, whatever else is
+  true: mate on the 100th half-move still wins. Otherwise insufficient
+  material, then threefold repetition, then the 50-move rule (halfmove
+  clock ≥ 100).
+- **Insufficient material** is the engine's existing definition: K v K,
+  K+minor v K, and K+B v K+B on same-coloured squares. Positions with
+  three or more bishops all on one colour also can't be mated, but the
+  engine says "not insufficient" there, and the game goes on to the
+  50-move rule. That is rare enough to leave.
+- **Threefold** counts earlier occurrences of the position (same Zobrist
+  hash, same side to move) since the last irreversible move, through a
+  new `BitBoard::repetitionCount()`. The search keeps using its own
+  twofold `isRepetition()`, so search and bench don't change.
+
+The app sends `position ...` and then `legalmoves` after every move, its
+own and Ply's. It renders the board from the returned FEN. It allows only
+the listed moves: from-square to to-square, with the promotion picker when
+the listed moves have a promotion suffix. Game end comes from `status`.
+
+**`legalmoves` answers mid-search.** The UCI handler runs on the worker's
+own thread. In WASM that's the worker's main thread; the search runs on a
+pthread and gets a copy of the board when it starts (`std::thread(think,
+g_board, ...)`). So `legalmoves` reads a board the search doesn't touch.
+This is tested, not assumed: natively with a gtest, and in WASM with a
+protocol check that asks during `go infinite` and needs the answer within
+a deadline, before the bestmove.
+
+**chess.js only in tests.** chess.js (BSD-2-Clause) is a devDependency
+used to cross-check `legalmoves` against the WASM engine. The check covers
+the bench positions plus a few thousand positions from seeded random
+games, and compares the moves, check, status and FEN. chess.js writes an
+en-passant square only when a capture is possible, so that field is
+normalised before comparing. The production build is checked to contain
+no chess.js.
+
+**Engine files are served, not bundled.** `ply-worker.js`, `ply.js` and
+`ply.wasm` live in `web/public/engine/` and load as
+`new Worker("/engine/ply-worker.js", { type: "module" })`. Bundling
+Emscripten's pthread output (it loads itself again for each thread) is
+fragile. `ply-engine.ts` moves to `web/lib/`. The WASM files stay
+git-ignored. `npm run engine:fetch` downloads the latest `ply-wasm` CI
+artifact with `gh`, since there is no local Emscripten any more.
+
+**Static export, with COOP/COEP.** The production build is a static
+export (`output: "export"`): no server code, which fits offline play, the
+PWA and Vercel. A static export can't send headers. So `next dev` gets
+COOP/COEP from `headers()` in `next.config.ts` (the export is switched on
+only for `next build`), and Vercel gets them from `vercel.json` in Weeks
+12-13. Day 1 checks `crossOriginIsolated` in the dev server; if it isn't
+true, work stops and I report.
+
+**Pieces: placeholders for now.** Letters in circles until the user picks
+a permissively licensed set (CC0, MIT or CC-BY, each licence verified at
+its source). The set is credited in the app and in the README.
+
+**The board component** (`web/components/Board.tsx`) knows nothing about
+the engine. It takes the FEN, the legal moves, the last move, the check
+flag, the orientation and an `interactive` flag, and it reports a move
+(`onMove(uci)`).
+- Tap a piece, then tap a target, for the phone; drag with pointer
+  events, for touch and mouse.
+- Dots on the legal targets, and highlights for the last move and for
+  the king in check.
+- A promotion picker, board flip, and file and rank coordinates.
+- Keyboard play: the arrow keys move a focus square, and Enter or Space
+  picks up and drops. Each square has an `aria-label`, and moves are
+  announced in a live region.
+- Animation is off under `prefers-reduced-motion`.
+- The board is a square sized to the narrower side of the viewport.
+
+**Game state** (`web/lib/game.ts`): a reducer over the moves played (UCI
+strings) and the engine's last `legalmoves` answer. It has no rules of
+its own. It builds the `position startpos moves ...` line, applies a
+move only if it is in the last answer, and keeps the status for the
+game-over banner.
+
+**Play page.**
+- New game: choose a side and a time per move. The default is 1 s,
+  given the phone's ~12x speed gap.
+- Ply replies with `go movetime N`.
+- At most one search at a time: Undo, New game and Resign stop the
+  running search first, and ignore its bestmove.
+- The board isn't interactive while Ply thinks.
+- Resign is a UI status; the engine has no part in it.
+
+**Tests** (Vitest + Testing Library on jsdom):
+- the reducer;
+- the board: tap-to-move, drag, an illegal move ignored, the promotion
+  picker, flip, keyboard;
+- the play loop with a fake engine;
+- the `legalmoves` parser;
+- the chess.js cross-check against the WASM engine (required on CI).
+
+Native gtests cover `legalmoves` (each status, mid-search). Playwright
+stays in Weeks 10-11.
+
+**CI.** The WASM job already builds the engine into the place the app
+loads it from (`web/public/engine/`). It goes on to the web checks:
+`npm ci`, `tsc`, ESLint, Vitest, then `next build` and the check that
+the build contains no chess.js.
+
+**Predictions:**
+- **First-load JavaScript** under 150 KB gzipped, not counting
+  `ply.wasm` (0.22 MB).
+- **`legalmoves` answers** in under 5 ms on the laptop and under 30 ms on
+  the phone, during a search too: move generation for one position is
+  microseconds, so the time is message passing.
+- **Dragging** stays at 60 fps on the Galaxy A05s.
+- **The board** is interactive within 1 s of a warm load on the phone.
+- **The cross-check** finds 0 differences (outside the documented
+  insufficient-material case). Any other difference is a bug, in the
+  engine or in the test.
+- **Bench:** unchanged at 289,924. `legalmoves` and `repetitionCount()`
+  aren't on the search path.

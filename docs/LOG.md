@@ -4806,8 +4806,9 @@ via Trusted Web Activity comes later, from the same code.
 ## 2026-12-06 — WASM on the phone: bench matches, then Aborted(OOM) — two engine bugs, fixed
 
 First run of `tools/wasm/test.html` on the user's own Android phone, a
-real device, not an emulator. Model and Android version: _to be added
-(the user will supply them)_. What the browser reported: Chrome 158,
+real device, not an emulator: a **Samsung Galaxy A05s**, on the latest
+Android version available for it (the user's words; no version number
+was given). What the browser reported: Chrome 158,
 8 cores, 4 GB (`navigator.deviceMemory`, which is capped and rounded).
 Its user agent says "Android 10; K", but Chrome's reduced user agent
 reports that on every phone, so it is not the real Android version.
@@ -4958,10 +4959,12 @@ Problems along the way, all fixed or worked around:
   test is unchanged; if it recurs, the bound for Debug builds is the
   thing to revisit.
 
-Still open from Weeks 1–2:
-- **Desktop Chrome.** The browser check has run on the phone and in Node,
-  but not yet in desktop Chrome. To run it: get `ply.js` / `ply.wasm`
-  from a CI artifact, run `python tools/wasm/serve.py`, and open
-  `http://localhost:8000/?auto=1`.
-- **Phone details.** The phone's model and Android version are to be
-  added.
+Open items from Weeks 1–2, both closed:
+- **Desktop browser.** The user ran the check page in Edge 158 (Chromium)
+  before the crash fix, and it passed there. It will be re-checked
+  naturally when the play page runs in Weeks 3–5.
+- **Phone details.** Samsung Galaxy A05s, latest Android for it (added
+  to the phone entry above).
+
+The Debug timing flake stays as it is. If it happens again, the test's
+time limit is relaxed on CI only (the user's decision).
