@@ -266,6 +266,17 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                     live.current.done = true;
                     const nps = live.current.view.nps;
                     if (nps) setTiming((t) => ({ ...t, nps }));
+                    // The final line in SAN, asked before the position changes: a
+                    // quick search can end before the panel's first update asked.
+                    const pv = live.current.view.pv.slice(0, 8);
+                    const pvKey = `${key}|${pv.join(" ")}`;
+                    if (pv.length && sanAsked.current !== pvKey) {
+                        sanAsked.current = pvKey;
+                        engine
+                            .san(pv)
+                            .then((san) => setPvSan({ key, pv: pv.join(" "), san }))
+                            .catch(() => {});
+                    }
                 }
                 throttle.current?.poke();
                 if (!pressClock()) return;  // Ply's flag fell first
@@ -348,15 +359,19 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     else if (!engine) status = "Loading Ply…";
     else status = statusText(game, o);
 
-    const view = panel?.view ?? null;
+    // A search belongs to its game and position: after Undo or New game (a
+    // new epoch) the last search describes a position that is gone, so the
+    // panel and the eval bar show none until Ply searches again.
+    const shown = panel && panel.key.split(":")[0] === String(game.epoch) ? panel : null;
+    const view = shown?.view ?? null;
     const lineTokens =
-        panel && pvSan && pvSan.key === panel.key && pvSan.pv === panel.view.pv.slice(0, 8).join(" ")
-            ? numberLine(pvSan.san, panel.fullmove, panel.view.mover)
+        shown && pvSan && pvSan.key === shown.key && pvSan.pv === shown.view.pv.slice(0, 8).join(" ")
+            ? numberLine(pvSan.san, shown.fullmove, shown.view.mover)
             : null;
     const config = `${settingsText(settings)} · You play ${game.humanSide === "white" ? "White" : "Black"}`;
 
     const thinkingPanel = (compact: boolean) => (
-        <ThinkingPanel view={view} line={lineTokens} thinking={thinkingNow && !!panel?.thinking} nowMs={panel?.nowMs ?? 0} compact={compact} />
+        <ThinkingPanel view={view} line={lineTokens} thinking={thinkingNow && !!shown?.thinking} nowMs={shown?.nowMs ?? 0} compact={compact} />
     );
     const moveList = (
         <ol className={styles.moves} aria-label="Moves" data-testid="move-list">

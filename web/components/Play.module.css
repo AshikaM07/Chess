@@ -13,11 +13,12 @@
 .page > :global(*) { flex-shrink: 0; }
 .page [role="group"] { align-self: center; }
 
-.header { min-height: 52px; display: flex; align-items: center; gap: 12px; padding: 4px 16px; }
+.header { min-height: 52px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 16px; }
 .titles { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .title { margin: 0; font-size: 15px; line-height: 20px; font-weight: 600; }
 .config { font-size: 12px; line-height: 16px; color: var(--text-3); }
-.status { margin: 0; font-size: 13px; line-height: 18px; color: var(--text-2); text-align: right; max-width: 55%; }
+/* When shown (loading, an error, the result) the status takes its own line under the title. */
+.status { order: 4; flex-basis: 100%; margin: 0; font-size: 13px; line-height: 18px; color: var(--text-2); }
 .over { color: var(--text); font-weight: 700; }
 .error { color: var(--danger); }
 /* Whose move it is shows in the player bars; the status line stays for

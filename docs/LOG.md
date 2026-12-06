@@ -5210,3 +5210,31 @@ are not licensed for reuse, and that third-party components keep their
 own licences. The About page shows the same notice in place of the
 "[LICENCE]" placeholder; its third-party credits are unchanged. The user
 may switch to an open-source licence later.
+
+**Phone check of the Weeks 6–7 build (2026-12-06, Galaxy A05s, the user's
+screenshots).**
+- **Timings:** engine loaded in 257 ms, legal moves in 4.5 ms, and the
+  last search (Medium) ran at 192 kn/s.
+- **Played:** a game ending in resignation, and a 3+2 clock game.
+
+The user found two things; the screenshots showed a third:
+- **Bug: after Undo, the panel and eval bar kept Ply's last search**
+  (−0.27, depth 5) for a position that was gone. A search now counts only
+  in the game epoch it was made in, so after Undo or New game the panel
+  shows "No search yet" until Ply searches again. A test failed before
+  the fix.
+- **Not a bug: "Ply's clock counts up."** It's the increment. At Medium,
+  Ply's depth-5 search takes milliseconds even on the phone, so each move
+  gains nearly the whole +2 s (3:00 → 3:04). The clock does run while Ply
+  thinks, too briefly to see. Explained to the user; no change.
+- **Bug, seen in the screenshots: the line stayed in UCI after quick
+  searches** ("b8c6 g1f3 c8f5"). A Medium search ends before the panel's
+  first throttled update, which was the only place that asked for SAN.
+  The final line's SAN is now also asked for on bestmove, before the
+  position changes. A test failed before the fix.
+- **Layout: the result squeezed the title onto three lines.** A visible
+  status (loading, an error, the result) now gets its own line under the
+  title.
+
+Still not reported: whether dragging is smooth, a game as Black, a
+promotion, and Undo during a game.

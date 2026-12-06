@@ -209,6 +209,45 @@ describe("Play", () => {
         expect(screen.getByTestId("thinking-panel").textContent).toContain("Ply’s view");
     });
 
+    it("undo clears Ply's last search from the panel and the eval bar (it belonged to a position that's gone)", async () => {
+        const { worker, sq } = setup(script({ "position startpos moves e2e4 e7e5": { fen: AFTER_E4_E5, moves: ["g1f3", "f1c4"] } }));
+        await settle();
+        await userEvent.click(sq("e2"));
+        await userEvent.click(sq("e4"));
+        await settle();
+        await act(async () => {
+            worker.info("info depth 5 score cp 27 nodes 5000 nps 192000 time 26 pv e7e5 g1f3");
+            await new Promise((r) => setTimeout(r, 250));
+        });
+        await act(async () => worker.release());
+        await settle();
+        expect(screen.getByTestId("score").textContent).toBe("-0.27");
+        await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+        await settle();
+        expect(screen.getByTestId("score").textContent).toBe("…");
+        expect(screen.getByTestId("thinking-panel").textContent).toContain("No search yet");
+        expect(screen.getByRole("meter").getAttribute("aria-valuetext")).toBe("no evaluation yet");
+    });
+
+    it("a search that ends before the panel's first update still gets its line in SAN", async () => {
+        const { worker, sq } = setup();
+        await settle();
+        await userEvent.click(sq("e2"));
+        await userEvent.click(sq("e4"));
+        await settle();
+        await act(async () => {
+            worker.info("info depth 5 score cp 7 nodes 4000 time 6 pv e7e5 g1f3 b8c6");
+            worker.release();  // at once: no throttled render in between
+        });
+        await settle();
+        await act(async () => {
+            await new Promise((r) => setTimeout(r, 150));
+        });
+        await settle();
+        expect(worker.sent).toContain("san e7e5 g1f3 b8c6");
+        expect(screen.getByTestId("best-line").textContent).toBe("1…e52.Nf3Nc6");
+    });
+
     it("the Moves tab lists the game in SAN from the engine", async () => {
         const { worker, sq } = setup();
         await settle();
