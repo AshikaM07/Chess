@@ -5530,3 +5530,27 @@ The phone is the user's (Android 10, Chrome 158, 8 cores).
   view on my turn". It would act as a hint. It is recorded in DESIGN.md
   under "Later ideas", to decide together with "Why?" in Phase 7. The
   "Undone…" text stays.
+
+## 2026-12-07 — Android: the WebView threads spike
+
+**What I built:** a throwaway app (com.ashikamaji.ply.spike, removed after
+the spike; in git history at b65bfd8) that served the real engine and a test
+page with COOP/COEP/CORP two ways: (A) androidx.webkit's WebViewAssetLoader
+at https://appassets.androidplatform.net/, (B) a small HTTP server in the app
+on 127.0.0.1. The page reported crossOriginIsolated, SharedArrayBuffer and
+the WebView version, and tried the engine (uci, a search, bench). CI ran it
+on Android 14, 15 and 16 emulators.
+
+**Result:** not isolated anywhere. Both variants were secure contexts, but
+crossOriginIsolated false and no SharedArrayBuffer on WebView 113 (Android
+14), 124 (15) and 133 (16); the threaded engine never answered `uci` (on 16
+its worker threw). As predicted (DESIGN.md: Chromium's notes say WebView has
+no COOP support). Decision (made in advance): the engine compiled natively
+with the NDK, behind a bridge; kept whatever a phone's newer WebView would
+say, for speed and older Androids.
+
+**What I learned:**
+- The emulator images ship old WebViews (113 on the API 34 image, from
+  2023); phones update theirs from the Play Store. So the spike ran three
+  Android versions before deciding, on the emulators only.
+- Answering the same question twice was cheap: one CI matrix line.

@@ -2862,67 +2862,173 @@ push).
 | Club | At least 3 members finish a game in the first week. 2–6 bug reports, mostly device-specific layout. At least one iPhone report, if anyone has one |
 | Bench | Unchanged at 289,924 |
 
-## The Android app: the whole app inside the APK (Weeks 12-13)
+## The Android app: the web UI in a WebView, the engine native (NDK)
 
-An Android app that works from its very first launch with no connection:
-the static export (pages, scripts, fonts, ply.js/ply.wasm, the worker)
-packaged inside the APK, not loaded from the live site.
+Ply for Android is the existing web UI (the Next.js static export, built for
+Android) inside a WebView, with the Ply engine compiled natively for Android
+with the NDK: the same C++ as the native and WASM builds. Everything is in
+the APK: it works offline from the very first launch, with no website.
 
-**Rejected: a Trusted Web Activity (TWA, Bubblewrap).** A TWA is Chrome
-showing the live site full screen. Small and simple, but its first launch
-needs the network (the service worker caches the app on that first visit),
-and the app is the website: it can't be a self-contained build of one
-version. Kept here for the notes: a TWA needs /.well-known/assetlinks.json
-with the signing key's SHA-256 (and, on the Play Store, Google's app-signing
-key's too), or Chrome shows a URL bar.
+**The rule for every later phase.** All chess and AI logic lives in the C++
+engine: rules, SAN and fromsan, and later NNUE, MCTS and explanations (PGN
+too where practical). The website and the APK then get every phase at once,
+with one UI. Nothing chess-specific is written in Kotlin.
 
-**Wrapper: a plain Android WebView, not Capacitor.** One activity, one
-WebView, androidx.webkit's WebViewAssetLoader serving the export from the
-APK at https://appassets.androidplatform.net/. Every response passes through
-our own code, so COOP/COEP/CORP are a few lines; Capacitor's local server
-doesn't let us set response headers without patching it, and we'd use none
-of its plugins. In the Android build (NEXT_PUBLIC_PLY_TARGET=android): no
-service worker, no install or offline UI; PGN Download through a native
-save (WebView ignores `<a download>`); Saved and Settings say "Saved games
-are stored in the app. Export them before uninstalling." When online, the
-app reads the site's version.json (nothing sent) and says when a newer Ply
-is out.
+### Rejected
 
-**First, a spike: can WebView run the engine's threads?** ply.wasm uses
-pthreads, which need SharedArrayBuffer, which needs crossOriginIsolated.
-Two variants in one test APK: (A) the headers added to WebViewAssetLoader's
-responses; (B) the same files from a small HTTP server inside the app on
-127.0.0.1, with the same headers. A test page reports crossOriginIsolated,
-SharedArrayBuffer, the WebView version, and runs the real engine's bench
-(must be 289924 nodes). Run on an emulator in CI, then on the phone.
+- **A Trusted Web Activity (TWA).** Chrome showing the live site full
+  screen: small, but its first launch needs the network (the service worker
+  caches the app on that first visit), and the app is the website, not a
+  self-contained build. (Had we used it: /.well-known/assetlinks.json with
+  the signing key's SHA-256, and on the Play Store Google's app-signing
+  key's too, or Chrome shows a URL bar.)
+- **WebView + the WASM engine.** ply.wasm's threads need SharedArrayBuffer,
+  which needs a cross-origin isolated page, and WebView can't be one. The
+  spike (CI, 2026-12-07) served the real engine and a test page with
+  COOP/COEP/CORP two ways: (A) WebViewAssetLoader at
+  https://appassets.androidplatform.net/, (B) a small HTTP server in the app
+  on 127.0.0.1. Both secure contexts, neither isolated, on every emulator:
 
-Prediction: **both fail.** Chromium's developers wrote (around 2020) that
-WebView doesn't support COOP and SharedArrayBuffer never worked there, and
-later that WebView lacks the process isolation such policies rely on. Old
-sources, hence the spike.
+  | Android | WebView | A | B |
+  |---|---|---|---|
+  | 14 | 113 | not isolated, no SharedArrayBuffer, engine silent 30 s | same |
+  | 15 | 124 | same | same |
+  | 16 | 133 | same (the engine's worker threw) | same |
 
-Decided in advance: if both fail on the phone, (b) the engine compiled
-natively with the Android NDK (the same C++, arm64-v8a and x86_64), called
-through JNI, with a JavaScript bridge in place of the Web Worker speaking
-the same UCI lines; bench must be exactly 289924 on the phone and the
-emulator. Prediction: native 1.5-2.5x the WASM build's nodes per second on
-the phone. If the spike succeeds on the phone: WebView + WASM, no NDK.
-(Rejected: (a) a single-threaded WASM build: a search would block the
-worker, so `stop` could only mean the time limit, and Play's SAN and
-legal-move requests during a search would need a second engine.)
+  As predicted (Chromium's notes: WebView has no COOP support, and lacks
+  the process isolation it relies on). A phone's newer WebView might
+  differ, but the native engine is kept regardless: it is faster, and it
+  works on older Androids too.
+- **A Jetpack Compose rewrite.** Two UIs to keep in step through Phases
+  5-8.
+- **Capacitor.** Its local server doesn't let us set response headers
+  without patching it, and we'd use none of its plugins: one activity and a
+  WebView are enough.
+- **A single-threaded WASM build.** A search would block the worker: `stop`
+  could only mean the time limit, and Play's SAN and legal-move requests
+  during a search would need a second engine.
 
-**Build and release.** GitHub Actions builds the APK and AAB from the
-tested export; a tag (v0.3.0) attaches both to a GitHub Release.
-versionCode = the number of commits on main (always increasing, one per
-commit); versionName = "0.3.0 (abc1234)", as About shows it. Package
-com.ashikamaji.ply. The signing key is made once (openssl, RSA 2048,
-30 years), kept in GitHub secrets, never committed or printed, with two
-offline backups; the laptop copy is deleted only after a backup has been
-opened and its fingerprint checked against the one in use.
+### Architecture
 
-**Offline test.** Install, airplane mode on, then the first launch: a whole
-game, and the game in Saved (CI emulator, the phone, the Android Studio
-emulator).
+1. **android/**: Kotlin, one Activity, one WebView; opens in Android
+   Studio. Package com.ashikamaji.ply, app name Ply, an adaptive icon from
+   maskable-512.png on #0d1110, the canvas colours for the splash screen
+   (Android 12+ SplashScreen) and the system bars, edge-to-edge (the
+   WebView padded by the bars' insets; the bars follow the app's light or
+   dark theme, which the page reports), portrait and landscape.
+2. **Web content**: a second export, built with
+   NEXT_PUBLIC_PLY_TARGET=android (web/out-android), in the APK's assets,
+   served by WebViewAssetLoader at https://appassets.androidplatform.net/:
+   folders map to index.html, /play to /play/, HEAD answered. In this
+   build: no service worker, no install, offline or update UI; the engine's
+   transport is the native bridge; no cross-origin isolation check. The
+   website build is unchanged.
+3. **Native engine**: engine_core built by CMake with the NDK into
+   libply.so for arm64-v8a (phones) and x86_64 (the emulator). No fork: a
+   JNI entry point, engine/src/android_main.cpp, next to wasm_main.cpp,
+   calling the same UCI::handle(). Its output: std::cout gets a stream
+   buffer that collects each thread's characters until a newline, then
+   queues the whole line (so two threads can't interleave lines even when
+   a reply is written in pieces); Kotlin reads lines with a blocking
+   nativeNextLine(), so the engine's threads never call into Java. CMake:
+   an `if(ANDROID)` branch builds engine_core and libply.so only.
+4. **Bridge**: the same contract as ply-worker.js (one UCI line in, output
+   lines out), so ply-engine.ts gets only a new transport (NativeWorker).
+   androidx.webkit's WebMessageListener ("PlyNative"), allowed for the
+   appassets origin only; no global @JavascriptInterface. Commands run on a
+   dedicated engine thread, never the UI thread; `go` returns at once and
+   the search runs on the engine's own thread; output lines are posted to
+   the page in order. legalmoves, san and fromsan answer during a search,
+   as on the web.
+5. **Lifecycle**: the engine lives at application level, and rotation
+   doesn't recreate the activity, so the engine survives it. In the
+   background the app sends `stop` and tells the page, which throws that
+   bestmove away; on return Play searches again with the same settings,
+   and Analysis resumes (otherwise Ply would play a cut-short move while
+   you weren't looking). Process death: the game in progress comes back
+   from IndexedDB, as on the web. If libply.so fails to load: the engine
+   error screen. **Hash: default 32 MB, max 256.** The default is the
+   web's, so the levels behave the same on both; 256 for long analysis
+   (a phone has the memory, but Android kills large apps in the
+   background).
+6. **Android behaviour**: Back goes back in the app and exits from Home.
+   PGN export: Android's "Save as" (Storage Access Framework); import: the
+   file chooser (onShowFileChooser); the clipboard through the web API.
+   Links leaving the app (the bug-report form included) open in the
+   browser. Saved games stay in the WebView's IndexedDB; Saved and
+   Settings say "Saved games are stored in the app. Export them before
+   uninstalling." **allowBackup="false"**: Android's automatic backup would
+   copy the WebView's internals (IndexedDB) to Google Drive, and restoring
+   them into another WebView version is unreliable; it would also put
+   games in the cloud without the player choosing to, while About says
+   they stay on the device. PGN export is the backup, and the note says so.
+7. **Security**: JavaScript on; file and content access off; every request
+   to another origin refused inside the WebView (no remote page can load;
+   links open in the browser); WebView debugging in debug builds only; one
+   permission, INTERNET, for the version check, which Kotlin makes (the
+   WebView never reaches the network).
+8. **Version check** (on by default): at most once a day, when online,
+   Kotlin reads https://ply-chess-engine.vercel.app/version.json (version,
+   commit, commit count) and sends nothing else; if the site is newer than
+   the app's versionCode, the page says "A newer Ply is available. Ask for
+   the new version." (text only: no public APK page).
+
+A hidden page, /bench/, in both builds runs bench and shows nodes, ms and
+nodes/s: Chrome on the live site gives the WASM numbers, the app the
+native ones.
+
+The search thread's stack: Android gives a new thread about 1 MB (WASM
+gets 2 MB, set explicitly; desktop Linux 8 MB). If the search needs more,
+the search thread is started with an explicit 8 MB stack, in every build
+(no fork); then native and WASM bench must still be exactly 289924 and
+the protocol stress tests pass (the search itself unchanged: no SPRT).
+
+### Build, signing, releases (CI only)
+
+GitHub Actions, reusing the tested web build (android target) and the
+engine sources; pinned JDK 17, AGP, Gradle, SDK 35 and NDK r27 (LTS), with
+caching. Outputs: a signed release APK (testers), an AAB (Play Store
+later), a debug APK (testing). versionCode = the number of commits on main
+(always increasing, one per commit); versionName "0.3.0 (abc1234)", as
+About shows it. A tag vX.Y.Z creates a GitHub Release with the APK and AAB.
+
+Signing key: made once on the laptop (openssl, RSA 2048, 30 years, PKCS12,
+long random passwords), sent to GitHub secrets without being printed, never
+committed. Two backups (a USB stick; a password-protected zip in Google
+Drive or a password manager); a restore check (a backup opened, its SHA-256
+fingerprint matched to the one in use) before the laptop copy is deleted.
+On the Play Store later, Google holds the app-signing key and ours becomes
+the upload key.
+
+### Tests
+
+- Kotlin unit tests for the bridge (order of lines; nothing on the UI
+  thread).
+- Instrumented, on the CI emulator (API 34, x86_64): bench 289924 through
+  the bridge; tools/wasm/protocol.mjs's stress checks ported (go infinite
+  then stop, san and legalmoves fired into searches with every line whole,
+  Hash changes, ucinewgame, bench during a search, quit mid-search);
+  Espresso-Web: launch, "Your move.", a few moves through the UI, the game
+  saved.
+- Offline first launch: install, airplane mode, launch, "Your move."
+- The web tests, and native bench 289924 in CI, stay green; a Playwright
+  smoke test of the Android export with a fake bridge (the WASM engine in
+  Node behind it).
+
+### Predictions
+
+| | Prediction |
+|---|---|
+| Release APK (two ABIs) | 4-7 MB (export 2.0 MB without WASM, libply.so ~0.6-1 MB per ABI, Kotlin and androidx ~1-2 MB after R8); AAB similar |
+| Native vs WASM nodes/s on the phone (/bench/, median of 5 each) | 1.5-2.5x |
+| Engine ready on the phone | < 300 ms after the page loads; "Your move." < 1.5 s from a cold launch |
+| Cold start to first paint | 0.6-1.2 s |
+| CI | Android build 8-12 min first, 5-7 cached; emulator tests +8-10 min |
+
+Likely failure points: the search thread's stack (above); capturing
+std::cout from two threads; the asset loader's paths (trailing slashes,
+Next's HEAD prefetches); Espresso-Web and emulator boots (flaky); the
+Save as and file chooser flows; background and return during a search.
 
 ## Later ideas
 

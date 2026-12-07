@@ -43,8 +43,3 @@ web/lighthouse-summary.json
 # Local environment files (vercel link writes .env.local with a short-lived token).
 .env*
 
-# Android spike: assets copied in at build time, Gradle output.
-android-spike/app/src/main/assets/
-android-spike/.gradle/
-android-spike/app/build/
-android-spike/build/
