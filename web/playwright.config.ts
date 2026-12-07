@@ -9,12 +9,17 @@
 //
 // Test files are *.e2e.ts, so Vitest (which takes *.test.* and *.spec.*)
 // never picks them up.
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { defineConfig } from "@playwright/test";
 
 const PORT = 8123;
 // After a deploy (DESIGN.md Weeks 12-13): PLY_BASE_URL=https://... runs the
 // tests against the live site instead of the local export.
 const LIVE = process.env.PLY_BASE_URL;
+// The local server's request log (tools/web/serve_export.py), which the
+// download-count test reads; set here, so the tests see the same path.
+process.env.PLY_SERVE_LOG ??= join(tmpdir(), `ply-serve-${PORT}.log`);
 // Previews sit behind Vercel Authentication: CI passes the project's
 // automation bypass, which also sets a cookie, so the service worker's own
 // requests get through too.
@@ -55,6 +60,7 @@ export default defineConfig({
         command: `${python} ../tools/web/serve_export.py ${PORT} --local`,
         url: `http://127.0.0.1:${PORT}/`,
         reuseExistingServer: !process.env.CI,
+        env: { PLY_SERVE_LOG: process.env.PLY_SERVE_LOG },
         timeout: 30_000,
     },
 });

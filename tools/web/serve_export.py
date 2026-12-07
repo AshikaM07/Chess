@@ -13,7 +13,10 @@ already trusts, see tools/wasm/serve.py). Sends COOP/COEP like Vercel will
 (Weeks 12-13), which the engine's threads need, and gzips text, scripts and
 ply.wasm like Vercel does: Lighthouse simulates a slow phone network from the
 bytes actually sent, so an uncompressed test server made pages look up to
-three times slower to download than they will be.
+three times slower to download than they will be. Caches like vercel.json
+says for HTML, the engine and sw.js: kept, but revalidated on every load
+(an ETag; 304 when unchanged), so a second request for the same file (the
+service worker's precache after the page's own) sends no body here either.
 """
 import gzip
 import http.server
@@ -25,6 +28,7 @@ import sys
 OUT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "web", "out"))
 COMPRESS = {".html", ".js", ".css", ".txt", ".json", ".svg", ".wasm", ".webmanifest", ".map"}
 _gz = {}  # path -> (mtime, gzipped bytes)
+LOG = os.environ.get("PLY_SERVE_LOG")
 
 
 def gzipped(path):
@@ -37,6 +41,10 @@ def gzipped(path):
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    # HTTP/1.1, as Vercel answers: Chrome revalidates an HTTP/1.0 response
+    # by its ETag never (it stored nothing here, and fetched every file whole
+    # every time), so the cache behaved nothing like the live site's.
+    protocol_version = "HTTP/1.1"
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map,
                       ".js": "text/javascript", ".wasm": "application/wasm"}
 
@@ -46,7 +54,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", "public, max-age=0, must-revalidate")
         super().end_headers()
 
     def send_head(self):
@@ -59,8 +67,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             path = os.path.join(path, "index.html")
         if os.path.splitext(path)[1] not in COMPRESS or not os.path.isfile(path):
             return super().send_head()
+        st = os.stat(path)
+        etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}-gz"'
+        if etag in [t.strip() for t in self.headers.get("If-None-Match", "").split(",")]:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Vary", "Accept-Encoding")
+            self.end_headers()
+            return None
         data = gzipped(path)
         self.send_response(200)
+        self.send_header("ETag", etag)
         self.send_header("Content-Type", self.guess_type(path))
         self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(data)))
@@ -74,6 +91,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def log_message(self, fmt, *args):
         pass
+
+    def log_request(self, code="-", size="-"):
+        # PLY_SERVE_LOG=<file>: one line per request ("GET /engine/ply.wasm 304"),
+        # for the tests that count what the browser really downloads.
+        if LOG:
+            with open(LOG, "a", encoding="utf-8") as f:
+                f.write(f"{self.command} {self.path} {getattr(code, 'value', code)}\n")
 
 
 def main():
