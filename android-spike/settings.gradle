@@ -1,0 +1,18 @@
+// The WebView threads spike (DESIGN.md, "The Android app"): a throwaway app
+// that asks whether Android's WebView can be cross-origin isolated, which the
+// engine's threads need. Built and run on an emulator in CI.
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "ply-spike"
+include ":app"
