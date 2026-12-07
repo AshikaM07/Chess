@@ -2707,3 +2707,21 @@ Undo, against a prediction of under 30 ms).
   8. the cuts;
   9. the legal-moves timing (the user is told when `?timing` is ready);
   10. the real-phone check, and LOG.
+
+## Later ideas
+
+Not planned yet; each needs the user's decision before any design work.
+
+- **Hint / "Ply's view on my turn"** (raised 2026-12-07, after the Weeks
+  10–11 phone check; to decide together with "Why?" in Phase 7).
+  - **The idea:** while it's your move, Ply searches your position, for
+    example capped at 2 s and stopped when you move. The panel then shows
+    a score and best line.
+  - **Why not now:** a best line for your position is a hint. So Ply
+    searches only on its own turn.
+  - **Meanwhile:** after Undo the panel says "Undone. Ply will think
+    after your move."
+  - **Open questions:**
+    - full strength or the strength you're playing;
+    - clock games;
+    - an opt-in switch, or a separate Hint button.

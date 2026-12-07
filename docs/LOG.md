@@ -5523,5 +5523,7 @@ The phone is the user's (Android 10, Chrome 158, 8 cores).
 - **The short real-phone check of the Weeks 10–11 build:** portrait and
   landscape Play, touch areas, Saved, Analysis, Settings. So far: the
   timing check ran on the phone twice, and Undo was tried.
-- **A pending decision:** a Settings toggle, "Show Ply's view on my
-  turn".
+- **Not built (the user's decision):** a Settings toggle, "Show Ply's
+  view on my turn". It would act as a hint. It is recorded in DESIGN.md
+  under "Later ideas", to decide together with "Why?" in Phase 7. The
+  "Undone…" text stays.
