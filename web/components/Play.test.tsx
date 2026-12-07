@@ -403,6 +403,16 @@ describe("Play", () => {
 
     it("clock game with a depth cap: depth plus a per-move budget from the clock", async () => {
         const { worker, sq } = setup(script(), { side: "white", settings: { strength: "medium", moveTimeMs: 1500, clock: "5+3" } });
+        // Moves only once the clock game has replaced Play's blank one and its
+        // legal moves are in, as a player would: on a slow CI runner the
+        // clicks once went to the blank game, so no move and no go.
+        await waitFor(
+            () => {
+                expect(screen.getByTestId("clock-white")).toBeTruthy();
+                expect(screen.getByRole("status").textContent).toBe("Your move.");
+            },
+            { timeout: 3000 },
+        );
         await settle();
         await userEvent.click(sq("e2"));
         await userEvent.click(sq("e4"));
@@ -413,7 +423,7 @@ describe("Play", () => {
             const line = worker.sent.find((l) => l.startsWith("go "));
             expect(line).toBeDefined();
             return line!;
-        });
+        }, { timeout: 3000 });
         const m = go.match(/^go depth 5 movetime (\d+)$/);
         expect(m, go).not.toBeNull();
         expect(Number(m![1])).toBeGreaterThan(12_200);
