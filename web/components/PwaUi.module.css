@@ -24,6 +24,8 @@
 .cardWide .cardTitle { font-size: 15px; }
 .cardWide .cardSub { font-size: 14px; line-height: 20px; }
 .grow { flex: 1; min-width: 0; }
+/* Settings' and About's install row: inside their own card. */
+.row { display: flex; align-items: center; gap: 12px; }
 
 .primary { height: 36px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--accent); color: var(--on-accent); font: 600 13px var(--font-ui); flex-shrink: 0; position: relative; }
 .cardWide .primary { height: 40px; padding: 0 18px; font-size: 14px; }

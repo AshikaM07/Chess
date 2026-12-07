@@ -133,6 +133,46 @@ export function InstallCard({ wide }: { wide: boolean }) {
     );
 }
 
+/**
+ * Settings' and About's "Install app" row (not on the canvas, which offers
+ * install on Home only; added because Home's card, once dismissed, never
+ * returns). Always shown: the browser's prompt where there is one, the Share
+ * menu steps on iPhone and iPad, else where to look in the browser's menu,
+ * and "Installed" once it is.
+ */
+export function InstallRow() {
+    const pwa = usePwa();
+    const [howTo, setHowTo] = useState(false);
+    const title = pwa.installed ? "Installed on this device" : "Install Ply as an app";
+    const sub = pwa.installed
+        ? "Ply opens from your home screen or app list, and plays with no connection."
+        : pwa.canPrompt || pwa.ios
+          ? "Opens in its own window and plays with no connection."
+          : "In your browser's menu, choose Install app or Add to Home screen.";
+    return (
+        <div className={styles.row}>
+            <span className={`${styles.cardIcon} ${pwa.installed ? "" : styles.cardIconPlain}`}>
+                <Icon name={pwa.installed ? "check" : "download"} size={20} />
+            </span>
+            <div className={styles.cardText}>
+                <span className={styles.cardTitle}>{title}</span>
+                <span className={styles.cardSub}>{sub}</span>
+            </div>
+            {!pwa.installed && pwa.canPrompt && (
+                <button type="button" className={styles.primary} onClick={() => void promptInstall()}>
+                    Install
+                </button>
+            )}
+            {!pwa.installed && !pwa.canPrompt && pwa.ios && (
+                <button type="button" className={styles.primary} onClick={() => setHowTo(true)}>
+                    Show how
+                </button>
+            )}
+            {howTo && <IosHowTo onClose={() => setHowTo(false)} />}
+        </div>
+    );
+}
+
 /** iPhone and iPad: no install prompt, so the steps (not on the canvas: iOS needs them). */
 function IosHowTo({ onClose }: { onClose: () => void }) {
     const ok = useRef<HTMLButtonElement>(null);

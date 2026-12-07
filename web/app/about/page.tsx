@@ -3,6 +3,7 @@ import Link from "next/link";
 import AppShell from "@/components/AppShell";
 import Icon from "@/components/Icon";
 import Logo from "@/components/Logo";
+import { InstallRow } from "@/components/PwaUi";
 import styles from "./about.module.css";
 
 export const metadata: Metadata = { title: "About · Ply" };
@@ -79,6 +80,7 @@ export default function About() {
                         {p}
                     </div>
                 ))}
+                <InstallRow />
             </section>
 
             <a className={`${styles.card} ${styles.source}`} href="https://github.com/AshikaM07/Chess">

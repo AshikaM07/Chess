@@ -7,6 +7,7 @@ import { STRENGTHS } from "@/lib/strength";
 import { clearGames, countGames } from "@/lib/store";
 import AppShell from "./AppShell";
 import Icon, { type IconName } from "./Icon";
+import { InstallRow } from "./PwaUi";
 import PieceView from "./PieceView";
 import Segmented from "./Segmented";
 import styles from "./Settings.module.css";
@@ -132,6 +133,11 @@ export default function Settings() {
                             options={STRENGTHS.map((x) => ({ value: x.id, label: x.label }))}
                         />
                     </div>
+                </section>
+
+                <h2 className={styles.h2}>App</h2>
+                <section className={styles.section}>
+                    <InstallRow />
                 </section>
 
                 <h2 className={styles.h2}>Storage</h2>
