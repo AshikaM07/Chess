@@ -86,6 +86,9 @@ function setup(positions = script(), request?: NewGameRequest) {
 }
 
 /** Lets queued engine replies, IndexedDB and React updates run. */
+/** The last "go" command sent. */
+const lastGo = (sent: string[]) => sent.filter((l) => l.startsWith("go ")).at(-1);
+
 const settle = () => act(async () => {
     for (let i = 0; i < 10; i++) await Promise.resolve();
     await new Promise((r) => setTimeout(r, 15));
@@ -167,7 +170,7 @@ describe("Play", () => {
         const { worker, sq, container } = setup(script(), { side: "black", settings: DEFAULT_SETTINGS });
         await settle();
         expect(container.querySelector("[data-orientation]")?.getAttribute("data-orientation")).toBe("black");
-        expect(worker.sent.slice(-1)).toEqual(["go depth 5 movetime 1500"]);
+        await waitFor(() => expect(lastGo(worker.sent)).toBe("go depth 5 movetime 1500"), { timeout: 3000 });
         await act(async () => worker.release());
         await settle();
         expect(sq("e4").querySelector('[data-piece^="w"]')).not.toBeNull();
@@ -183,13 +186,15 @@ describe("Play", () => {
         await userEvent.click(sq("e2"));
         await userEvent.click(sq("e4"));
         await settle();
-        expect(worker.sent.at(-1)).toBe("go depth 9 movetime 5000");
+        await waitFor(() => expect(lastGo(worker.sent)).toBe("go depth 9 movetime 5000"), { timeout: 3000 });
     });
 
     it("Max has no depth cap: movetime only", async () => {
         const { worker } = setup(script(), { side: "black", settings: { strength: "max", moveTimeMs: 1500, clock: null } });
         await settle();
-        expect(worker.sent.at(-1)).toBe("go movetime 1500");
+        // Waits for the go itself: on a slow CI runner one settle() can end
+        // before it is sent (run 47881359319: the last line was legalmoves).
+        await waitFor(() => expect(lastGo(worker.sent)).toBe("go movetime 1500"), { timeout: 3000 });
     });
 
     it("a game in progress is resumed when Play opens again", async () => {
