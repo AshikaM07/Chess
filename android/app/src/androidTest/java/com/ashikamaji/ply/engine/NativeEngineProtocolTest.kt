@@ -130,7 +130,7 @@ class NativeEngineProtocolTest {
             Thread.sleep(300)
             val got = snapshot().drop(first)
             val legal = "legalmoves status ongoing check no fen rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2 moves "
-            val info = Regex("^info (depth \\d+ score (cp|mate) -?\\d+ nodes \\d+ time \\d+ hashfull \\d+ pv( [a-h][1-8][a-h][1-8][qrbn]?)+|string tt probes \\d+( \\w+ \\d+)+|string stack( \\w+ \\d+)+( reached-unpainted)?)$")
+            val info = Regex("^info (depth \\d+ score (cp|mate) -?\\d+ nodes \\d+ time \\d+ hashfull \\d+ pv( [a-h][1-8][a-h][1-8][qrbn]?)+|string tt probes \\d+( \\w+ \\d+)+|string stack( \\w+ \\d+)+( reached-unpainted| at-most)*)$")
             val bad = got.filterNot { it == "san Nf3 Nc6 Bb5" || it.startsWith(legal) || Regex("^bestmove [a-h][1-8][a-h][1-8][qrbn]?$").matches(it) || info.matches(it) }
             assertTrue("malformed lines: ${bad.take(5)}", bad.isEmpty())
             assertEquals(150, got.count { it == "san Nf3 Nc6 Bb5" })
@@ -185,7 +185,7 @@ class NativeEngineProtocolTest {
                 "rook-endgame-checks" to "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
                 "fine70" to "8/k7/3p4/p2P1p2/P2P1P2/8/8/K7 w - - 0 1",
             )
-            val probe = Regex("^info string stack size (\\d+) guard (\\d+) used (\\d+) headroom (\\d+) think (\\d+) maxply (\\d+)( reached-unpainted)?$")
+            val probe = Regex("^info string stack size (\\d+) guard (\\d+) used (\\d+) headroom (\\d+) think (\\d+) maxply (\\d+)( reached-unpainted)?( at-most)?$")
             for ((name, fen) in positions) {
                 expect(bestmove, 1, 10_000, "bestmove ($name)") {
                     bridge.send("ucinewgame")
@@ -196,7 +196,8 @@ class NativeEngineProtocolTest {
                 }
                 val line = snapshot().last { probe.matches(it) }
                 val (size, guard, used, headroom, think, maxPly) = probe.matchEntire(line)!!.destructured
-                Log.i(TAG, "PLYSTACK $name size $size guard $guard used $used headroom $headroom think $think maxply $maxPly abi ${android.os.Build.SUPPORTED_ABIS.first()}")
+                val bound = if (line.endsWith("at-most")) " (at most)" else ""
+                Log.i(TAG, "PLYSTACK $name size $size guard $guard used $used$bound headroom $headroom think $think maxply $maxPly abi ${android.os.Build.SUPPORTED_ABIS.first()}")
                 assertFalse("the search went below the painted stack: $line", line.endsWith("reached-unpainted"))
                 assertTrue("headroom under the stack used (less than 2x): $line", headroom.toLong() >= used.toLong())
             }

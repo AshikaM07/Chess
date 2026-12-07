@@ -48,9 +48,11 @@ __attribute__((noinline)) Region paint() {
     r.base = static_cast<char *>(addr);
     r.top = r.base + size;
     r.guard = guard;
-    // 16 KB clear of the guard and of this function's own callees.
+    // 16 KB clear of the guard; 1 KB below this frame (its callees have
+    // returned, and the loop below calls nothing). The first version left
+    // 16 KB here, which hid any search using less than ~18.7 KB.
     char *from = r.base + guard + 16 * 1024;
-    char *to = &here - 16 * 1024;
+    char *to = &here - 1024;
     if (to <= from) return r;
     r.lo = reinterpret_cast<volatile std::uint64_t *>((reinterpret_cast<std::uintptr_t>(from) + 7) & ~std::uintptr_t{7});
     r.hi = reinterpret_cast<volatile std::uint64_t *>(reinterpret_cast<std::uintptr_t>(to) & ~std::uintptr_t{7});
@@ -61,6 +63,7 @@ __attribute__((noinline)) Region paint() {
 
 // "info string stack size S used U headroom H think T maxply P" (bytes; T is
 // how deep think()'s own frame sits, so (U - T) / P is the cost of one ply).
+// "at-most": no painted word was touched, so U is only an upper bound.
 std::string report(const Region &r, const char *thinkFrame) {
     if (!r.ok) return "info string stack probe unavailable\n";
     volatile std::uint64_t *p = r.lo;
@@ -70,7 +73,7 @@ std::string report(const Region &r, const char *thinkFrame) {
     o << "info string stack size " << (r.top - r.base) << " guard " << r.guard << " used "
       << (r.top - lowest) << " headroom " << (lowest - (r.base + r.guard)) << " think "
       << (r.top - thinkFrame) << " maxply " << t_maxPly
-      << (p == r.lo ? " reached-unpainted" : "") << "\n";
+      << (p == r.lo ? " reached-unpainted" : "") << (p == r.hi ? " at-most" : "") << "\n";
     return o.str();
 }
 }  // namespace StackProbe
