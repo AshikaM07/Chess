@@ -40,12 +40,15 @@ import EvalBar from "./EvalBar";
 import Icon from "./Icon";
 import PlayerBar from "./PlayerBar";
 import ThinkingPanel from "./ThinkingPanel";
+import { legalSample, type LegalSample } from "@/lib/timing";
 
 // Shown at the end of a game or on a tap, so not in Play's first load; the
 // game-over window is fetched as soon as the engine is ready (see below).
 const loadGameOver = () => import("./GameOverModal");
 const GameOverModal = dynamic(loadGameOver, { ssr: false });
 const WhyDialog = dynamic(() => import("./WhyDialog"), { ssr: false });
+// /play/?timing only.
+const TimingCheck = dynamic(() => import("./TimingCheck"), { ssr: false });
 import styles from "./Play.module.css";
 
 const noSubscribe = () => () => {};
@@ -177,6 +180,9 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     const isolated = useSyncExternalStore(noSubscribe, () => self.crossOriginIsolated, () => null);
     const showThinking = useSyncExternalStore(subscribeShow, readShow, () => true);
     const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia?.(WIDE).matches ?? false, () => false);
+    // /play/?timing: the hidden legal-moves timing check (TimingCheck).
+    const timingMode = useSyncExternalStore(noSubscribe, () => new URLSearchParams(window.location.search).has("timing"), () => false);
+    const probe = useRef<((s: LegalSample) => void) | null>(null);
 
     // Start the engine once the page is known to be cross-origin isolated.
     useEffect(() => {
@@ -186,6 +192,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         ply.init()
             .then(() => {
                 setTiming((t) => ({ ...t, loadMs: Math.round(performance.now() - t0) }));
+                if (new URLSearchParams(window.location.search).has("timing")) ply.send("plytiming on");
                 setEngine(ply);
             })
             .catch((e: Error) => setError(e.message));
@@ -234,6 +241,12 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         const key = `${game.epoch}:${game.moves.length}`;
         if (asked.current === key) return;
         asked.current = key;
+        // The timing check (?timing) also follows the worker's timing lines.
+        const sentAt = performance.timeOrigin + performance.now();
+        const stamps: string[] = [];
+        const offStamps = timingMode ? engine.onLine((l) => l.startsWith("plytiming ") && stamps.push(l)) : null;
+        const stampsDone = timingMode ? engine.waitFor(/^plytiming legalmoves /, 10000, "plytiming") : null;
+        const stopped = engine.searching;
         if (engine.searching) engine.stop();
         engine.send(positionCommand(game));
         const { epoch } = game;
@@ -242,7 +255,12 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         engine
             .legalMoves()
             .then((legal) => {
+                const repliedAt = performance.timeOrigin + performance.now();
                 setTiming((t) => ({ ...t, legalMs: Math.round((performance.now() - t0) * 10) / 10 }));
+                stampsDone
+                    ?.then(() => probe.current?.(legalSample(sentAt, repliedAt, stamps, stopped)))
+                    .catch(() => {})
+                    .finally(() => offStamps?.());
                 // A clock game: the side to move's clock starts once its position is
                 // answered (the first position, or a resumed game's).
                 const c = clockRef.current;
@@ -255,7 +273,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
             .catch((e: Error) => {
                 if (engine.error) setError(e.message);  // else closed on unmount
             });
-    }, [engine, game]);
+    }, [engine, game, timingMode]);
 
     // Ply's turn: search the position the engine already has (the
     // legalmoves request above set it), show the search, then play the
@@ -710,6 +728,17 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                 </>
             )}
 
+            {timingMode && engine && (
+                <TimingCheck
+                    probe={probe}
+                    game={game}
+                    searching={() => engine.searching}
+                    move={humanMove}
+                    undo={() => dispatch({ type: "undo" })}
+                    newGame={(strength, moveTimeMs) => start({ side: "white", settings: { strength, moveTimeMs, clock: null } })}
+                    setStrength={(strength, moveTimeMs) => setSettings((x) => ({ ...x, strength, moveTimeMs }))}
+                />
+            )}
             {whyOpen && <WhyDialog wide={wide} onClose={() => setWhyOpen(false)} />}
             {o && overClosed !== game.epoch && (
                 <GameOverModal

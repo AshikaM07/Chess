@@ -1,0 +1,10 @@
+/* The hidden timing check (/play/?timing): not on the design canvas; plain, in the canvas's tokens. */
+.panel { position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 20; max-height: 70dvh; overflow: auto; padding: 16px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45); color: var(--text); display: flex; flex-direction: column; gap: 10px; }
+.title { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; }
+.note { margin: 0; font-size: 13px; line-height: 19px; color: var(--text-2); }
+.progress { margin: 0; font: 600 13px/18px var(--font-mono); color: var(--accent-text); }
+.start { height: 44px; border: 0; border-radius: 12px; background: var(--accent); color: var(--on-accent); font: 600 15px var(--font-ui); }
+.table { border-collapse: collapse; font: 400 12px/18px var(--font-mono); }
+.table th, .table td { padding: 4px 6px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+.table thead th { color: var(--text-3); font-weight: 600; }
+.raw { margin: 0; white-space: pre-wrap; font: 400 11px/16px var(--font-mono); color: var(--text-2); user-select: all; }
