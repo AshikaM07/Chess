@@ -5381,3 +5381,147 @@ slow runner. If White's clock started after the test moved
 `performance.now` forward, it took that moved-on time as its start and
 never ran out. The test now waits until White's clock is running before
 moving time on (passed 3 runs in a row locally). The app was right.
+
+## 2026-12-07 — Phase 3, Weeks 10–11: quality — browser tests, budgets, layout, accessibility, legal-moves timing
+
+Built as planned in DESIGN.md ("Quality ... (Weeks 10-11)"), in the planned
+order. WebKit (iPhone Safari) is left out until Weeks 12–13, with the PWA
+(the user's decision). Commits 01d11e8 to 6b57300.
+
+**What was built:**
+- **Size report fixed** (7b2273e): it counted Next's `noModule` polyfills
+  (38.6 KB gzipped), which modern browsers never download.
+- **Playwright smoke tests** (f04e68c): every page, at 360×640 (touch)
+  and 1280×800. They fail on any console error, page error or HTTP error.
+- **axe** (5c95cea): every page, in dark and light, plus the game-over
+  modal, a saved game, Import with an error, and Analysis. Fails on
+  serious or critical findings.
+- **Two full games against the real engine** (44fc65d): as White by
+  tapping squares, and as Black by dragging pieces.
+- **Layout checks at seven screen sizes** (778ba53), after the layout
+  review and the user's decisions.
+- **Budgets checked in CI** (5c517f3, tightened in aeba50e):
+  - first-load JS per page;
+  - total transfer per page;
+  - the size of `ply.wasm`;
+  - Lighthouse mobile medians;
+  - engine ready at a 4× CPU slowdown.
+- **Cuts to first-load JS** (aeba50e).
+- **A hidden legal-moves timing check**, `/play/?timing` (c74d653,
+  e380b7a).
+
+**Results against the predictions:**
+
+| What | Prediction | Result |
+|---|---|---|
+| Real first-load JS | About ~140 KB, Play ~161 KB; ~130 KB floor | **Met.** Before the cuts: About 140.1, Settings 143.0, Home 145.6, Saved 147.4, Analysis 158.4, Play 161.0 KB. The framework is 134.8 KB on every page |
+| Cuts | Play −8 to −15 KB, Analysis −5 to −10 | **Missed.** Play −2.5 KB (to 159.2), Analysis −1.1 (157.3), Saved −2.9 (144.5). Most of what loads on demand was already small; the framework can't be cut |
+| Total transfer | Play/Analysis ~370–390 KB; others ~240–270 | **Met** for Play (371.3) and Analysis (366.1, a little under). **Others slightly under:** Home 237.0, Saved 234.8, Settings 234.9, About 232.4. Fonts are 77.9 KB of every page; the engine is 118.0 KB on Play and Analysis |
+| Lighthouse, mobile (CI, median of 3) | Performance ≥ 90; LCP 1.5–2.5 s; TBT < 200 ms; CLS ~0 | **Better than predicted on three pages,** after the test server gzips: Home, Play and Analysis score 99–100, LCP 0.9 s, TBT 44–96 ms, CLS 0 / 0.025 / 0. **Saved missed:** score 96, LCP 2.70–2.76 s (see below) |
+| Engine ready, 4× | 0.8–1.5 s | **Met,** at the bottom of the range: median 797 ms (819, 755, 797) |
+| Full games | Checkmate within 80 moves; ≥ 1 promotion; same games every run; 0 flaky in 10 CI runs | **Met,** with only 8 CI runs so far. Both games are won by checkmate on move 44, identical on every run. Black promotes c2c1=Q. No failures in 8 CI runs (from 44fc65d to e380b7a) |
+| Legal moves | Engine < 1 ms; at 6×: median < 10 ms, 95th < 30 ms; 30 ms+ after Undo from re-rendering; phone median < 10 ms | **Mixed;** see the timing section |
+| axe | 3–8 issues, mostly light-theme contrast | **More than predicted:** 9 distinct issues, all fixed. None left at any level |
+| Layout | 2–5 differences from the canvas; nothing broken at sizes already checked | **Something was broken:** the board was 0 px in landscape on phones. Fixed, with a test |
+| Bench | unchanged, 289,924 | **Met** (no engine change) |
+
+**Saved's LCP: its own budget, 3.0 s (the user's decision).**
+- **The first CI run showed 5.0 s.** Half of that was our test server: it
+  sent files uncompressed, and Lighthouse simulates slow 4G from the bytes
+  actually sent. The server now gzips like Vercel will (1389543). Every
+  page got faster: Home, Play and Analysis went from 1.2–1.5 s to 0.9 s.
+- **The rest is real.** Saved's content (the list, or the empty state)
+  depends on games stored on the device. They are read from IndexedDB
+  after the JavaScript runs, so only the header is in the HTML. Under
+  slow 4G that means fetching and running 144.5 KB of JS first, 134.8 KB
+  of it the framework.
+- **On a real device** the content appears 0.15 s after opening.
+- **Ruled out:**
+  - Blocking Next's prefetches: no change (2,636 ms either way).
+  - Showing "No saved games yet" before the read: someone with games
+    would briefly see a false message.
+- **The budget:** the other pages stay at 2.5 s, and CI fails if Saved's
+  median goes over 3.0 s (15a4ab7). The reason is in DESIGN.md.
+
+**Legal-moves timing** (ms; median / 95th percentile / max of 200 each):
+
+| Where | After a move | After Undo | Undo while Ply searches |
+|---|---|---|---|
+| Laptop, 1× | 0.5 / 0.8 / 3.0 | 0.3 / 0.4 / 5.1 | 1.1 / 1.5 / 2.8 |
+| Laptop, 4× | 13.5 / 22.3 / 27.0 | 9.1 / 15.2 / 21.6 | 10.0 / 15.9 / 27.1 |
+| Laptop, 6× | 27.2 / 42.0 / 118.2 | 16.1 / 28.5 / 51.1 | 19.1 / 32.1 / 39.5 |
+| Phone, run 1 | 10.4 / 19.4 / 33.3 | 7.1 / 14.7 / 58.9 | 8.7 / 19.1 / 28.1 |
+| Phone, run 2 | 10.1 / 14.7 / 20.0 | 6.3 / 11.6 / 23.5 | 10.3 / 15.4 / 31.9 |
+
+The phone is the user's (Android 10, Chrome 158, 8 cores).
+
+- **95th percentile under 30 ms:**
+  - **Met on the phone,** in every situation in both runs.
+  - **Missed at 6× on the laptop:** 42.0 ms after a move, 32.1 ms for
+    Undo while Ply searches.
+- **Median under 10 ms:**
+  - **On the phone: met except "after a move"** (10.4 and 10.1 ms).
+  - **Missed at 6×** (16–27 ms).
+- **Engine under 1 ms:**
+  - **Met on the laptop:** 0.1–0.3 ms.
+  - **Missed on the phone:** a median of 1.1–2.9 ms in run 1 and
+    0.7–2.9 ms in run 2. The highest is "Undo while Ply searches", where
+    `position` first waits for the stopped search to end.
+- **Where the time goes:** mostly "back to the page", the page's main
+  thread handling the reply: medians of 4.5–8.3 ms on the phone. That part
+  of the prediction holds.
+- **The 52 ms after Undo (phone, run 1) was wrong in kind.** The
+  prediction said 30 ms+ readings would come from re-rendering, but the
+  page and the engine were fine; the "to the engine" leg was 52.2 ms.
+  - **The investigation:** the worker runs each command the moment its
+    message arrives, and `go` returns at once (the search has its own
+    thread). So nothing should be queued ahead. The check now splits
+    "to the engine" into waiting for an earlier command, and the message
+    itself (e380b7a).
+  - **Local run at 4×:** the leg peaked at 1.7 ms, and nothing was ever
+    waiting.
+  - **Phone, run 2** (with the split): the leg peaked at 4.7–7.8 ms,
+    again with nothing ever waiting, and no round trip went above
+    31.9 ms.
+  - **Conclusion:** a one-off pause in delivering the message on the
+    phone (likely the OS or garbage collection), not our code. Not fixed:
+    there's no simple fix, and every reading is far below the ~100 ms a
+    person would notice.
+
+**Found and fixed along the way:**
+- **Prefetch 404s:** Next 16.5 prefetches `__next.x.__PAGE__.txt`, but the
+  export writes `__next.x/__PAGE__.txt`. A post-build copy fixes it.
+- **The favicon was a 404.** It is now the Ply logo.
+- **axe: 9 issues.**
+  - Text contrast, the warning colour and the accent text in the light
+    theme.
+  - **A theme bug:** components used their own `prefers-color-scheme`
+    query, so choosing a theme in Settings didn't reach them when the
+    system was set the other way.
+  - The board coordinates were read out as part of the square names.
+  - Scrollable areas couldn't be reached by keyboard.
+  - A `role` attribute on an element that may not have one.
+  - No `h1` on the phone's Home page.
+- **Layout:**
+  - **Landscape phones:** the board was 0 px. Now two columns, with a
+    test.
+  - **The menu button on phones** drew as a grey browser button.
+  - **The Home slider** was covered by its own labels.
+  - **Touch areas** were under 44 px on small controls. They are now
+    44 px at the canvas's visual size.
+- **Three flaky tests, all test timing, not the app:**
+  - the depth-cap clock test (it now waits for `go`);
+  - the resume test (it now waits for the save, 6f7f9a3);
+  - one full-game check counted Ply's reply too early.
+
+**After Undo (from the user's phone check):**
+- The empty thinking panel said "No search yet", which read like a reset.
+- It now says "Undone. Ply will think after your move." until the next
+  move (6b57300). Ply searches only on its own turn.
+
+**Still open:**
+- **The short real-phone check of the Weeks 10–11 build:** portrait and
+  landscape Play, touch areas, Saved, Analysis, Settings. So far: the
+  timing check ran on the phone twice, and Undo was tried.
+- **A pending decision:** a Settings toggle, "Show Ply's view on my
+  turn".
