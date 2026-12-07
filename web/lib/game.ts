@@ -112,6 +112,9 @@ export const engineToMove = (g: GameState): boolean =>
     g.legal !== null && sideToMove(g) !== g.humanSide && outcome(g) === null;
 
 /** Undo is possible once the human has made a move and nobody has resigned. */
+/** True once every move's SAN has come back from the engine (so the game can be written as PGN). */
+export const canExport = (g: GameState): boolean => g.san.length === g.moves.length && g.moves.every((_, i) => !!g.san[i]);
+
 export const canUndo = (g: GameState): boolean =>
     g.resigned === null &&
     g.flagged === null && g.moves.some((_, i) => (i % 2 === 0 ? "white" : "black") === g.humanSide);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { copyText } from "@/lib/export";
+import { copyText } from "@/lib/share";
 import Icon from "./Icon";
 import Logo from "./Logo";
 import styles from "./EngineStatus.module.css";

@@ -416,7 +416,7 @@ describe("Play", () => {
         setup(script(), { side: "white", settings: { strength: "medium", moveTimeMs: 1500, clock: null } });
         await settle();
         await userEvent.click(screen.getByRole("button", { name: /^Why\?/ }));
-        const dialog = screen.getByRole("dialog", { name: "Why?" });
+        const dialog = await screen.findByRole("dialog", { name: "Why?" });  // loaded on demand
         expect(dialog.textContent).toContain("Coming soon");
         expect(dialog.textContent).toContain("Ply will explain the idea behind a move in plain words");
         await userEvent.click(screen.getByRole("button", { name: "Got it" }));

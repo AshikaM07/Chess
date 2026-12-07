@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
 import { sideToMoveOf } from "@/lib/board";
-import { copyText, downloadText } from "@/lib/export";
+import { copyText, downloadText } from "@/lib/share";
 import { other, type Side } from "@/lib/game";
 import { PgnError, parsePgn, readMoves, tag, writePgn, type PgnGame } from "@/lib/pgn";
 import { createPlyEngine, type PlyEngine } from "@/lib/ply-engine";

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { downloadText } from "@/lib/export";
+import { downloadText } from "@/lib/share";
 import { deleteGame, listGames, type SavedGame } from "@/lib/store";
 import AppShell from "./AppShell";
 import Icon from "./Icon";

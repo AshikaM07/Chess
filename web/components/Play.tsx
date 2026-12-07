@@ -1,10 +1,12 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { capturedPieces, sideToMoveOf } from "@/lib/board";
 import {
+    canExport,
     canUndo,
     displayFen,
     engineToMove,
@@ -19,7 +21,9 @@ import {
     type Outcome,
     type Side,
 } from "@/lib/game";
-import { canExport, copyText, downloadText, gamePgn, pgnFileName, savedRecord } from "@/lib/export";
+// PGN export and the saved-game record load when first needed (DESIGN.md,
+// Weeks 10-11 cuts): the PGN writer isn't part of Play's first load.
+const loadExport = () => import("@/lib/export");
 import { saveGame } from "@/lib/store";
 import { loadCurrent, saveCurrent, takeNewGameRequest, type NewGameRequest } from "@/lib/session";
 import { loadPrefs } from "@/lib/prefs";
@@ -30,14 +34,18 @@ import { DEFAULT_SETTINGS, depthCap, goParams, settingsText, strengthLabel, type
 import { addInfo, createThrottle, emptySearch, numberLine, scoreText, speedText, type SearchView } from "@/lib/thinking";
 import Board from "./Board";
 import ClockText from "./ClockText";
-import GameOverModal from "./GameOverModal";
 import MoveList, { MoveNav } from "./MoveList";
 import EngineStatus from "./EngineStatus";
-import WhyDialog from "./WhyDialog";
 import EvalBar from "./EvalBar";
 import Icon from "./Icon";
 import PlayerBar from "./PlayerBar";
 import ThinkingPanel from "./ThinkingPanel";
+
+// Shown at the end of a game or on a tap, so not in Play's first load; the
+// game-over window is fetched as soon as the engine is ready (see below).
+const loadGameOver = () => import("./GameOverModal");
+const GameOverModal = dynamic(loadGameOver, { ssr: false });
+const WhyDialog = dynamic(() => import("./WhyDialog"), { ssr: false });
 import styles from "./Play.module.css";
 
 const noSubscribe = () => () => {};
@@ -410,18 +418,27 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         saveCurrent({ game, settings, startedAt: startedAt.getTime(), clock: clockRef.current }, performance.now()).catch(() => {});
     }, [game, settings, startedAt, clock]);
 
+    // The game-over window, fetched once the engine is ready (after the first
+    // load), so it opens at once when a game ends.
+    useEffect(() => {
+        if (engine) void loadGameOver();
+    }, [engine]);
+
     // Every finished game is saved on this device (Saved games), once its
     // SAN is all back from the engine.
     const savedEpoch = useRef<number | null>(null);
     const [savedId, setSavedId] = useState<{ epoch: number; id: string } | null>(null);
     useEffect(() => {
-        if (savedEpoch.current === game.epoch) return;
-        const rec = savedRecord(game, settings, startedAt);
-        if (!rec) return;
+        if (savedEpoch.current === game.epoch || !outcome(game) || !canExport(game)) return;
         savedEpoch.current = game.epoch;
         const { epoch } = game;
-        saveGame(rec)
-            .then(() => setSavedId({ epoch, id: rec.id }))
+        loadExport()
+            .then(async ({ savedRecord }) => {
+                const rec = savedRecord(game, settings, startedAt);
+                if (!rec) return;
+                await saveGame(rec);
+                setSavedId({ epoch, id: rec.id });
+            })
             .catch((e: Error) => console.warn("Ply: couldn't save the game:", e.message));
     }, [game, settings, startedAt]);
 
@@ -485,8 +502,12 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         <ThinkingPanel view={view} line={lineTokens} thinking={thinkingNow && !!shown?.thinking} nowMs={shown?.nowMs ?? 0} compact={compact} />
     );
     const shownPly = viewPly ?? game.moves.length;
-    const exportPgn = () => downloadText(gamePgn(game, settings, startedAt), pgnFileName(startedAt));
+    const exportPgn = async () => {
+        const { downloadText, gamePgn, pgnFileName } = await loadExport();
+        downloadText(gamePgn(game, settings, startedAt), pgnFileName(startedAt));
+    };
     const copyPgn = async () => {
+        const { copyText, gamePgn } = await loadExport();
         if (await copyText(gamePgn(game, settings, startedAt))) {
             setCopied(true);
             setTimeout(() => setCopied(false), 1500);

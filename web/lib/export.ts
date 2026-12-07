@@ -1,7 +1,10 @@
 // A game as PGN, and getting it off the device (DESIGN.md, Weeks 8-9).
-import { displayFen, outcome, type GameState } from "./game";
+import { canExport, displayFen, outcome, type GameState } from "./game";
 import { newGameId, type SavedGame } from "./store";
 import { writePgn } from "./pgn";
+// Kept in lib/share.ts (no PGN code), so pages that only download or copy
+// text don't load the PGN writer.
+export { copyText, downloadText } from "./share";
 import { strengthLabel, type GameSettings } from "./strength";
 
 const TERMINATION: Record<string, string> = {
@@ -18,8 +21,8 @@ const TERMINATION: Record<string, string> = {
 export const pgnDate = (d: Date): string =>
     `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
 
-/** True once every move's SAN has come back from the engine. */
-export const canExport = (g: GameState): boolean => g.san.length === g.moves.length && g.moves.every((_, i) => !!g.san[i]);
+// In lib/game.ts, so pages can check it without loading the PGN writer.
+export { canExport };
 
 /** The game as PGN text: seven-tag roster, then TimeControl, Termination and PlyCount. */
 export function gamePgn(g: GameState, s: GameSettings, date: Date): string {
@@ -46,28 +49,6 @@ export function gamePgn(g: GameState, s: GameSettings, date: Date): string {
 export function pgnFileName(date: Date): string {
     const p = (n: number) => String(n).padStart(2, "0");
     return `ply-${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}-${p(date.getHours())}${p(date.getMinutes())}.pgn`;
-}
-
-/** Saves `text` as a file through the browser's download. */
-export function downloadText(text: string, fileName: string, type = "application/x-chess-pgn"): void {
-    const url = URL.createObjectURL(new Blob([text], { type }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = fileName;
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-/** Copies `text`; false where the clipboard isn't available (insecure origin, permission). */
-export async function copyText(text: string): Promise<boolean> {
-    try {
-        await navigator.clipboard.writeText(text);
-        return true;
-    } catch {
-        return false;
-    }
 }
 
 /** A finished game as a saved-games record (lib/store); null while it's still going or its SAN isn't all back. */
