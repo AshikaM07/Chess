@@ -12,6 +12,9 @@
 import { defineConfig } from "@playwright/test";
 
 const PORT = 8123;
+// After a deploy (DESIGN.md Weeks 12-13): PLY_BASE_URL=https://... runs the
+// tests against the live site instead of the local export.
+const LIVE = process.env.PLY_BASE_URL;
 const python = process.platform === "win32" ? "python" : "python3";
 
 export default defineConfig({
@@ -24,7 +27,7 @@ export default defineConfig({
     timeout: 60_000,
     reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
     use: {
-        baseURL: `http://127.0.0.1:${PORT}`,
+        baseURL: LIVE ?? `http://127.0.0.1:${PORT}`,
         channel: process.env.CI ? undefined : "msedge",
         screenshot: "only-on-failure",
         trace: "retain-on-failure",
@@ -43,7 +46,7 @@ export default defineConfig({
             ? [{ name: "iphone", testMatch: ["**/smoke.e2e.ts", "**/game.e2e.ts"], use: { browserName: "webkit" as const, channel: undefined, viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true } }]
             : []),
     ],
-    webServer: {
+    webServer: LIVE ? undefined : {
         command: `${python} ../tools/web/serve_export.py ${PORT} --local`,
         url: `http://127.0.0.1:${PORT}/`,
         reuseExistingServer: !process.env.CI,
