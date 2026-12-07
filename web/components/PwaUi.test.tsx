@@ -11,7 +11,8 @@ const promptInstall = vi.fn(async () => true);
 vi.mock("./Pwa", () => ({ usePwa: () => state }));
 vi.mock("@/lib/pwa", () => ({ promptInstall: () => promptInstall(), applyUpdate: () => {} }));
 import { resetNativeForTests, type NativePort } from "@/lib/native";
-import { AppUpdateNote, InstallRow } from "./PwaUi";
+import { AppUpdateNote } from "./AppUpdate";
+import { InstallRow } from "./PwaUi";
 
 const as = (s: Partial<PwaState>) => Object.assign(state, { canPrompt: false, installed: false, ios: false }, s);
 afterEach(() => {

@@ -9,7 +9,7 @@
 // It talks to the worker through `WorkerLike`, so tests can drive it with a
 // fake worker, and Node tests can wrap a worker_threads Worker.
 
-import { isAndroid, NativeWorker } from "./native";
+import { isAndroid, NativeWorker } from "@/lib/native";
 
 /** The part of a Web Worker this class uses. */
 export interface WorkerLike {

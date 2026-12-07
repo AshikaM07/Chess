@@ -2,7 +2,7 @@
 // worker (public/sw.js) and keeps the state the canvas's install, offline and
 // update UI shows. One store for the whole page; components read it with
 // usePwa() (components/Pwa.tsx).
-import { isAndroid } from "./native";
+import { isAndroid } from "@/lib/native";
 
 export interface PwaState {
     /** The browser says it's online (navigator.onLine; "offline" is reliable, "online" only means "maybe"). */
