@@ -12,6 +12,7 @@ import AppShell, { useWide } from "./AppShell";
 import Icon, { type IconName } from "./Icon";
 import Logo from "./Logo";
 import MiniBoard from "./MiniBoard";
+import { InstallCard, OfflineCard, OfflineChip, UpdateToast } from "./PwaUi";
 import Segmented from "./Segmented";
 import styles from "./Home.module.css";
 import ui from "./ui.module.css";
@@ -153,11 +154,16 @@ export default function Home() {
         return (
             <AppShell active="home">
                 <main className={styles.wide}>
+                    <div className={styles.banners}>
+                        <InstallCard wide />
+                        <OfflineCard wide />
+                    </div>
                     <div className={styles.wideLeft}>
                         <div className={styles.hero}>
                             <h1>Play Ply.</h1>
-                            <p>A chess engine that runs entirely on your device and shows you what it is thinking while it plays.</p>
+                            <p>A chess engine that runs entirely on your device, offline, and shows you what it is thinking while it plays.</p>
                             <div className={styles.chips}>
+                                <OfflineChip />
                                 <span className={styles.chip}>No account, no server</span>
                                 <span className={`${styles.chip} ${styles.chipMono}`}>Max ≈ 2560 (estimate)</span>
                             </div>
@@ -167,6 +173,7 @@ export default function Home() {
                     </div>
                     {newGame}
                 </main>
+                <UpdateToast wide />
             </AppShell>
         );
     }
@@ -179,13 +186,17 @@ export default function Home() {
                     Ply
                 </Link>
                 <span className={styles.spacer} />
+                <OfflineChip />
                 <Link href="/settings/" aria-label="Settings" className={ui.iconButton}>
                     <Icon name="settings" />
                 </Link>
             </header>
+            <InstallCard wide={false} />
+            <OfflineCard wide={false} />
             {continueCard}
             {newGame}
             {links}
+            <UpdateToast wide={false} />
         </main>
     );
 }

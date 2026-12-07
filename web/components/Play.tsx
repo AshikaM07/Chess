@@ -50,6 +50,7 @@ const WhyDialog = dynamic(() => import("./WhyDialog"), { ssr: false });
 // /play/?timing only.
 const TimingCheck = dynamic(() => import("./TimingCheck"), { ssr: false });
 import styles from "./Play.module.css";
+import { OfflineChip } from "./PwaUi";
 
 const noSubscribe = () => () => {};
 
@@ -651,6 +652,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                 <h1 className={styles.title}>You vs Ply</h1>
                 <span className={styles.config}>{config}</span>
             </div>
+            {wide ? <OfflineChip /> : <OfflineChip label="Offline ready" size="sm" />}
             {!wide && (
                 <div className={styles.menuWrap}>
                     <button

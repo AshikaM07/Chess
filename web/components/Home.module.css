@@ -30,7 +30,10 @@
 .linkIcon { color: var(--text-2); display: flex; }
 
 /* Desktop: the heading and Continue on the left, New game on the right. */
-.wide { padding: 36px 56px; display: flex; gap: 48px; align-items: flex-start; }
+.wide { padding: 36px 56px; display: flex; flex-wrap: wrap; gap: 32px 48px; align-items: flex-start; }
+/* The canvas's install / offline banner: its own row above the page, none when empty. */
+.banners { flex: 1 0 100%; display: flex; flex-direction: column; gap: 12px; }
+.banners:empty { display: none; }
 .wideLeft { flex: 1; display: flex; flex-direction: column; gap: 32px; min-width: 0; }
 .hero { display: flex; flex-direction: column; gap: 16px; }
 .hero h1 { margin: 0; font-size: 56px; line-height: 60px; font-weight: 700; letter-spacing: -0.03em; }

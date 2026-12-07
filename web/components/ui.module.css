@@ -41,6 +41,7 @@
 .shell { display: flex; min-height: 100dvh; }
 .shellMain { flex: 1; min-width: 0; }
 .rail { width: 76px; flex-shrink: 0; position: sticky; top: 0; height: 100dvh; padding: 20px 0; background: var(--surface-1); border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.railSpacer { flex: 1; }
 .railLogo { margin-bottom: 20px; display: flex; }
 .railItem { width: 60px; height: 56px; border-radius: 12px; color: var(--text-2); text-decoration: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; line-height: 12px; font-weight: 500; }
 .railItem[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }

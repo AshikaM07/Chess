@@ -1,0 +1,54 @@
+/* The canvas's install, offline and update UI (Home, NavRail, Play), in the theme tokens. */
+
+.chip { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent-text); font-weight: 600; white-space: nowrap; }
+.md { height: 26px; padding: 0 10px; font-size: 12px; }
+.sm { height: 24px; padding: 0 8px; font-size: 11px; gap: 5px; }
+/* Play's phone header (the canvas is drawn at 390 px): below 380 px the chip would push the subtitle onto two lines. */
+@media (max-width: 379px) { .sm { display: none; } }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-text); }
+.chipOff { background: var(--surface-2); border: 1px solid var(--line); color: var(--text); }
+
+.rail { width: 60px; display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--accent-text); }
+.railBadge { width: 36px; height: 36px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 12%, transparent); display: flex; align-items: center; justify-content: center; }
+.railText { font-size: 10px; line-height: 12px; font-weight: 600; text-align: center; }
+
+.card { flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 16px; background: var(--surface-1); border: 1px solid var(--line); color: var(--text); }
+.install { padding: 12px 8px 12px 14px; }
+.cardWide { height: 64px; box-sizing: border-box; gap: 14px; padding: 0 16px; }
+.cardWide.install { padding: 0 12px 0 16px; }
+.cardIcon { width: 40px; height: 40px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent-text); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.cardIconPlain { background: var(--surface-2); color: var(--text); }
+.cardText { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.cardTitle { font-size: 14px; line-height: 20px; font-weight: 600; }
+.cardSub { font-size: 12px; line-height: 16px; color: var(--text-2); }
+.cardWide .cardTitle { font-size: 15px; }
+.cardWide .cardSub { font-size: 14px; line-height: 20px; }
+.grow { flex: 1; min-width: 0; }
+
+.primary { height: 36px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--accent); color: var(--on-accent); font: 600 13px var(--font-ui); flex-shrink: 0; position: relative; }
+.cardWide .primary { height: 40px; padding: 0 18px; font-size: 14px; }
+.quiet { height: 40px; padding: 0 14px; border: 0; border-radius: 10px; background: transparent; color: var(--text-2); font: 600 14px var(--font-ui); flex-shrink: 0; position: relative; }
+.close { width: 36px; height: 36px; border: 0; border-radius: 10px; background: transparent; color: var(--text-3); display: flex; align-items: center; justify-content: center; flex-shrink: 0; position: relative; }
+/* 44 px touch areas at the canvas's visual sizes. */
+.primary::before, .quiet::before, .close::before, .toastLater::before, .toastReload::before { content: ""; position: absolute; top: var(--hit-out); bottom: var(--hit-out); left: var(--hit-out); right: var(--hit-out); }
+
+/* The toast is the inverse of the page: light on the dark theme, dark on the light one. */
+.toast { position: fixed; left: 16px; right: 16px; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 30; background: var(--text); color: var(--bg); border-radius: 16px; padding: 12px 12px 12px 16px; display: flex; align-items: center; gap: 12px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); }
+.toastWide { left: auto; right: 32px; bottom: 32px; width: 420px; box-sizing: border-box; padding: 14px 14px 14px 18px; gap: 14px; box-shadow: 0 20px 48px rgba(0, 0, 0, 0.55); }
+.toastText { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.toastTitle { font-size: 14px; line-height: 18px; font-weight: 600; }
+.toastSub { font-size: 12px; line-height: 16px; opacity: 0.72; }
+.toastWide .toastTitle { font-size: 15px; line-height: 20px; }
+.toastWide .toastSub { font-size: 13px; line-height: 18px; }
+.toastLater { height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: inherit; opacity: 0.72; font: 600 13px var(--font-ui); position: relative; }
+.toastReload { height: 36px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--bg); color: var(--text); font: 600 13px var(--font-ui); position: relative; }
+.toastWide .toastLater, .toastWide .toastReload { height: 38px; font-size: 14px; }
+
+.scrim { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, 0.55); display: flex; align-items: flex-end; justify-content: center; padding: 16px; }
+.dialog { width: 100%; max-width: 420px; box-sizing: border-box; padding: 20px; border-radius: 20px; background: var(--surface-1); border: 1px solid var(--line); color: var(--text); display: flex; flex-direction: column; gap: 14px; }
+.dialog h2 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; }
+.dialog ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 21px; color: var(--text-2); }
+.dialog strong { color: var(--text); font-weight: 600; }
+.dialog .primary { height: 44px; font-size: 15px; }
+
+.saving { margin: 0; font-size: 13px; line-height: 18px; color: var(--text-3); }

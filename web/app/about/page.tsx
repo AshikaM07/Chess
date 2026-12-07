@@ -9,9 +9,7 @@ export const metadata: Metadata = { title: "About · Ply" };
 
 const POINTS = [
     "The engine is compiled to WebAssembly and searches in a background worker on this device.",
-    // The design's "Once installed, Ply works with no connection at all"
-    // becomes true with the PWA (Phase 3, Weeks 12-13); until then:
-    "Installing Ply to play with no connection at all is coming in a later update.",
+    "Once installed, Ply works with no connection at all.",
     "Your games stay in this browser. No account, no tracking.",
 ];
 

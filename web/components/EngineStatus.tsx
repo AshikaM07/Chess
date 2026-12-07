@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { copyText } from "@/lib/share";
 import Icon from "./Icon";
 import Logo from "./Logo";
+import { SavingForOffline } from "./PwaUi";
 import styles from "./EngineStatus.module.css";
 
 /**
@@ -31,6 +32,7 @@ export default function EngineStatus({ state, detail }: { state: "loading" | "er
                     <h1>Getting Ply ready</h1>
                     <p>Starting the engine on this device.</p>
                     <div className={styles.bar} role="progressbar" aria-label="Engine loading" />
+                    <SavingForOffline />
                 </div>
             </div>
         );

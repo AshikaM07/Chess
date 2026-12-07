@@ -3,6 +3,7 @@ import { Inter, JetBrains_Mono } from "next/font/google";
 import type { ReactNode } from "react";
 import { PREFS_BOOT_SCRIPT } from "@/lib/prefs";
 import PrefsApplier from "@/components/PrefsApplier";
+import { PwaBoot } from "@/components/Pwa";
 import "./globals.css";
 
 // Self-hosted at build time (no request to Google from the app), so they
@@ -13,6 +14,10 @@ const mono = JetBrains_Mono({ subsets: ["latin"], weight: ["400", "500", "600"],
 export const metadata: Metadata = {
     title: "Ply",
     description: "Play chess against Ply, an engine that runs on your device.",
+    // iOS: Add to Home Screen uses these (it ignores the manifest's icons);
+    // its icon is app/apple-icon.png (Next's file convention, which keeps the
+    // icon.svg link: setting `icons` here would replace it).
+    appleWebApp: { capable: true, title: "Ply", statusBarStyle: "black-translucent" },
 };
 
 export const viewport: Viewport = {
@@ -33,6 +38,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             </head>
             <body>
                 <PrefsApplier />
+                <PwaBoot />
                 {children}
             </body>
         </html>

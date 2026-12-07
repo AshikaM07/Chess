@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react";
 import Icon, { type IconName } from "./Icon";
 import Logo from "./Logo";
 import styles from "./ui.module.css";
+import { RailOfflineMark } from "./PwaUi";
 
 export type Section = "home" | "play" | "analysis" | "saved" | "settings" | "about";
 
@@ -38,6 +39,8 @@ export function NavRail({ active }: { active: Section }) {
                     {it.label}
                 </Link>
             ))}
+            <span className={styles.railSpacer} />
+            <RailOfflineMark />
         </nav>
     );
 }
