@@ -12,12 +12,14 @@ export interface ThinkingPanelProps {
     compact?: boolean;
     /** Overrides the status text ("Ply is thinking" / "Ply's view"). */
     status?: string;
+    /** The note when there is no search and none running (default "No search yet"). */
+    empty?: string;
 }
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
 /** The thinking panel (design canvas "ThinkingPanel"), full or compact. */
-export default function ThinkingPanel({ view, line, thinking, nowMs, compact = false, status }: ThinkingPanelProps) {
+export default function ThinkingPanel({ view, line, thinking, nowMs, compact = false, status, empty = "No search yet" }: ThinkingPanelProps) {
     const tokens = line ?? view?.pv.slice(0, 8) ?? [];
     let moveIndex = 0;
     const right = thinking ? seconds(nowMs) : view?.depth ? `depth ${view.depth}` : "";
@@ -44,7 +46,7 @@ export default function ThinkingPanel({ view, line, thinking, nowMs, compact = f
                 <span className={styles.score} data-testid="score">
                     {view?.score ? scoreText(view.score) : "…"}
                 </span>
-                <span className={styles.note}>{view?.score ? scoreNote(view.score) : thinking ? "Searching…" : "No search yet"}</span>
+                <span className={styles.note}>{view?.score ? scoreNote(view.score) : thinking ? "Searching…" : empty}</span>
             </div>
 
             <div className={styles.lineBox}>

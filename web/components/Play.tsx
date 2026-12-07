@@ -152,6 +152,9 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     const [copied, setCopied] = useState(false);
     const [timing, setTiming] = useState<Timings>({});
     const [panel, setPanel] = useState<PanelState | null>(null);
+    // The game epoch an Undo made: until your next move the panel says why
+    // it's empty (Ply searches only on its own turn).
+    const [undoneEpoch, setUndoneEpoch] = useState<number | null>(null);
     const [pvSan, setPvSan] = useState<{ key: string; pv: string; san: string[] } | null>(null);
     // A clock game's clocks: the ref is the authority (read in engine
     // callbacks without stale closures), the state is for rendering.
@@ -344,6 +347,14 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         engineRef.current = engine;
     });
 
+    // Undo makes a new epoch (the reducer bumps it); the panel's note follows it.
+    const undo = () => {
+        const g = gameRef.current;
+        if (!canUndo(g)) return;
+        setUndoneEpoch(g.epoch + 1);
+        dispatch({ type: "undo" });
+    };
+
     // Watch for a flag while a clock runs; stop the clocks when the game ends.
     useEffect(() => {
         if (!clock?.running) return;
@@ -516,8 +527,16 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     // The canvas: "Medium · 1.5 s per move" on a phone (the side is in your player bar), with "· You play White" on a desktop.
     const config = wide ? `${settingsText(settings)} · You play ${game.humanSide === "white" ? "White" : "Black"}` : settingsText(settings);
 
+    const undone = undoneEpoch === game.epoch && !shown && humanToMove(game) && !outcome(game);
     const thinkingPanel = (compact: boolean) => (
-        <ThinkingPanel view={view} line={lineTokens} thinking={thinkingNow && !!shown?.thinking} nowMs={shown?.nowMs ?? 0} compact={compact} />
+        <ThinkingPanel
+            view={view}
+            line={lineTokens}
+            thinking={thinkingNow && !!shown?.thinking}
+            nowMs={shown?.nowMs ?? 0}
+            compact={compact}
+            empty={undone ? "Undone. Ply will think after your move." : undefined}
+        />
     );
     const shownPly = viewPly ?? game.moves.length;
     const exportPgn = async () => {
@@ -555,7 +574,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     );
     const controls = [
         // No takebacks in a clock game.
-        { icon: "undo" as const, label: "Undo", onClick: () => dispatch({ type: "undo" }), disabled: !engine || !canUndo(game) || !!settings.clock },
+        { icon: "undo" as const, label: "Undo", onClick: undo, disabled: !engine || !canUndo(game) || !!settings.clock },
         { icon: "flip" as const, label: "Flip", onClick: () => setFlipped((f) => !f) },
         {
             icon: showThinking ? ("eyeoff" as const) : ("eye" as const),
@@ -734,7 +753,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                     game={game}
                     searching={() => engine.searching}
                     move={humanMove}
-                    undo={() => dispatch({ type: "undo" })}
+                    undo={undo}
                     newGame={(strength, moveTimeMs) => start({ side: "white", settings: { strength, moveTimeMs, clock: null } })}
                     setStrength={(strength, moveTimeMs) => setSettings((x) => ({ ...x, strength, moveTimeMs }))}
                 />

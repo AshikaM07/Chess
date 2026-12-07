@@ -259,8 +259,13 @@ describe("Play", () => {
         await userEvent.click(screen.getByRole("button", { name: "Undo" }));
         await settle();
         expect(screen.getByTestId("score").textContent).toBe("…");
-        expect(screen.getByTestId("thinking-panel").textContent).toContain("No search yet");
+        expect(screen.getByTestId("thinking-panel").textContent).toContain("Undone. Ply will think after your move.");
         expect(screen.getByRole("meter").getAttribute("aria-valuetext")).toBe("no evaluation yet");
+        // Your next move: the note goes (Ply is about to search).
+        await userEvent.click(sq("e2"));
+        await userEvent.click(sq("e4"));
+        await settle();
+        expect(screen.getByTestId("thinking-panel").textContent).not.toContain("Undone");
     });
 
     it("a search that ends before the panel's first update still gets its line in SAN", async () => {
