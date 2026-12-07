@@ -5520,9 +5520,12 @@ The phone is the user's (Android 10, Chrome 158, 8 cores).
   move (6b57300). Ply searches only on its own turn.
 
 **Still open:**
-- **The short real-phone check of the Weeks 10–11 build:** portrait and
-  landscape Play, touch areas, Saved, Analysis, Settings. So far: the
-  timing check ran on the phone twice, and Undo was tried.
+- ~~The short real-phone check of the Weeks 10–11 build~~: **done
+  2026-12-07, everything works (the user's report).** Checked: Play in
+  portrait (board full width, control bar pinned, score next to the eval
+  bar), Play in landscape (two columns), the 44 px touch areas, and
+  Saved, Analysis and Settings. Also the timing check (twice) and Undo
+  with its new text.
 - **Not built (the user's decision):** a Settings toggle, "Show Ply's
   view on my turn". It would act as a hint. It is recorded in DESIGN.md
   under "Later ideas", to decide together with "Why?" in Phase 7. The
