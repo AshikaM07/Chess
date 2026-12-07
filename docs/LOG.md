@@ -5554,3 +5554,41 @@ say, for speed and older Androids.
   2023); phones update theirs from the Play Store. So the spike ran three
   Android versions before deciding, on the emulators only.
 - Answering the same question twice was cheap: one CI matrix line.
+
+## 2026-12-07 — Android: the native engine through the bridge (stop point 2)
+
+**What I built:** the engine compiled with the NDK into libply.so
+(arm64-v8a, x86_64, about 1.05 MB each), with a JNI front end
+(engine/src/android_main.cpp) calling the same UCI::handle() as the native
+binary and the WASM build, and a Kotlin bridge (android/, EngineBridge.kt).
+CI runs the bridge's unit tests, then an instrumented test on an Android 14
+x86_64 emulator: bench, then protocol.mjs's checks ported to Kotlin.
+
+**Result (run 47879318538): all green.**
+- bench through the bridge: **exactly 289924 nodes** (5076 ms, 57108 nps on
+  the CI emulator's two shared cores; the run before measured 43103, so this
+  is not a speed figure. Speed gets measured on the phone, median of 5).
+- uci/Hash (32 by default, at most 256), depth 8, promotion, go infinite ->
+  stop 50 times, legalmoves/san/fromsan mid-search, no interleaved lines
+  over 10 searches, isready mid-search, 60 memory-stress cycles (Hash up to
+  256, bench during a search), quit mid-search: all passed.
+
+**The search thread's stack: not changed.** Move lists live on the heap and
+the search stops at kMaxPly = 128, so the default stack is enough. The
+bridge's own engine thread has 8 MB (bench runs on it). Because the search
+thread's start didn't change, no extra native/WASM bench re-check or SPRT
+was needed; the stress run above is the confirmation for Android.
+
+**What went wrong (two failed runs):**
+- Run 47874080883: the emulator never booted: "Not enough space to create
+  userdata partition" (6.0 GB free after the NDK build, 7.4 GB needed). Fix:
+  free the runner's disk first (.NET, GHC, Boost, CodeQL) and a 4 GB data
+  partition.
+- Run 47877362073: bench passed, then go infinite -> stop cycle 26 timed
+  out. The search reached depth 7 in 1 ms from the hash table, so the
+  bestmove arrived before the test started waiting for it. The engine was
+  right; my Kotlin port counted lines after sending instead of before, as
+  protocol.mjs does. Fixed in the test (c47cb00).
+
+**What I learned:** a port of a test has to keep the original's ordering
+rules, not just its checks; a fast engine finds the race.
