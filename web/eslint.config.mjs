@@ -18,5 +18,5 @@ export default defineConfig([
         },
     },
     // Build outputs, and the Emscripten output (ply.js) that is copied in.
-    globalIgnores([".next/**", "out/**", "next-env.d.ts", "public/engine/ply.js"]),
+    globalIgnores([".next/**", "out/**", "out-android/**", "out-web.tmp/**", "next-env.d.ts", "public/engine/ply.js"]),
 ]);

@@ -9,6 +9,8 @@
 // It talks to the worker through `WorkerLike`, so tests can drive it with a
 // fake worker, and Node tests can wrap a worker_threads Worker.
 
+import { isAndroid, NativeWorker } from "./native";
+
 /** The part of a Web Worker this class uses. */
 export interface WorkerLike {
     postMessage(message: string): void;
@@ -428,9 +430,10 @@ export class PlyEngine {
     }
 }
 
-/** Starts the engine in a browser module worker. */
+/** Starts the engine: in a browser module worker, or in the Android app through its bridge (lib/native.ts). */
 export function createPlyEngine(
     workerUrl: string | URL = "/engine/ply-worker.js",
 ): PlyEngine {
+    if (isAndroid()) return new PlyEngine(new NativeWorker());
     return new PlyEngine(new Worker(workerUrl, { type: "module" }));
 }

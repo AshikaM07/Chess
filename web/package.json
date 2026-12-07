@@ -6,7 +6,8 @@
   "description": "Ply in the browser (Phase 3): play chess against Ply, which runs on the device (WebAssembly in a Web Worker).",
   "scripts": {
     "dev": "next dev",
-    "build": "next build && node scripts/segment-files.mjs && node scripts/precache.mjs",
+    "build": "next build && node scripts/segment-files.mjs && node scripts/version-json.mjs && node scripts/precache.mjs",
+    "build:android": "node scripts/build-android.mjs",
     "lint": "eslint .",
     "test": "vitest run",
     "typecheck": "next typegen && tsc --noEmit",

@@ -34,7 +34,7 @@ for (const f of files.filter((f) => f.endsWith(".html"))) {
         if (src) noModule.add(src);
     }
 }
-const app = files.filter((f) => f !== "sw.js" && !f.endsWith(".map") && !noModule.has(f)).sort();
+const app = files.filter((f) => f !== "sw.js" && f !== "version.json" && !f.endsWith(".map") && !noModule.has(f)).sort();
 const hash = createHash("sha256");
 let gz = 0;
 for (const f of app) {

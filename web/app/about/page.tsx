@@ -4,15 +4,22 @@ import AppShell from "@/components/AppShell";
 import Icon from "@/components/Icon";
 import Logo from "@/components/Logo";
 import { InstallRow } from "@/components/PwaUi";
+import { isAndroid } from "@/lib/native";
 import styles from "./about.module.css";
 
 export const metadata: Metadata = { title: "About · Ply" };
 
-const POINTS = [
-    "The engine is compiled to WebAssembly and searches in a background worker on this device.",
-    "Once installed, Ply works with no connection at all.",
-    "Your games stay in this browser. No account, no tracking.",
-];
+const POINTS = isAndroid()
+    ? [
+          "The engine is compiled for this phone and searches in the background, on its own thread.",
+          "Ply works with no connection at all.",
+          "Your games stay in the app. No account, no tracking.",
+      ]
+    : [
+          "The engine is compiled to WebAssembly and searches in a background worker on this device.",
+          "Once installed, Ply works with no connection at all.",
+          "Your games stay in this browser. No account, no tracking.",
+      ];
 
 // Credits and licences (design canvas "About"). Ply itself is not
 // open source (LICENSE at the repository root); third parties keep theirs.

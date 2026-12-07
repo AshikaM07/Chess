@@ -8,6 +8,7 @@ import { clearGames, countGames } from "@/lib/store";
 import AppShell from "./AppShell";
 import Icon, { type IconName } from "./Icon";
 import { InstallRow } from "./PwaUi";
+import { APP_NOTE, isAndroid } from "@/lib/native";
 import PieceView from "./PieceView";
 import Segmented from "./Segmented";
 import styles from "./Settings.module.css";
@@ -135,10 +136,14 @@ export default function Settings() {
                     </div>
                 </section>
 
-                <h2 className={styles.h2}>App</h2>
-                <section className={styles.section}>
-                    <InstallRow />
-                </section>
+                {!isAndroid() && (
+                    <>
+                        <h2 className={styles.h2}>App</h2>
+                        <section className={styles.section}>
+                            <InstallRow />
+                        </section>
+                    </>
+                )}
 
                 <h2 className={styles.h2}>Storage</h2>
                 <section className={styles.section}>
@@ -149,7 +154,8 @@ export default function Settings() {
                         <div className={styles.storageText}>
                             <span className={styles.storageTitle}>Games are saved on this device</span>
                             <span className={styles.storageSub}>
-                                {count === null ? "…" : `${count} saved ${count === 1 ? "game" : "games"}.`} Nothing is uploaded. Clearing your browser data removes them too.
+                                {count === null ? "…" : `${count} saved ${count === 1 ? "game" : "games"}.`} Nothing is uploaded.{" "}
+                                {isAndroid() ? APP_NOTE : "Clearing your browser data removes them too."}
                             </span>
                         </div>
                     </div>

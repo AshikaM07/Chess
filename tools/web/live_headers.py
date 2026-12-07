@@ -6,6 +6,7 @@ needs to start and what the caching plan says, as the server really sends it.
 A preview behind Vercel Authentication needs VERCEL_AUTOMATION_BYPASS_SECRET
 in the environment. Exits 1 with every failure listed.
 """
+import json
 import os
 import re
 import sys
@@ -60,6 +61,17 @@ expect("ply.wasm is application/wasm", (h.get("Content-Type") or "").startswith(
 expect("ply.wasm is compressed", h.get("Content-Encoding") in ("br", "gzip"), h.get("Content-Encoding"))
 _, h, _ = get("/manifest.webmanifest")
 expect("manifest is application/manifest+json", (h.get("Content-Type") or "").startswith("application/manifest+json"), h.get("Content-Type"))
+
+# The Android app's version check reads this once a day (DESIGN.md).
+status, h, body = get("/version.json", plain=True)
+try:
+    v = json.loads(body)
+except ValueError:
+    v = {}
+expect("/version.json is 200", status == 200, status)
+expect("/version.json has version, commit and a commit count", isinstance(v.get("version"), str) and isinstance(v.get("commit"), str) and isinstance(v.get("commits"), int) and v["commits"] > 1, v)
+cc = h.get("Cache-Control", "")
+expect("/version.json revalidated on every load", "max-age=0" in cc or "no-cache" in cc, cc)
 
 status, h, _ = get("/play")
 expect("/play redirects to /play/", status in (301, 308) and h.get("Location") in ("/play/", BASE + "/play/"), f"{status} {h.get('Location')}")

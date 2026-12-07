@@ -12,7 +12,7 @@ import AppShell, { useWide } from "./AppShell";
 import Icon, { type IconName } from "./Icon";
 import Logo from "./Logo";
 import MiniBoard from "./MiniBoard";
-import { InstallCard, OfflineCard, OfflineChip, UpdateToast } from "./PwaUi";
+import { AppUpdateNote, InstallCard, OfflineCard, OfflineChip, UpdateToast } from "./PwaUi";
 import Segmented from "./Segmented";
 import styles from "./Home.module.css";
 import ui from "./ui.module.css";
@@ -174,6 +174,7 @@ export default function Home() {
                     {newGame}
                 </main>
                 <UpdateToast wide />
+                <AppUpdateNote wide />
             </AppShell>
         );
     }
@@ -197,6 +198,7 @@ export default function Home() {
             {newGame}
             {links}
             <UpdateToast wide={false} />
+            <AppUpdateNote wide={false} />
         </main>
     );
 }

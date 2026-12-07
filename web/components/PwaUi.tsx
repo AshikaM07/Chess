@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { getServerUpdate, getUpdate, isAndroid, subscribeUpdate } from "@/lib/native";
 import { applyUpdate, promptInstall } from "@/lib/pwa";
 import Icon from "./Icon";
 import { usePwa } from "./Pwa";
@@ -143,6 +144,7 @@ export function InstallCard({ wide }: { wide: boolean }) {
 export function InstallRow() {
     const pwa = usePwa();
     const [howTo, setHowTo] = useState(false);
+    if (isAndroid()) return null; // already an app
     const title = pwa.installed ? "Installed on this device" : "Install Ply as an app";
     const sub = pwa.installed
         ? "Ply opens from your home screen or app list, and plays with no connection."
@@ -217,6 +219,33 @@ export function UpdateToast({ wide }: { wide: boolean }) {
             </button>
             <button type="button" className={styles.toastReload} onClick={applyUpdate}>
                 Reload
+            </button>
+        </div>
+    );
+}
+
+/** The newer version's name once the Android app's version check found one; else null. */
+export function useAppUpdate(): string | null {
+    return useSyncExternalStore(subscribeUpdate, getUpdate, getServerUpdate);
+}
+
+/**
+ * The Android app's update note (Home): text only, no download (DESIGN.md,
+ * "Version check"; there is no public APK page).
+ */
+export function AppUpdateNote({ wide }: { wide: boolean }) {
+    const update = useAppUpdate();
+    const [later, setLater] = useState(false);
+    if (!update || later) return null;
+    return (
+        <div className={`${styles.toast} ${wide ? styles.toastWide : ""}`} role="status">
+            <Icon name="refresh" size={wide ? 22 : 20} />
+            <div className={styles.toastText}>
+                <span className={styles.toastTitle}>A newer Ply is available.</span>
+                <span className={styles.toastSub}>Ask for the new version.</span>
+            </div>
+            <button type="button" className={styles.toastLater} onClick={() => setLater(true)}>
+                Later
             </button>
         </div>
     );

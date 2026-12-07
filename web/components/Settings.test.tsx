@@ -3,7 +3,7 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadPrefs } from "@/lib/prefs";
 import { countGames, resetStoreForTests, saveGame } from "@/lib/store";
 import Settings from "./Settings";
@@ -16,7 +16,10 @@ beforeEach(() => {
     localStorage.clear();
     delete document.documentElement.dataset.theme;
 });
-afterEach(cleanup);
+afterEach(() => {
+    cleanup();
+    vi.unstubAllEnvs();
+});
 
 describe("Settings", () => {
     it("theme, board colours, coordinates, dots and default strength: applied at once and kept", async () => {
@@ -53,5 +56,21 @@ describe("Settings", () => {
         await settle();
         expect(await countGames()).toBe(0);
         expect(screen.getByText(/0 saved games\./)).toBeTruthy();
+    });
+
+    it("in the Android app: the uninstall note, and no install section", async () => {
+        vi.stubEnv("NEXT_PUBLIC_PLY_TARGET", "android");
+        render(<Settings />);
+        await settle();
+        expect(screen.getByText(/Saved games are stored in the app\. Export them before uninstalling\./)).toBeTruthy();
+        expect(screen.queryByText(/Clearing your browser data/)).toBeNull();
+        expect(screen.queryByRole("heading", { name: "App" })).toBeNull();
+    });
+
+    it("in a browser: the browser-data note and the install section", async () => {
+        render(<Settings />);
+        await settle();
+        expect(screen.getByText(/Clearing your browser data removes them too\./)).toBeTruthy();
+        expect(screen.getByRole("heading", { name: "App" })).toBeTruthy();
     });
 });

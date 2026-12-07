@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { downloadText } from "@/lib/share";
+import { APP_NOTE, isAndroid } from "@/lib/native";
 import { deleteGame, listGames, type SavedGame } from "@/lib/store";
 import AppShell from "./AppShell";
 import Icon from "./Icon";
@@ -157,7 +158,7 @@ export default function Saved() {
                         )}
                         <div className={styles.footer}>
                             <Icon name="check" size={14} />
-                            Saved on this device only
+                            {isAndroid() ? APP_NOTE : "Saved on this device only"}
                         </div>
                     </>
                 )}

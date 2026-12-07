@@ -1,6 +1,6 @@
 """Serve the web app's static export (web/out) with cross-origin isolation.
 
-    cd web && npm run build && cd .. && python tools/web/serve_export.py [port] [--local]
+    cd web && npm run build && cd .. && python tools/web/serve_export.py [port] [--local] [--android]
 
 --local binds 127.0.0.1 only (the Playwright tests use it), so nothing on
 the network can reach the server.
@@ -25,7 +25,11 @@ import os
 import socket
 import sys
 
-OUT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "web", "out"))
+# --android: the Android app's web content (web/out-android, npm run
+# build:android) instead, for its browser tests with a fake bridge. Still
+# only build output.
+ANDROID = "--android" in sys.argv[1:]
+OUT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "web", "out-android" if ANDROID else "out"))
 COMPRESS = {".html", ".js", ".css", ".txt", ".json", ".svg", ".wasm", ".webmanifest", ".map"}
 _gz = {}  # path -> (mtime, gzipped bytes)
 LOG = os.environ.get("PLY_SERVE_LOG")
@@ -52,8 +56,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().__init__(*args, directory=OUT, **kwargs)
 
     def end_headers(self):
-        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
-        self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+        if not ANDROID:  # the app's page isn't isolated (it can't be in a WebView), and needn't be
+            self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+            self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
         self.send_header("Cache-Control", "public, max-age=0, must-revalidate")
         super().end_headers()
 
@@ -101,10 +106,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 def main():
-    args = [a for a in sys.argv[1:] if a != "--local"]
+    args = [a for a in sys.argv[1:] if a not in ("--local", "--android")]
     local = "--local" in sys.argv[1:]
     port = int(args[0]) if args else 8000
-    if not os.path.exists(os.path.join(OUT, "index.html")) or not os.path.exists(os.path.join(OUT, "engine", "ply.wasm")):
+    if ANDROID and not os.path.exists(os.path.join(OUT, "index.html")):
+        sys.exit(f"no Android export in {OUT}: npm run build:android, in web/")
+    if not ANDROID and (not os.path.exists(os.path.join(OUT, "index.html")) or not os.path.exists(os.path.join(OUT, "engine", "ply.wasm"))):
         sys.exit(f"no export with the engine in {OUT}: npm run engine:fetch, then npm run build, in web/")
     try:
         ip = socket.gethostbyname(socket.gethostname())

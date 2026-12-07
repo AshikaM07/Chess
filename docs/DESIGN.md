@@ -2977,6 +2977,36 @@ A hidden page, /bench/, in both builds runs bench and shows nodes, ms and
 nodes/s: Chrome on the live site gives the WASM numbers, the app the
 native ones.
 
+**The page's side (web/lib/native.ts).** One WebMessageListener object,
+window.PlyNative; every message is a string whose first word says what it
+is:
+
+| Direction | Message | Meaning |
+|---|---|---|
+| page → app | `uci <command>` | one UCI line for the engine |
+| page → app | `save <id> <json>` | Save as: `{"name","type","text"}` |
+| page → app | `hello` | the page is listening (once per page load) |
+| app → page | `uci <line>` | one line of engine output, in order |
+| app → page | `engine-error <text>` | libply.so didn't load: the engine error screen |
+| app → page | `saved <id> ok\|cancelled\|failed` | Save as finished |
+| app → page | `update <versionName>` | the version check found a newer Ply |
+
+NativeWorker gives ply-engine.ts the Worker interface it already uses, so
+Play, Analysis and /bench/ don't change. One decision found while writing
+it: Play and Analysis call quit() when they close, and the app's engine
+outlives every page, so the page sends `stop` instead of `quit` (forwarding
+it would end the engine for the next page). A new page's `uci` comes after
+any earlier page's last replies, so their stray lines arrive before
+`uciok` and are dropped.
+
+version.json (the site only, not the app): `{"version": "0.3.0", "commit":
+"abc1234", "commits": 412}`, written after `next build`; "commits" is the
+same commit count CI gives the app as versionCode, so the app compares two
+integers. Revalidated on every load (vercel.json). The app's export
+(`npm run build:android`, web/out-android) leaves out sw.js, the WASM
+engine and version.json; it keeps the manifest, which Next links from every
+page.
+
 The search thread's stack: Android gives a new thread about 1 MB (WASM
 gets 2 MB, set explicitly; desktop Linux 8 MB). If the search needs more,
 the search thread is started with an explicit 8 MB stack, in every build

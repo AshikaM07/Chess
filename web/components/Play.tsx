@@ -29,6 +29,7 @@ import { loadCurrent, saveCurrent, takeNewGameRequest, type NewGameRequest } fro
 import { loadPrefs } from "@/lib/prefs";
 import AppShell, { NAV_ITEMS } from "./AppShell";
 import { createPlyEngine, type PlyEngine } from "@/lib/ply-engine";
+import { isAndroid } from "@/lib/native";
 import { TIME_CONTROLS, clockGoParams, flagged, newClock, press, startClock, stopClock, type Clock } from "@/lib/clock";
 import { DEFAULT_SETTINGS, depthCap, goParams, settingsText, strengthLabel, type GameSettings } from "@/lib/strength";
 import { addInfo, createThrottle, emptySearch, numberLine, scoreText, speedText, type SearchView } from "@/lib/thinking";
@@ -182,7 +183,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         updateClock((x) => x && press(x, now));
         return true;
     }, [updateClock]);
-    const isolated = useSyncExternalStore(noSubscribe, () => self.crossOriginIsolated, () => null);
+    const isolated = useSyncExternalStore(noSubscribe, () => isAndroid() || self.crossOriginIsolated, () => null);
     const showThinking = useSyncExternalStore(subscribeShow, readShow, () => true);
     const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia?.(WIDE).matches ?? false, () => false);
     // /play/?timing: the hidden legal-moves timing check (TimingCheck).

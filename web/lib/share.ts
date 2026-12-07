@@ -1,8 +1,13 @@
 // Getting text off the device: a download or the clipboard. Small and
 // without PGN code, so any page can use it (DESIGN.md, Weeks 10-11 cuts).
+import { isAndroid, nativeSave } from "./native";
 
-/** Saves `text` as a file through the browser's download. */
+/** Saves `text` as a file: the browser's download, or Android's Save as in the app. */
 export function downloadText(text: string, fileName: string, type = "application/x-chess-pgn"): void {
+    if (isAndroid()) {
+        void nativeSave(text, fileName, type);
+        return;
+    }
     const url = URL.createObjectURL(new Blob([text], { type }));
     const a = document.createElement("a");
     a.href = url;

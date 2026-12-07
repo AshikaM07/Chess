@@ -15,6 +15,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        # Full history: version.json counts the commits on main (web/scripts/version-json.mjs).
+        with:
+          fetch-depth: 0
 
       # Pinned: emsdk tag 7.0.3 (commit 6f5f24bb), Emscripten 7.0.3
       # (releases-2762556ab2453559dda8ae47fd0649e65afcf424), bundled Node.
@@ -108,6 +111,19 @@ jobs:
           PLY_WEBKIT: "1"
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-webkit
         run: npx playwright test --project=iphone --output=test-results-webkit
+      # The Android app's page (DESIGN.md, "The Android app"): the export
+      # built for the app (web/out-android), with a fake bridge in front of
+      # the WASM engine in Node. The app itself is tested in the android job.
+      - name: The Android app's page (fake bridge)
+        if: ${{ !cancelled() }}
+        working-directory: web
+        env:
+          PLY_ANDROID: "1"
+          NEXT_TELEMETRY_DISABLED: "1"
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-android
+        run: |
+          npm run build:android
+          npx playwright test --project=android --output=test-results-android
       # Lighthouse, mobile preset with simulated throttling, 3 runs per page;
       # fails if a median is over its budget (budgets.json).
       - name: Lighthouse (budgets)
@@ -131,6 +147,8 @@ jobs:
             web/test-results
             web/test-results-webkit
             web/playwright-report-webkit
+            web/test-results-android
+            web/playwright-report-android
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
@@ -145,6 +163,13 @@ jobs:
         with:
           name: web-out
           path: web/out
+          retention-days: 3
+          if-no-files-found: error
+      # The Android app's web content, for the APK (the android job, later).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-out-android
+          path: web/out-android
           retention-days: 3
           if-no-files-found: error
 

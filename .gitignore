@@ -29,6 +29,8 @@ web/node_modules/
 # Next.js build output
 web/.next/
 web/out/
+web/out-android/
+web/out-web.tmp/
 web/next-env.d.ts
 web/*.tsbuildinfo
 
