@@ -10,14 +10,30 @@ bot/config.yml (the Lichess token). Binds 0.0.0.0 so a phone on the same
 network can open http://<laptop IP>:<port>/ (default 8000: the origin the
 phone's chrome://flags/#unsafely-treat-insecure-origin-as-secure entry
 already trusts, see tools/wasm/serve.py). Sends COOP/COEP like Vercel will
-(Weeks 12-13), which the engine's threads need.
+(Weeks 12-13), which the engine's threads need, and gzips text, scripts and
+ply.wasm like Vercel does: Lighthouse simulates a slow phone network from the
+bytes actually sent, so an uncompressed test server made pages look up to
+three times slower to download than they will be.
 """
+import gzip
 import http.server
+import io
 import os
 import socket
 import sys
 
 OUT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "web", "out"))
+COMPRESS = {".html", ".js", ".css", ".txt", ".json", ".svg", ".wasm", ".webmanifest", ".map"}
+_gz = {}  # path -> (mtime, gzipped bytes)
+
+
+def gzipped(path):
+    mtime = os.path.getmtime(path)
+    hit = _gz.get(path)
+    if not hit or hit[0] != mtime:
+        with open(path, "rb") as f:
+            hit = _gz[path] = (mtime, gzip.compress(f.read(), 6))
+    return hit[1]
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -32,6 +48,25 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
+
+    def send_head(self):
+        if "gzip" not in self.headers.get("Accept-Encoding", ""):
+            return super().send_head()
+        path = self.translate_path(self.path)  # inside OUT; query and fragment dropped
+        if os.path.isdir(path):
+            if not self.path.split("?", 1)[0].split("#", 1)[0].endswith("/"):
+                return super().send_head()  # the redirect to the trailing slash
+            path = os.path.join(path, "index.html")
+        if os.path.splitext(path)[1] not in COMPRESS or not os.path.isfile(path):
+            return super().send_head()
+        data = gzipped(path)
+        self.send_response(200)
+        self.send_header("Content-Type", self.guess_type(path))
+        self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Vary", "Accept-Encoding")
+        self.end_headers()
+        return io.BytesIO(data)
 
     def list_directory(self, path):
         self.send_error(404, "no directory listings")
