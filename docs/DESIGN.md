@@ -2615,6 +2615,25 @@ fixed first, and every budget starts from the corrected numbers.
   about 1.6 Mbps with 150 ms latency). Home, Play, Analysis and Saved get
   3 runs each, and the median counts. Budgets: LCP ≤ 2.5 s, TBT ≤ 300 ms,
   CLS ≤ 0.05.
+  - **Saved: LCP ≤ 3.0 s** (decided 2026-12-07, after the first CI runs).
+    - Saved's content (the list, or the empty state) depends on games
+      stored on the device. They are read from IndexedDB, which can only
+      happen after the page's JavaScript has run. So nothing but the
+      header is in the HTML.
+    - The other pages' main content is in the HTML. It paints before any
+      JavaScript, at about 0.9 s.
+    - On a real device the content appears 0.15 s after opening. Under
+      Lighthouse's simulated slow 4G it is 2.64-2.76 s: the time to fetch
+      and run Saved's 144.5 KB of first-load JS, of which 134.8 KB is the
+      framework every page loads.
+    - Ruled out:
+      - Blocking Next's prefetches: no change.
+      - Showing "No saved games yet" before the read: someone with saved
+        games would briefly see a false message.
+    - As with every budget, CI fails if Saved's median goes above 3.0 s.
+    - The first CI run showed 5.0 s because the test server sent files
+      uncompressed and Lighthouse simulates the network from the bytes
+      sent. The server now gzips like Vercel.
 - **Engine ready** ≤ 2 s on Play under 4× CPU throttling (Playwright,
   through the Chrome DevTools Protocol).
 

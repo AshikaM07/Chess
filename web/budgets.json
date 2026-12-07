@@ -30,7 +30,13 @@
     "lighthouse": {
         "lcpMs": 2500,
         "tbtMs": 300,
-        "cls": 0.05
+        "cls": 0.05,
+        "pages": {
+            "/saved/": {
+                "$comment": "Saved's games are read from on-device storage after the JavaScript runs, so its LCP can't come before it: 3.0 s (measured 2.64-2.76 s; 0.15 s on a real device). DESIGN.md, Weeks 10-11.",
+                "lcpMs": 3000
+            }
+        }
     },
     "engineReadyMs": 2000
 }

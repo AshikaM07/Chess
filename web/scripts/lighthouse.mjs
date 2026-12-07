@@ -2,7 +2,8 @@
 // preset with simulated throttling, Lighthouse's "cheap Android over slow
 // 4G" (a 4x CPU slowdown, about 1.6 Mbps with 150 ms latency). Each page
 // runs RUNS times; the median of each number counts. With --check, exits 1
-// if a median is over its budget in budgets.json (lighthouse.*).
+// if a median is over its budget in budgets.json (lighthouse.*; a page's
+// own limits in lighthouse.pages replace those, for that page only).
 //
 // Needs the export served on BASE (tools/web/serve_export.py, which sends
 // the COOP/COEP headers the engine needs). The browser is started by
@@ -55,7 +56,8 @@ try {
             `${path}: performance ${m.score}, FCP ${Math.round(m.fcpMs)} ms, LCP ${Math.round(m.lcpMs)} ms, TBT ${Math.round(m.tbtMs)} ms, ` +
                 `CLS ${m.cls.toFixed(3)}, Speed Index ${Math.round(m.siMs)} ms, transferred ${m.transferKB.toFixed(1)} KB (median of ${RUNS}; scores ${runs.map((x) => x.score).join(", ")})`,
         );
-        for (const [key, limit] of Object.entries(budgets)) {
+        const { pages: perPage = {}, ...shared } = budgets;
+        for (const [key, limit] of Object.entries({ ...shared, ...(perPage[path] ?? {}) })) {
             if (m[key] !== undefined && m[key] > limit) over.push(`${path} ${key}: ${Math.round(m[key] * 1000) / 1000} is over its budget of ${limit}`);
         }
     }
