@@ -161,6 +161,7 @@ jobs:
       group: deploy-${{ github.event_name == 'push' && 'production' || github.head_ref }}
     env:
       TARGET: ${{ github.event_name == 'push' && 'production' || 'preview' }}
+      PROD_URL: https://ply-chess-engine.vercel.app
       VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
       VERCEL_TELEMETRY_DISABLED: "1"
@@ -189,3 +190,53 @@ jobs:
           url=$(vercel deploy --prebuilt $prod --token="$VERCEL_TOKEN")
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "Deployed ($TARGET): $url" >> "$GITHUB_STEP_SUMMARY"
+
+      # After the deploy, the site as Vercel really serves it: production on
+      # its public address, a preview on its own (through the automation
+      # bypass). Headers, then the smoke tests, installability and offline
+      # (Chromium, phone and desktop sizes; a whole offline game at the
+      # desktop size), then Lighthouse's budgets (production only).
+      - name: Live site address
+        id: live
+        if: ${{ steps.deploy.outputs.url != '' }}
+        run: |
+          if [ "$TARGET" = production ]; then base="$PROD_URL"; else base="${{ steps.deploy.outputs.url }}"; fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "Checked: $base" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@v4
+        if: ${{ steps.live.outputs.base != '' }}
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Live headers
+        if: ${{ steps.live.outputs.base != '' }}
+        env:
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: python3 tools/web/live_headers.py "${{ steps.live.outputs.base }}"
+      - name: Live browser tests
+        if: ${{ steps.live.outputs.base != '' }}
+        working-directory: web
+        env:
+          PLY_BASE_URL: ${{ steps.live.outputs.base }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-live
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npx playwright test smoke.e2e.ts pwa.e2e.ts --project=phone --project=desktop --output=test-results-live
+      - name: Live Lighthouse (budgets)
+        if: ${{ steps.live.outputs.base != '' && env.TARGET == 'production' }}
+        working-directory: web
+        env:
+          BASE: ${{ steps.live.outputs.base }}
+        run: npm run lighthouse -- --check
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.live.outputs.base != '' }}
+        with:
+          name: live-checks
+          path: |
+            web/playwright-report-live
+            web/test-results-live
+            web/lighthouse-summary.json
+          if-no-files-found: ignore

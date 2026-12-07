@@ -15,6 +15,10 @@ const PORT = 8123;
 // After a deploy (DESIGN.md Weeks 12-13): PLY_BASE_URL=https://... runs the
 // tests against the live site instead of the local export.
 const LIVE = process.env.PLY_BASE_URL;
+// Previews sit behind Vercel Authentication: CI passes the project's
+// automation bypass, which also sets a cookie, so the service worker's own
+// requests get through too.
+const BYPASS = LIVE && process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
 const python = process.platform === "win32" ? "python" : "python3";
 
 export default defineConfig({
@@ -28,6 +32,7 @@ export default defineConfig({
     reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
     use: {
         baseURL: LIVE ?? `http://127.0.0.1:${PORT}`,
+        extraHTTPHeaders: BYPASS ? { "x-vercel-protection-bypass": BYPASS, "x-vercel-set-bypass-cookie": "true" } : undefined,
         channel: process.env.CI ? undefined : "msedge",
         screenshot: "only-on-failure",
         trace: "retain-on-failure",

@@ -58,8 +58,8 @@ test("installable: Chrome finds nothing in the way", async ({ baseURL }, testInf
     // A real profile: Chrome never offers to install from an incognito-like
     // one, which every Playwright test context is ("in-incognito").
     const dir = mkdtempSync(join(tmpdir(), "ply-install-"));
-    const { channel, viewport, isMobile, hasTouch, deviceScaleFactor } = testInfo.project.use;
-    const context = await chromium.launchPersistentContext(dir, { channel, viewport, isMobile, hasTouch, deviceScaleFactor, baseURL });
+    const { channel, viewport, isMobile, hasTouch, deviceScaleFactor, extraHTTPHeaders } = testInfo.project.use;
+    const context = await chromium.launchPersistentContext(dir, { channel, viewport, isMobile, hasTouch, deviceScaleFactor, baseURL, extraHTTPHeaders });
     try {
         const page = context.pages()[0] ?? (await context.newPage());
         await installed(page);
