@@ -25,9 +25,15 @@ class NativeEngineProtocolTest {
 
     private fun snapshot(): List<String> = synchronized(lines) { lines.toList() }
 
-    /** Waits until [n] more lines matching [re] have arrived than when called; returns the last. */
-    private fun waitCount(re: Regex, n: Int, ms: Long, what: String): String {
+    /**
+     * Runs [send], then waits until [n] more lines matching [re] have arrived
+     * than before it ran; returns the last. Counted before sending, as
+     * protocol.mjs does: a reply can arrive before a wait begins (it did, run
+     * 47877362073: a stop answered within the millisecond).
+     */
+    private fun expect(re: Regex, n: Int, ms: Long, what: String, send: () -> Unit): String {
         val start = count(re)
+        send()
         val t0 = System.currentTimeMillis()
         while (System.currentTimeMillis() - t0 < ms) {
             if (count(re) - start >= n) return snapshot().last { re.containsMatchIn(it) }
@@ -47,18 +53,17 @@ class NativeEngineProtocolTest {
     fun benchAndProtocol() {
         assertEquals(null, NativeEngine.loadError)
         bridge.start { fail("engine didn't start: $it") }
+        val bestmove = Regex("^bestmove ")
 
         step("uci -> uciok; Hash 32 by default, at most 256") {
-            bridge.send("uci")
-            waitCount(Regex("^uciok$"), 1, 10_000, "uciok")
+            expect(Regex("^uciok$"), 1, 10_000, "uciok") { bridge.send("uci") }
             val hash = snapshot().first { it.startsWith("option name Hash") }
             assertTrue(hash, hash.endsWith("default 32 min 1 max 256"))
         }
 
         step("bench: exactly 289924 nodes") {
             val t0 = System.nanoTime()
-            bridge.send("bench")
-            val line = waitCount(Regex("^Nodes searched"), 1, 300_000, "bench")
+            val line = expect(Regex("^Nodes searched"), 1, 300_000, "bench") { bridge.send("bench") }
             val ms = (System.nanoTime() - t0) / 1e6
             val nodes = line.substringAfter(":").trim().toLong()
             Log.i(TAG, "PLYBENCH nodes $nodes ms ${ms.toLong()} nps ${(nodes / (ms / 1000)).toLong()} abi ${android.os.Build.SUPPORTED_ABIS.first()}")
@@ -66,57 +71,61 @@ class NativeEngineProtocolTest {
         }
 
         step("position + go depth 8 -> legal bestmove") {
-            bridge.send("ucinewgame")
-            bridge.send("position startpos moves e2e4 e7e5 g1f3")
-            bridge.send("go depth 8")
-            val bm = waitCount(Regex("^bestmove "), 1, 30_000, "bestmove")
+            val bm = expect(bestmove, 1, 30_000, "bestmove") {
+                bridge.send("ucinewgame")
+                bridge.send("position startpos moves e2e4 e7e5 g1f3")
+                bridge.send("go depth 8")
+            }
             assertTrue(bm, Regex("^bestmove [a-h][1-8][a-h][1-8][qrbn]?$").matches(bm))
         }
 
         step("promotion: bestmove a7a8q") {
-            bridge.send("position fen 4k3/P7/8/8/8/8/8/4K3 w - - 0 1")
-            bridge.send("go depth 6")
-            assertEquals("bestmove a7a8q", waitCount(Regex("^bestmove "), 1, 10_000, "bestmove"))
+            val bm = expect(bestmove, 1, 10_000, "bestmove") {
+                bridge.send("position fen 4k3/P7/8/8/8/8/8/4K3 w - - 0 1")
+                bridge.send("go depth 6")
+            }
+            assertEquals("bestmove a7a8q", bm)
         }
 
         step("go infinite -> stop, 50 times") {
             for (i in 0 until 50) {
-                bridge.send("position startpos")
-                bridge.send("go infinite")
-                Thread.sleep(20L + (i % 5) * 40L)
-                bridge.send("stop")
-                waitCount(Regex("^bestmove "), 1, 3_000, "bestmove after stop (cycle ${i + 1})")
+                expect(bestmove, 1, 3_000, "bestmove after stop (cycle ${i + 1})") {
+                    bridge.send("position startpos")
+                    bridge.send("go infinite")
+                    Thread.sleep(20L + (i % 5) * 40L) // stop at different points in the search
+                    bridge.send("stop")
+                }
             }
         }
 
-        step("legalmoves and san during a search, before the bestmove") {
-            bridge.send("position startpos moves e2e4 e7e5")
-            val bestBefore = count(Regex("^bestmove "))
-            bridge.send("go infinite")
-            Thread.sleep(100)
-            bridge.send("legalmoves")
-            val lm = waitCount(Regex("^legalmoves "), 1, 1_000, "legalmoves")
-            val want = "legalmoves status ongoing check no fen rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2 moves "
-            assertTrue(lm, lm.startsWith(want) && lm.removePrefix(want).split(" ").size == 29)
-            bridge.send("san g1f3 b8c6 f1b5 a7a6 b5c6 d7c6 e1g1")
-            assertEquals("san Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O", waitCount(Regex("^san( |$)"), 1, 1_000, "san"))
-            bridge.send("fromsan Nf3 Nc6")
-            waitCount(Regex("^fromsan"), 1, 1_000, "fromsan")
-            assertEquals("the search finished before the replies", bestBefore, count(Regex("^bestmove ")))
-            bridge.send("stop")
-            waitCount(Regex("^bestmove "), 1, 3_000, "bestmove")
+        step("legalmoves, san and fromsan during a search, before the bestmove") {
+            expect(bestmove, 1, 5_000, "bestmove") {
+                bridge.send("position startpos moves e2e4 e7e5")
+                val bestBefore = count(bestmove)
+                bridge.send("go infinite")
+                Thread.sleep(100)
+                val lm = expect(Regex("^legalmoves "), 1, 1_000, "legalmoves") { bridge.send("legalmoves") }
+                val want = "legalmoves status ongoing check no fen rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2 moves "
+                assertTrue(lm, lm.startsWith(want) && lm.removePrefix(want).split(" ").size == 29)
+                val san = expect(Regex("^san( |$)"), 1, 1_000, "san") { bridge.send("san g1f3 b8c6 f1b5 a7a6 b5c6 d7c6 e1g1") }
+                assertEquals("san Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O", san)
+                expect(Regex("^fromsan"), 1, 1_000, "fromsan") { bridge.send("fromsan Nf3 Nc6") }
+                assertEquals("the search finished before the replies", bestBefore, count(bestmove))
+                bridge.send("stop")
+            }
         }
 
         step("no interleaved lines: san and legalmoves fired into 10 searches") {
             bridge.send("position startpos moves e2e4 e7e5")
             val first = snapshot().size
             for (round in 0 until 10) {
-                bridge.send("go movetime 150")
-                for (i in 0 until 30) {
-                    bridge.send(if (i % 2 == 1) "legalmoves" else "san g1f3 b8c6 f1b5")
-                    Thread.sleep(3)
+                expect(bestmove, 1, 10_000, "bestmove (round ${round + 1})") {
+                    bridge.send("go movetime 150")
+                    for (i in 0 until 30) {
+                        bridge.send(if (i % 2 == 1) "legalmoves" else "san g1f3 b8c6 f1b5")
+                        Thread.sleep(3)
+                    }
                 }
-                waitCount(Regex("^bestmove "), 1, 10_000, "bestmove (round ${round + 1})")
             }
             Thread.sleep(300)
             val got = snapshot().drop(first)
@@ -130,12 +139,12 @@ class NativeEngineProtocolTest {
         }
 
         step("isready during a search -> readyok") {
-            bridge.send("go infinite")
-            Thread.sleep(50)
-            bridge.send("isready")
-            waitCount(Regex("^readyok$"), 1, 1_000, "readyok")
-            bridge.send("stop")
-            waitCount(Regex("^bestmove "), 1, 3_000, "bestmove")
+            expect(bestmove, 1, 3_000, "bestmove") {
+                bridge.send("go infinite")
+                Thread.sleep(50)
+                expect(Regex("^readyok$"), 1, 1_000, "readyok") { bridge.send("isready") }
+                bridge.send("stop")
+            }
         }
 
         step("memory stress: 60 cycles of Hash changes (up to 256), ucinewgame, searches, bench during a search") {
@@ -145,22 +154,24 @@ class NativeEngineProtocolTest {
                 bridge.send("ucinewgame")
                 bridge.send("position startpos moves e2e4 c7c5")
                 if (i % 10 == 9) {
-                    bridge.send("go infinite")
-                    Thread.sleep(20)
-                    bridge.send("bench")
-                    val nodes = waitCount(Regex("^Nodes searched"), 1, 300_000, "bench (cycle ${i + 1})").substringAfter(":").trim().toLong()
-                    assertEquals("bench during a search", 289924L, nodes)
+                    val line = expect(Regex("^Nodes searched"), 1, 300_000, "bench (cycle ${i + 1})") {
+                        bridge.send("go infinite")
+                        Thread.sleep(20)
+                        bridge.send("bench") // must stop the search first
+                    }
+                    assertEquals("bench during a search", 289924L, line.substringAfter(":").trim().toLong())
                     continue
                 }
-                bridge.send("go infinite")
-                Thread.sleep(10L + (i % 4) * 25L)
-                bridge.send("position startpos")
-                bridge.send("go infinite")
-                bridge.send("stop")
-                waitCount(Regex("^bestmove "), 2, 5_000, "2 bestmoves (cycle ${i + 1})")
+                // Two searches, two bestmoves: the second "go" stops the first.
+                expect(bestmove, 2, 5_000, "2 bestmoves (cycle ${i + 1})") {
+                    bridge.send("go infinite")
+                    Thread.sleep(10L + (i % 4) * 25L)
+                    bridge.send("position startpos") // a burst while the search runs
+                    bridge.send("go infinite")
+                    bridge.send("stop")
+                }
             }
-            bridge.send("isready")
-            waitCount(Regex("^readyok$"), 1, 5_000, "readyok after the stress")
+            expect(Regex("^readyok$"), 1, 5_000, "readyok after the stress") { bridge.send("isready") }
         }
 
         step("quit during a search: both threads end") {
