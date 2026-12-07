@@ -6,14 +6,16 @@
   "description": "Ply in the browser (Phase 3): play chess against Ply, which runs on the device (WebAssembly in a Web Worker).",
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build && node scripts/segment-files.mjs",
     "lint": "eslint .",
     "test": "vitest run",
     "typecheck": "next typegen && tsc --noEmit",
     "engine:fetch": "node scripts/fetch-engine.mjs",
-    "size": "node scripts/size-report.mjs"
+    "size": "node scripts/size-report.mjs",
+    "e2e": "playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.14",
