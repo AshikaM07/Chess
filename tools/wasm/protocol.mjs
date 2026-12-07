@@ -139,6 +139,35 @@ try {
         engine.send("stop");
         await p;
     });
+    // The web app asks for SAN and legal moves while Ply searches. Every reply
+    // must come back whole and separate: once, a reply written while the
+    // search thread was still putting an info line together landed inside
+    // that line, so the page lost it (a move's SAN, or Ply's bestmove).
+    await check("no interleaved lines: san and legalmoves fired into 10 searches", async () => {
+        engine.send("position startpos moves e2e4 e7e5");
+        const first = engine.lines.length;
+        const ROUNDS = 10, PER = 30;
+        for (let round = 0; round < ROUNDS; round++) {
+            const bm = waitCount(/^bestmove /, 1, 10000, "bestmove");
+            engine.send("go movetime 150");
+            for (let i = 0; i < PER; i++) {
+                engine.send(i % 2 ? "legalmoves" : "san g1f3 b8c6 f1b5");
+                await sleep(3);
+            }
+            await bm;
+        }
+        await sleep(300);
+        const lines = engine.lines.slice(first);
+        const legal = "legalmoves status ongoing check no fen rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2 moves ";
+        const INFO = /^info (depth \d+ score (cp|mate) -?\d+ nodes \d+ time \d+ hashfull \d+ pv( [a-h][1-8][a-h][1-8][qrbn]?)+|string tt probes \d+( \w+ \d+)+)$/;
+        const bad = lines.filter((l) => !(l === "san Nf3 Nc6 Bb5" || l.startsWith(legal) || /^bestmove [a-h][1-8][a-h][1-8][qrbn]?$/.test(l) || INFO.test(l)));
+        const sans = lines.filter((l) => l === "san Nf3 Nc6 Bb5").length;
+        const legals = lines.filter((l) => l.startsWith(legal)).length;
+        const bests = lines.filter((l) => l.startsWith("bestmove ")).length;
+        if (bad.length || sans !== (ROUNDS * PER) / 2 || legals !== (ROUNDS * PER) / 2 || bests !== ROUNDS)
+            throw new Error(`san ${sans}/${(ROUNDS * PER) / 2}, legalmoves ${legals}/${(ROUNDS * PER) / 2}, bestmove ${bests}/${ROUNDS}; malformed lines:\n${bad.slice(0, 5).join("\n")}`);
+        console.log(`    ${sans} san, ${legals} legalmoves, ${bests} bestmove: all whole`);
+    });
     await check("isready during a search -> readyok", async () => {
         const r = engine.waitFor(/^readyok$/, 1000, "readyok");
         const p = engine.waitFor(/^bestmove /, 3000, "bestmove");

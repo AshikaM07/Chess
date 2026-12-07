@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <iostream>
+#include <sstream>
 #include "eval.h"
 #include "see.h"
 
@@ -740,6 +741,16 @@ TimeBudget timeBudget(const Limits &limits, Color side) {
 
 namespace {
 
+// One whole line to stdout in a single write. The search thread's lines are
+// built first and written at once: written piece by piece (<< by <<), a
+// reply the main thread writes meanwhile (san, legalmoves: the web app asks
+// for them during searches) could land inside the line ("bestmove san Nf3
+// Nc6 Bb5" then "g1f3"), and the page lost both. Each << holds the stream's
+// lock only for itself; one << of the whole line holds it for the line.
+void writeLine(const std::string &line) {
+    std::cout << line << std::flush;
+}
+
 std::string pvToString(const std::vector<Move> &pv) {
     std::string out;
     for (size_t i = 0; i < pv.size(); i++) {
@@ -823,10 +834,11 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, Transp
 
         auto elapsedMs =
             std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
-        std::cout << "info depth " << depth << " score " << scoreToUCI(bestScore) << " nodes "
-                   << g_nodeCount << " time " << elapsedMs << " hashfull " << tt.hashfull()
-                   << " pv " << pvToString(bestPv) << "\n"
-                   << std::flush;
+        std::ostringstream info;
+        info << "info depth " << depth << " score " << scoreToUCI(bestScore) << " nodes "
+             << g_nodeCount << " time " << elapsedMs << " hashfull " << tt.hashfull() << " pv "
+             << pvToString(bestPv) << "\n";
+        writeLine(info.str());
 
         if (timeUp(start, softMs)) break;
         if (bestPv.empty()) break;  // checkmate/stalemate at the root: nothing to deepen into
@@ -843,15 +855,16 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, Transp
     // text GUIs ignore); it's how the table's behavior in real games gets
     // measured.
     TTStats t = tt.stats;
-    std::cout << "info string tt probes " << t.probes - ttBefore.probes << " hits "
-              << t.hits - ttBefore.hits << " collisions " << t.collisions - ttBefore.collisions
-              << " cutoffs " << t.cutoffs - ttBefore.cutoffs << " stores "
-              << t.stores - ttBefore.stores << " evictions " << t.evictions - ttBefore.evictions
-              << " illegal " << t.hashMoveIllegal - ttBefore.hashMoveIllegal << " hashfull "
-              << tt.hashfull() << "\n";
+    std::ostringstream ttLine;
+    ttLine << "info string tt probes " << t.probes - ttBefore.probes << " hits "
+           << t.hits - ttBefore.hits << " collisions " << t.collisions - ttBefore.collisions
+           << " cutoffs " << t.cutoffs - ttBefore.cutoffs << " stores "
+           << t.stores - ttBefore.stores << " evictions " << t.evictions - ttBefore.evictions
+           << " illegal " << t.hashMoveIllegal - ttBefore.hashMoveIllegal << " hashfull "
+           << tt.hashfull() << "\n";
+    writeLine(ttLine.str());
 
-    std::cout << "bestmove " << (bestPv.empty() ? "0000" : moveToUCI(bestPv.front())) << "\n"
-              << std::flush;
+    writeLine("bestmove " + (bestPv.empty() ? std::string("0000") : moveToUCI(bestPv.front())) + "\n");
     stop.store(true, std::memory_order_relaxed);
 }
 
