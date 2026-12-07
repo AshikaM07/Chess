@@ -9,7 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { START_FEN } from "@/lib/game";
 import { PlyEngine, type WorkerLike } from "@/lib/ply-engine";
 import { listGames, resetStoreForTests } from "@/lib/store";
-import { requestNewGame, type NewGameRequest } from "@/lib/session";
+import { loadCurrent, requestNewGame, type NewGameRequest } from "@/lib/session";
 import { DEFAULT_SETTINGS } from "@/lib/strength";
 
 // Play navigates with Next's router (New -> Home); record where it goes.
@@ -200,10 +200,13 @@ describe("Play", () => {
         await settle();
         await act(async () => first.worker.release());
         await settle();
+        // The save is asynchronous (IndexedDB): wait for it, not a fixed time
+        // (it flaked in CI: the second Play started before it had landed).
+        await waitFor(async () => expect((await loadCurrent())?.game.moves).toEqual(["e2e4", "e7e5"]), { timeout: 3000 });
         cleanup();
         const again = setup();
+        await waitFor(() => expect(again.worker.sent).toContain("position startpos moves e2e4 e7e5"), { timeout: 3000 });
         await settle();
-        expect(again.worker.sent).toContain("position startpos moves e2e4 e7e5");
         expect(again.sq("e5").querySelector("[data-piece]")?.getAttribute("data-piece")).toBe("bP");
         await userEvent.click(screen.getByRole("tab", { name: "Moves" }));
         expect(screen.getByTestId("move-list").textContent).toBe("1.e4e5");
