@@ -8,7 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { START_FEN } from "@/lib/game";
 import { PlyEngine, type WorkerLike } from "@/lib/ply-engine";
-import { listGames, resetStoreForTests } from "@/lib/store";
+import { deleteGame, listGames, resetStoreForTests } from "@/lib/store";
 import { loadCurrent, requestNewGame, type NewGameRequest } from "@/lib/session";
 import { DEFAULT_SETTINGS } from "@/lib/strength";
 
@@ -487,6 +487,45 @@ describe("Play", () => {
         expect(pushed).toEqual([`/analysis/#game=${games[0]!.id}`]);
         expect(games[0]).toMatchObject({ result: "1-0", reason: "checkmate", yours: "win", strength: "Medium", plies: 1 });
         expect(games[0]!.pgn).toContain("1. e4 1-0");
+    });
+
+    // Play keeps the last game for Home's "Continue game", ended or not, and
+    // reopens it. Once, each reopening saved an ended game again: a game
+    // deleted from Saved came back, and one that wasn't got a copy.
+    const finishAndReopen = async (between: () => Promise<void>) => {
+        const positions = script({ "position startpos moves e2e4": { status: "checkmate", check: true, fen: AFTER_E4, moves: [] } });
+        const first = setup(positions);
+        await settle();
+        await userEvent.click(first.sq("e2"));
+        await userEvent.click(first.sq("e4"));
+        await waitFor(async () => expect((await loadCurrent())?.savedId).toBeTruthy(), { timeout: 3000 });
+        cleanup();
+        await between();
+        const again = setup(positions);
+        await waitFor(() => expect(again.worker.sent).toContain("position startpos moves e2e4"), { timeout: 3000 });
+        await settle();
+        await act(async () => {
+            await new Promise((r) => setTimeout(r, 50));
+        });
+    };
+
+    it("a game deleted from Saved stays deleted when Play reopens it", async () => {
+        await finishAndReopen(async () => {
+            const [g] = await listGames();
+            await deleteGame(g!.id);
+        });
+        expect(await listGames()).toEqual([]);
+        // Its window is back, without Analyse (nothing to analyse).
+        expect(screen.getByRole("dialog", { name: "Checkmate." })).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Analyse" })).toBeNull();
+    });
+
+    it("a finished game reopened in Play isn't saved twice, and Analyse still opens it", async () => {
+        await finishAndReopen(async () => {});
+        const games = await listGames();
+        expect(games.length).toBe(1);
+        await userEvent.click(await screen.findByRole("button", { name: "Analyse" }));
+        expect(pushed).toEqual([`/analysis/#game=${games[0]!.id}`]);
     });
 
     it("the modal closes and the result stays; resignation and time have their own words", async () => {

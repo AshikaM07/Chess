@@ -24,7 +24,7 @@ import {
 // PGN export and the saved-game record load when first needed (DESIGN.md,
 // Weeks 10-11 cuts): the PGN writer isn't part of Play's first load.
 const loadExport = () => import("@/lib/export");
-import { saveGame } from "@/lib/store";
+import { getGame, saveGame } from "@/lib/store";
 import { loadCurrent, saveCurrent, takeNewGameRequest, type NewGameRequest } from "@/lib/session";
 import { loadPrefs } from "@/lib/prefs";
 import AppShell, { NAV_ITEMS } from "./AppShell";
@@ -410,6 +410,10 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     // (resumed: its moves, the engine's answers, settings, clocks), else a
     // new game at the default strength from Settings.
     const opened = useRef(false);
+    /** Set when Play reopens a game that had already ended (with its saved id, if known). */
+    const restoredEnded = useRef<{ id?: string } | null>(null);
+    /** The finished game's id in Saved games (for Analyse, and kept with the game in progress). */
+    const [savedId, setSavedId] = useState<{ epoch: number; id: string } | null>(null);
     useEffect(() => {
         let live = true;
         (async () => {
@@ -423,6 +427,10 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
             if (!live) return;
             if (current && current.game.moves.length) {
                 opened.current = true;
+                // A game that had already ended was saved when it ended: never
+                // again (deleted from Saved, it stayed deleted; reopened, it
+                // made a copy). Its saved id, kept with it, brings back Analyse.
+                if (outcome(current.game)) restoredEnded.current = { id: current.savedId };
                 setSettings(current.settings);
                 setStartedAt(new Date(current.startedAt));
                 updateClock(() => current.clock);
@@ -445,8 +453,9 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     // starts with would overwrite it).
     useEffect(() => {
         if (!opened.current) return;
-        saveCurrent({ game, settings, startedAt: startedAt.getTime(), clock: clockRef.current }, performance.now()).catch(() => {});
-    }, [game, settings, startedAt, clock]);
+        const id = savedId?.epoch === game.epoch ? savedId.id : undefined;
+        saveCurrent({ game, settings, startedAt: startedAt.getTime(), clock: clockRef.current, savedId: id }, performance.now()).catch(() => {});
+    }, [game, settings, startedAt, clock, savedId]);
 
     // The game-over window, fetched once the engine is ready (after the first
     // load), so it opens at once when a game ends.
@@ -457,9 +466,24 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     // Every finished game is saved on this device (Saved games), once its
     // SAN is all back from the engine.
     const savedEpoch = useRef<number | null>(null);
-    const [savedId, setSavedId] = useState<{ epoch: number; id: string } | null>(null);
     useEffect(() => {
-        if (savedEpoch.current === game.epoch || !outcome(game) || !canExport(game)) return;
+        if (savedEpoch.current === game.epoch || !outcome(game)) return;
+        const restored = restoredEnded.current;
+        if (restored) {
+            // Reopened after it ended: already saved (see the step that reads it).
+            restoredEnded.current = null;
+            savedEpoch.current = game.epoch;
+            const { epoch } = game;
+            if (restored.id) {
+                const id = restored.id;
+                // Analyse only while the game is still in Saved.
+                getGame(id)
+                    .then((g) => g && setSavedId({ epoch, id }))
+                    .catch(() => {});
+            }
+            return;
+        }
+        if (!canExport(game)) return;
         savedEpoch.current = game.epoch;
         const { epoch } = game;
         loadExport()

@@ -13,6 +13,8 @@ export interface CurrentGame {
     startedAt: number;
     /** A clock game's clocks, stopped (time left for each side). */
     clock: Clock | null;
+    /** Once the game has ended and is in Saved games: its id there. */
+    savedId?: string;
 }
 
 export interface NewGameRequest {
