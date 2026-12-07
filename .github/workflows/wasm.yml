@@ -156,6 +156,11 @@ jobs:
   android-spike:
     needs: wasm
     runs-on: ubuntu-latest
+    # Three Android versions, each with its own system WebView (14 shipped 113).
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [34, 35, 36]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -177,6 +182,7 @@ jobs:
       - name: Build the spike APK
         run: gradle -p android-spike assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
+        if: ${{ matrix.api-level == 34 }}
         with:
           name: ply-webview-spike-apk
           path: android-spike/app/build/outputs/apk/debug/app-debug.apk
@@ -186,10 +192,10 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Run the spike on an emulator (Android 14, Google APIs)
+      - name: Run the spike on an emulator (API ${{ matrix.api-level }}, Google APIs)
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api-level }}
           target: google_apis
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
