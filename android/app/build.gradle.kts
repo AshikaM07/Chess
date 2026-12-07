@@ -32,6 +32,18 @@ android {
         }
     }
 
+    buildTypes {
+        getByName("debug") {
+            // The stack probe (engine/CMakeLists.txt): tests only, never in
+            // the release APK.
+            externalNativeBuild {
+                cmake {
+                    arguments += "-DPLY_STACK_PROBE=ON"
+                }
+            }
+        }
+    }
+
     externalNativeBuild {
         cmake {
             // The repository's CMake project: its Android branch builds

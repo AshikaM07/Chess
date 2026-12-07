@@ -8,11 +8,18 @@ cd android
 adb logcat -c
 ./gradlew --no-daemon connectedDebugAndroidTest
 status=$?
+cd ..
+bash tools/android/stack_frames.sh | tee stack-frames.txt
+cd android
 adb logcat -d -s PlyEngineTest:I | sed 's/^.*PlyEngineTest: //' | tee ../engine-test.txt
 {
     echo "### Native engine on the emulator"
     echo '```'
-    grep -E "PLYBENCH|PROTOCOL OK|^ok " ../engine-test.txt
+    grep -E "PLYBENCH|PLYSTACK|PROTOCOL OK|^ok " ../engine-test.txt
+    echo '```'
+    echo "### Frame sizes (bytes, -fstack-usage)"
+    echo '```'
+    cat ../stack-frames.txt
     echo '```'
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 exit $status

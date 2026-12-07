@@ -8,8 +8,77 @@
 #include "eval.h"
 #include "see.h"
 
+#ifdef PLY_STACK_PROBE
+#include <pthread.h>
+#include <cstdint>
+#endif
+
 namespace Search {
 namespace {
+
+#ifdef PLY_STACK_PROBE
+// Debug builds of the Android app only (CMake option PLY_STACK_PROBE, DESIGN.md
+// "The search thread's stack"): how much of the search thread's stack a search
+// really used. Before the search, the thread's unused stack (below this frame,
+// above the guard page) is filled with a pattern; after it, the lowest word no
+// longer holding the pattern is the deepest the stack went.
+namespace StackProbe {
+constexpr std::uint64_t kPattern = 0x5A17C0DE5A17C0DEull;
+thread_local int t_maxPly = 0;
+
+struct Region {
+    char *base = nullptr;  // lowest address of the stack (the guard is above it)
+    char *top = nullptr;   // highest address
+    std::size_t guard = 0;
+    volatile std::uint64_t *lo = nullptr, *hi = nullptr;  // the painted words
+    bool ok = false;
+};
+
+__attribute__((noinline)) Region paint() {
+    Region r;
+    t_maxPly = 0;
+    pthread_attr_t attr;
+    if (pthread_getattr_np(pthread_self(), &attr) != 0) return r;
+    void *addr = nullptr;
+    std::size_t size = 0, guard = 0;
+    pthread_attr_getstack(&attr, &addr, &size);
+    pthread_attr_getguardsize(&attr, &guard);
+    pthread_attr_destroy(&attr);
+    char here = 0;
+    r.base = static_cast<char *>(addr);
+    r.top = r.base + size;
+    r.guard = guard;
+    // 16 KB clear of the guard and of this function's own callees.
+    char *from = r.base + guard + 16 * 1024;
+    char *to = &here - 16 * 1024;
+    if (to <= from) return r;
+    r.lo = reinterpret_cast<volatile std::uint64_t *>((reinterpret_cast<std::uintptr_t>(from) + 7) & ~std::uintptr_t{7});
+    r.hi = reinterpret_cast<volatile std::uint64_t *>(reinterpret_cast<std::uintptr_t>(to) & ~std::uintptr_t{7});
+    for (volatile std::uint64_t *p = r.lo; p < r.hi; ++p) *p = kPattern;
+    r.ok = true;
+    return r;
+}
+
+// "info string stack size S used U headroom H think T maxply P" (bytes; T is
+// how deep think()'s own frame sits, so (U - T) / P is the cost of one ply).
+std::string report(const Region &r, const char *thinkFrame) {
+    if (!r.ok) return "info string stack probe unavailable\n";
+    volatile std::uint64_t *p = r.lo;
+    while (p < r.hi && *p == kPattern) ++p;
+    const char *lowest = reinterpret_cast<const char *>(const_cast<std::uint64_t *>(p));
+    std::ostringstream o;
+    o << "info string stack size " << (r.top - r.base) << " guard " << r.guard << " used "
+      << (r.top - lowest) << " headroom " << (lowest - (r.base + r.guard)) << " think "
+      << (r.top - thinkFrame) << " maxply " << t_maxPly
+      << (p == r.lo ? " reached-unpainted" : "") << "\n";
+    return o.str();
+}
+}  // namespace StackProbe
+#define PLY_PROBE_PLY(ply) \
+    do { if ((ply) > StackProbe::t_maxPly) StackProbe::t_maxPly = (ply); } while (0)
+#else
+#define PLY_PROBE_PLY(ply) do {} while (0)
+#endif
 
 using Clock = std::chrono::steady_clock;
 
@@ -322,6 +391,7 @@ int quiescence(BitBoard &board, int ply, int alpha, int beta, SearchContext &ctx
         return 0;
     }
     ctx.qnodes++;
+    PLY_PROBE_PLY(ply);
 
     std::vector<Move> moves = board.generateLegalMoves();
     bool inCheck = board.inCheck(board.sideToMove());
@@ -388,6 +458,7 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
                   SearchContext &ctx, bool onPv, bool nullAllowed = true) {
     pv.clear();
     if (ply > ctx.stats.maxPly) ctx.stats.maxPly = ply;
+    PLY_PROBE_PLY(ply);
     // A hard limit, as quiescence has: nothing else bounds a main-search
     // line (no repetition detection), and per-ply arrays stop here.
     if (ply >= kMaxPly) return Eval::evaluate(board);
@@ -777,6 +848,10 @@ std::string scoreToUCI(int score) {
 
 void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, TranspositionTable &tt,
            History &history) {
+#ifdef PLY_STACK_PROBE
+    char thinkFrame = 0;
+    const StackProbe::Region probe = StackProbe::paint();
+#endif
     auto start = Clock::now();
     const TimeBudget tb = timeBudget(limits, board.sideToMove());
     // The search itself aborts at the hard limit; the soft limit decides
@@ -863,6 +938,9 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, Transp
            << " illegal " << t.hashMoveIllegal - ttBefore.hashMoveIllegal << " hashfull "
            << tt.hashfull() << "\n";
     writeLine(ttLine.str());
+#ifdef PLY_STACK_PROBE
+    writeLine(StackProbe::report(probe, &thinkFrame));
+#endif
 
     writeLine("bestmove " + (bestPv.empty() ? std::string("0000") : moveToUCI(bestPv.front())) + "\n");
     stop.store(true, std::memory_order_relaxed);

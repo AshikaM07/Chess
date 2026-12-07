@@ -130,7 +130,7 @@ class NativeEngineProtocolTest {
             Thread.sleep(300)
             val got = snapshot().drop(first)
             val legal = "legalmoves status ongoing check no fen rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2 moves "
-            val info = Regex("^info (depth \\d+ score (cp|mate) -?\\d+ nodes \\d+ time \\d+ hashfull \\d+ pv( [a-h][1-8][a-h][1-8][qrbn]?)+|string tt probes \\d+( \\w+ \\d+)+)$")
+            val info = Regex("^info (depth \\d+ score (cp|mate) -?\\d+ nodes \\d+ time \\d+ hashfull \\d+ pv( [a-h][1-8][a-h][1-8][qrbn]?)+|string tt probes \\d+( \\w+ \\d+)+|string stack( \\w+ \\d+)+( reached-unpainted)?)$")
             val bad = got.filterNot { it == "san Nf3 Nc6 Bb5" || it.startsWith(legal) || Regex("^bestmove [a-h][1-8][a-h][1-8][qrbn]?$").matches(it) || info.matches(it) }
             assertTrue("malformed lines: ${bad.take(5)}", bad.isEmpty())
             assertEquals(150, got.count { it == "san Nf3 Nc6 Bb5" })
@@ -174,6 +174,34 @@ class NativeEngineProtocolTest {
             expect(Regex("^readyok$"), 1, 5_000, "readyok after the stress") { bridge.send("isready") }
         }
 
+        // The search thread's stack (DESIGN.md, "The search thread's stack"):
+        // the debug APK's engine reports how much of it each search used.
+        // Long searches on sharp positions: checks, captures, deep endgames.
+        step("stack: long searches on sharp positions, headroom at least the stack used") {
+            val positions = listOf(
+                "kiwipete" to "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+                "wac001" to "2rr3k/pp3pp1/1nnqbN1p/3pN3/2pP4/2P3Q1/PPB4P/R4RK1 w - - 0 1",
+                "queens-open-kings" to "k7/8/8/3q4/8/8/3Q4/7K w - - 0 1",
+                "rook-endgame-checks" to "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+                "fine70" to "8/k7/3p4/p2P1p2/P2P1P2/8/8/K7 w - - 0 1",
+            )
+            val probe = Regex("^info string stack size (\\d+) guard (\\d+) used (\\d+) headroom (\\d+) think (\\d+) maxply (\\d+)( reached-unpainted)?$")
+            for ((name, fen) in positions) {
+                expect(bestmove, 1, 10_000, "bestmove ($name)") {
+                    bridge.send("ucinewgame")
+                    bridge.send("position fen $fen")
+                    bridge.send("go infinite")
+                    Thread.sleep(SEARCH_MS)
+                    bridge.send("stop")
+                }
+                val line = snapshot().last { probe.matches(it) }
+                val (size, guard, used, headroom, think, maxPly) = probe.matchEntire(line)!!.destructured
+                Log.i(TAG, "PLYSTACK $name size $size guard $guard used $used headroom $headroom think $think maxply $maxPly abi ${android.os.Build.SUPPORTED_ABIS.first()}")
+                assertFalse("the search went below the painted stack: $line", line.endsWith("reached-unpainted"))
+                assertTrue("headroom under the stack used (less than 2x): $line", headroom.toLong() >= used.toLong())
+            }
+        }
+
         step("quit during a search: both threads end") {
             bridge.send("go infinite")
             Thread.sleep(100)
@@ -186,5 +214,6 @@ class NativeEngineProtocolTest {
 
     companion object {
         const val TAG = "PlyEngineTest"
+        const val SEARCH_MS = 40_000L
     }
 }

@@ -2983,6 +2983,36 @@ the search thread is started with an explicit 8 MB stack, in every build
 (no fork); then native and WASM bench must still be exactly 289924 and
 the protocol stress tests pass (the search itself unchanged: no SPRT).
 
+**Measuring it (the user's check after stop point 2).** Bench passing
+shows nothing about the worst case, so it is measured two ways, in the
+debug APK only (CMake option PLY_STACK_PROBE; never in the release APK):
+
+- *What a search really uses:* before each search, think() fills the
+  thread's unused stack (between the guard page and its own frame, 16 KB
+  clear of each) with a pattern; after it, the lowest word no longer
+  holding the pattern is the deepest the stack went, callees of the
+  deepest node included. Reported as "info string stack size S guard G
+  used U headroom H think T maxply P" (bytes; T is how deep think()'s
+  frame sits, so (U − T) / P is the cost of one ply). The instrumented
+  test runs 40 s of go infinite on five sharp positions (Kiwipete,
+  WAC.001, queens with open kings, a rook endgame full of checks, Fine
+  #70) and fails if the headroom is less than the stack used.
+- *The bound at ply 128:* the same build compiles with -fstack-usage; CI
+  prints each ABI's frame sizes. The search ends at kMaxPly = 128
+  (main search and quiescence share the ply count), so the worst case is
+  about T + 128 × (the larger of alphaBetaRec's and quiescence's frames)
+  + the deepest leaf (evaluation, move generation, SEE).
+
+Rule: if the projected worst case leaves less than 2× (headroom under
+the projected use), the search thread gets an explicit stack as above.
+
+| | Prediction |
+|---|---|
+| Thread stack (bionic default) | ~1 MB (1024 KB less a signal stack) |
+| alphaBetaRec / quiescence frame | 200-500 B each (move lists and PVs are vectors on the heap) |
+| Used in 40 s searches (max ply 30-70) | 15-40 KB |
+| Projected at ply 128 | 40-80 KB: over 10× headroom, no change needed |
+
 ### Build, signing, releases (CI only)
 
 GitHub Actions, reusing the tested web build (android target) and the

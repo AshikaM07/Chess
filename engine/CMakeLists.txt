@@ -70,6 +70,15 @@ if(ANDROID)
     # large apps in the background). Only this: no tests or tools here.
     set_target_properties(engine_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_compile_definitions(engine_core PUBLIC PLY_DEFAULT_HASH_MB=32 PLY_MAX_HASH_MB=256)
+    # The debug APK only (android/app/build.gradle.kts): each search reports
+    # how much of its thread's stack it used, and -fstack-usage writes every
+    # function's frame size next to its object file (DESIGN.md, "The search
+    # thread's stack").
+    option(PLY_STACK_PROBE "Report the search thread's stack use" OFF)
+    if(PLY_STACK_PROBE)
+        target_compile_definitions(engine_core PRIVATE PLY_STACK_PROBE)
+        target_compile_options(engine_core PRIVATE -fstack-usage)
+    endif()
     add_library(ply SHARED src/android_main.cpp)
     target_link_libraries(ply PRIVATE engine_core)
     return()
