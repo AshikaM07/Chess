@@ -2862,6 +2862,68 @@ push).
 | Club | At least 3 members finish a game in the first week. 2–6 bug reports, mostly device-specific layout. At least one iPhone report, if anyone has one |
 | Bench | Unchanged at 289,924 |
 
+## The Android app: the whole app inside the APK (Weeks 12-13)
+
+An Android app that works from its very first launch with no connection:
+the static export (pages, scripts, fonts, ply.js/ply.wasm, the worker)
+packaged inside the APK, not loaded from the live site.
+
+**Rejected: a Trusted Web Activity (TWA, Bubblewrap).** A TWA is Chrome
+showing the live site full screen. Small and simple, but its first launch
+needs the network (the service worker caches the app on that first visit),
+and the app is the website: it can't be a self-contained build of one
+version. Kept here for the notes: a TWA needs /.well-known/assetlinks.json
+with the signing key's SHA-256 (and, on the Play Store, Google's app-signing
+key's too), or Chrome shows a URL bar.
+
+**Wrapper: a plain Android WebView, not Capacitor.** One activity, one
+WebView, androidx.webkit's WebViewAssetLoader serving the export from the
+APK at https://appassets.androidplatform.net/. Every response passes through
+our own code, so COOP/COEP/CORP are a few lines; Capacitor's local server
+doesn't let us set response headers without patching it, and we'd use none
+of its plugins. In the Android build (NEXT_PUBLIC_PLY_TARGET=android): no
+service worker, no install or offline UI; PGN Download through a native
+save (WebView ignores `<a download>`); Saved and Settings say "Saved games
+are stored in the app. Export them before uninstalling." When online, the
+app reads the site's version.json (nothing sent) and says when a newer Ply
+is out.
+
+**First, a spike: can WebView run the engine's threads?** ply.wasm uses
+pthreads, which need SharedArrayBuffer, which needs crossOriginIsolated.
+Two variants in one test APK: (A) the headers added to WebViewAssetLoader's
+responses; (B) the same files from a small HTTP server inside the app on
+127.0.0.1, with the same headers. A test page reports crossOriginIsolated,
+SharedArrayBuffer, the WebView version, and runs the real engine's bench
+(must be 289924 nodes). Run on an emulator in CI, then on the phone.
+
+Prediction: **both fail.** Chromium's developers wrote (around 2020) that
+WebView doesn't support COOP and SharedArrayBuffer never worked there, and
+later that WebView lacks the process isolation such policies rely on. Old
+sources, hence the spike.
+
+Decided in advance: if both fail on the phone, (b) the engine compiled
+natively with the Android NDK (the same C++, arm64-v8a and x86_64), called
+through JNI, with a JavaScript bridge in place of the Web Worker speaking
+the same UCI lines; bench must be exactly 289924 on the phone and the
+emulator. Prediction: native 1.5-2.5x the WASM build's nodes per second on
+the phone. If the spike succeeds on the phone: WebView + WASM, no NDK.
+(Rejected: (a) a single-threaded WASM build: a search would block the
+worker, so `stop` could only mean the time limit, and Play's SAN and
+legal-move requests during a search would need a second engine.)
+
+**Build and release.** GitHub Actions builds the APK and AAB from the
+tested export; a tag (v0.3.0) attaches both to a GitHub Release.
+versionCode = the number of commits on main (always increasing, one per
+commit); versionName = "0.3.0 (abc1234)", as About shows it. Package
+com.ashikamaji.ply. The signing key is made once (openssl, RSA 2048,
+30 years), kept in GitHub secrets, never committed or printed, with two
+offline backups; the laptop copy is deleted only after a backup has been
+opened and its fingerprint checked against the one in use.
+
+**Offline test.** Install, airplane mode on, then the first launch: a whole
+game, and the game in Saved (CI emulator, the phone, the Android Studio
+emulator).
+
 ## Later ideas
 
 Not planned yet; each needs the user's decision before any design work.
