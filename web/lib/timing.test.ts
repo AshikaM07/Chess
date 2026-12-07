@@ -10,7 +10,19 @@ describe("legal-moves timing", () => {
             "plytiming legalmoves 1001.000 1031.000 1032.000",
         ];
         const s = legalSample(1000, 1040, lines, true);
-        expect(s).toEqual({ rtMs: 40, engineMs: 31.1, positionMs: 30, legalMs: 1, inMs: 0.6, backMs: 8, stopped: true });
+        expect(s).toEqual({ rtMs: 40, engineMs: 31.1, positionMs: 30, legalMs: 1, inMs: 0.6, busyMs: 0, busyWith: "", backMs: 8, stopped: true });
+    });
+
+    it("an earlier command still running when the page sent is counted as the wait", () => {
+        const lines = [
+            "plytiming san 995.000 995.100 1020.000", // still running at 1000: the message waits until 1020
+            "plytiming position 1020.100 1020.200 1020.300",
+            "plytiming legalmoves 1020.400 1020.500 1021.000",
+        ];
+        const s = legalSample(1000, 1022, lines, false);
+        expect(s.inMs).toBe(20.2);
+        expect(s.busyMs).toBe(20);
+        expect(s.busyWith).toBe("san");
     });
 
     it("median, 95th percentile and maximum", () => {

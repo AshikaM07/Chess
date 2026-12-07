@@ -20,6 +20,9 @@ export interface LegalSample {
     positionMs: number;
     legalMs: number;
     inMs: number;
+    /** Of inMs: the worker still running an earlier command when the page sent (0 if idle), and which. */
+    busyMs: number;
+    busyWith: string;
     backMs: number;
     /** A search was running and was stopped first. */
     stopped: boolean;
@@ -44,6 +47,11 @@ export function legalSample(sentAt: number, repliedAt: number, lines: readonly s
     const ours = lines.map(parseStamp).filter((s): s is Stamp => !!s && ["stop", "position", "legalmoves"].includes(s.cmd) && s.received >= sentAt - 1);
     const legal = [...ours].reverse().find((s) => s.cmd === "legalmoves");
     const first = ours[0];
+    // An earlier command still running when the page sent: the message waits
+    // for it (the worker runs one command at a time); the rest of inMs is
+    // the message itself.
+    const earlier = lines.map(parseStamp).filter((s): s is Stamp => !!s && s.received < sentAt - 1 && s.end > sentAt);
+    const busy = earlier.reduce<Stamp | null>((a, s) => (!a || s.end > a.end ? s : a), null);
     const span = (cmd: string) => ours.filter((s) => s.cmd === cmd).reduce((a, s) => a + (s.end - s.start), 0);
     const r = (x: number) => Math.round(x * 1000) / 1000;
     return {
@@ -52,6 +60,8 @@ export function legalSample(sentAt: number, repliedAt: number, lines: readonly s
         positionMs: r(span("position")),
         legalMs: r(span("legalmoves")),
         inMs: r(first ? first.start - sentAt : NaN),
+        busyMs: r(busy ? busy.end - sentAt : 0),
+        busyWith: busy?.cmd ?? "",
         backMs: r(legal ? repliedAt - legal.end : NaN),
         stopped,
     };

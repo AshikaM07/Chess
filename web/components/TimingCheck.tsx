@@ -35,6 +35,8 @@ interface Row {
     engine: Stats;
     position: Stats;
     inMs: Stats;
+    busy: Stats;
+    busyWith: string;
     back: Stats;
 }
 
@@ -111,6 +113,8 @@ export default function TimingCheck(p: Props) {
                 engine: stats(xs.map((x) => x.engineMs)),
                 position: stats(xs.map((x) => x.positionMs)),
                 inMs: stats(xs.map((x) => x.inMs)),
+                busy: stats(xs.map((x) => x.busyMs)),
+                busyWith: [...new Set(xs.filter((x) => x.busyMs > 1).map((x) => x.busyWith))].join(", ") || "nothing",
                 back: stats(xs.map((x) => x.backMs)),
             });
             setRows([...done]);
@@ -172,7 +176,7 @@ export default function TimingCheck(p: Props) {
         ...rows.map(
             (r) =>
                 `${r.phase}: round trip ${f(r.rt.median)} / ${f(r.rt.p95)} / ${f(r.rt.max)}; engine ${f(r.engine.median)} / ${f(r.engine.p95)} / ${f(r.engine.max)}` +
-                ` (position ${f(r.position.median)} / ${f(r.position.max)}); to the engine ${f(r.inMs.median)} / ${f(r.inMs.max)}; back to the page ${f(r.back.median)} / ${f(r.back.p95)} / ${f(r.back.max)}`,
+                ` (position ${f(r.position.median)} / ${f(r.position.max)}); to the engine ${f(r.inMs.median)} / ${f(r.inMs.max)} (of which waiting for an earlier command ${f(r.busy.median)} / ${f(r.busy.max)}: ${r.busyWith}); back to the page ${f(r.back.median)} / ${f(r.back.p95)} / ${f(r.back.max)}`,
         ),
     ].join("\n");
 
