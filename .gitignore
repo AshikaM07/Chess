@@ -36,3 +36,9 @@ web/*.tsbuildinfo
 web/test-results/
 web/playwright-report/
 web/lighthouse-summary.json
+
+# Vercel CLI link (vercel link / vercel pull): project IDs and pulled settings, never committed.
+.vercel/
+
+# Local environment files (vercel link writes .env.local with a short-lived token).
+.env*

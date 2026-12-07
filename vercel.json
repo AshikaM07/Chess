@@ -1,0 +1,35 @@
+{
+    "$schema": "https://openapi.vercel.sh/vercel.json",
+    "framework": null,
+    "installCommand": "echo 'Built in GitHub Actions (.github/workflows/wasm.yml): Vercel cannot build the engine'",
+    "buildCommand": "echo 'Built in GitHub Actions (.github/workflows/wasm.yml): Vercel cannot build the engine'",
+    "outputDirectory": "web/out",
+    "trailingSlash": true,
+    "git": { "deploymentEnabled": false },
+    "headers": [
+        {
+            "source": "/(.*)",
+            "headers": [
+                { "key": "Cross-Origin-Opener-Policy", "value": "same-origin" },
+                { "key": "Cross-Origin-Embedder-Policy", "value": "require-corp" },
+                { "key": "X-Content-Type-Options", "value": "nosniff" }
+            ]
+        },
+        {
+            "source": "/_next/static/(.*)",
+            "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+        },
+        {
+            "source": "/(sw\\.js|manifest\\.webmanifest|engine/.*)",
+            "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }]
+        },
+        {
+            "source": "/manifest.webmanifest",
+            "headers": [{ "key": "Content-Type", "value": "application/manifest+json" }]
+        },
+        {
+            "source": "/engine/(.*)\\.wasm",
+            "headers": [{ "key": "Content-Type", "value": "application/wasm" }]
+        }
+    ]
+}
