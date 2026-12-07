@@ -148,6 +148,56 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
+  # Ply for Android (DESIGN.md, "The Android app"): the engine built with
+  # the NDK into libply.so (arm64-v8a, x86_64) and its bridge; Kotlin unit
+  # tests, then on an Android 14 emulator bench through the bridge (exactly
+  # 289924) and the protocol checks.
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unit tests and build (debug APK, test APK)
+        working-directory: android
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleDebugAndroidTest
+      - name: libply.so for each ABI
+        working-directory: android
+        run: |
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep "lib/.*/libply.so"
+          ls -la app/build/intermediates/stripped_native_libs/debug/*/out/lib/*/libply.so 2>/dev/null || true
+      - name: Enable KVM (the emulator's acceleration)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Native engine on the emulator (Android 14, x86_64)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash tools/android/instrumented.sh
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: android-test-reports
+          path: |
+            android/app/build/reports
+            android/app/build/outputs/androidTest-results
+            engine-test.txt
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ply-android-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: ignore
+
   # Vercel serves the export built and tested above (DESIGN.md Weeks 12-13;
   # Vercel can't build the engine): production from main, a preview for each
   # pull request from this repository. Previews sit behind Vercel

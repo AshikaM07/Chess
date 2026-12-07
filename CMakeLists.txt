@@ -9,7 +9,7 @@ endif()
 # doesn't ship (see docs/LOG.md). Default them on everywhere except MinGW;
 # override with -DENABLE_SANITIZERS=ON/OFF (e.g. under WSL, where they work).
 if(NOT DEFINED ENABLE_SANITIZERS)
-    if(MINGW)
+    if(MINGW OR ANDROID)
         set(ENABLE_SANITIZERS_DEFAULT OFF)
     else()
         set(ENABLE_SANITIZERS_DEFAULT ON)
@@ -20,7 +20,8 @@ option(ENABLE_SANITIZERS "Build Debug with -fsanitize=address,undefined" ${ENABL
 add_compile_options(-Wall -Wextra -Wpedantic -Werror)
 add_compile_options("$<$<CONFIG:Debug>:-g;-O0>")
 add_compile_options("$<$<CONFIG:Release>:-O3>")
-if(NOT MSVC AND NOT EMSCRIPTEN)
+# Not when cross-compiling for Android: the build machine isn't the phone.
+if(NOT MSVC AND NOT EMSCRIPTEN AND NOT ANDROID)
     add_compile_options("$<$<CONFIG:Release>:-march=native>")
 endif()
 

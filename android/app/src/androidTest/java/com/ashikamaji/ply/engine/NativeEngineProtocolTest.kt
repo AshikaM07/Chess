@@ -1,0 +1,179 @@
+package com.ashikamaji.ply.engine
+
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.Collections
+
+/**
+ * The native engine through the bridge, on a device (DESIGN.md, "The Android
+ * app"): bench must be exactly 289924 nodes, as natively and in WASM, and
+ * tools/wasm/protocol.mjs's checks hold here too. One test: the engine is
+ * one per process (libply.so's state), as in the app.
+ */
+@RunWith(AndroidJUnit4::class)
+class NativeEngineProtocolTest {
+    private val lines: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    private val bridge = EngineBridge(NativeEngine) { lines += it }
+
+    private fun count(re: Regex) = synchronized(lines) { lines.count { re.containsMatchIn(it) } }
+
+    private fun snapshot(): List<String> = synchronized(lines) { lines.toList() }
+
+    /** Waits until [n] more lines matching [re] have arrived than when called; returns the last. */
+    private fun waitCount(re: Regex, n: Int, ms: Long, what: String): String {
+        val start = count(re)
+        val t0 = System.currentTimeMillis()
+        while (System.currentTimeMillis() - t0 < ms) {
+            if (count(re) - start >= n) return snapshot().last { re.containsMatchIn(it) }
+            Thread.sleep(5)
+        }
+        fail("timeout after $ms ms waiting for $what; last lines: ${snapshot().takeLast(8)}")
+        error("unreachable")
+    }
+
+    private fun step(name: String, body: () -> Unit) {
+        val t0 = System.currentTimeMillis()
+        body()
+        Log.i(TAG, "ok  $name (${System.currentTimeMillis() - t0} ms)")
+    }
+
+    @Test
+    fun benchAndProtocol() {
+        assertEquals(null, NativeEngine.loadError)
+        bridge.start { fail("engine didn't start: $it") }
+
+        step("uci -> uciok; Hash 32 by default, at most 256") {
+            bridge.send("uci")
+            waitCount(Regex("^uciok$"), 1, 10_000, "uciok")
+            val hash = snapshot().first { it.startsWith("option name Hash") }
+            assertTrue(hash, hash.endsWith("default 32 min 1 max 256"))
+        }
+
+        step("bench: exactly 289924 nodes") {
+            val t0 = System.nanoTime()
+            bridge.send("bench")
+            val line = waitCount(Regex("^Nodes searched"), 1, 300_000, "bench")
+            val ms = (System.nanoTime() - t0) / 1e6
+            val nodes = line.substringAfter(":").trim().toLong()
+            Log.i(TAG, "PLYBENCH nodes $nodes ms ${ms.toLong()} nps ${(nodes / (ms / 1000)).toLong()} abi ${android.os.Build.SUPPORTED_ABIS.first()}")
+            assertEquals(289924L, nodes)
+        }
+
+        step("position + go depth 8 -> legal bestmove") {
+            bridge.send("ucinewgame")
+            bridge.send("position startpos moves e2e4 e7e5 g1f3")
+            bridge.send("go depth 8")
+            val bm = waitCount(Regex("^bestmove "), 1, 30_000, "bestmove")
+            assertTrue(bm, Regex("^bestmove [a-h][1-8][a-h][1-8][qrbn]?$").matches(bm))
+        }
+
+        step("promotion: bestmove a7a8q") {
+            bridge.send("position fen 4k3/P7/8/8/8/8/8/4K3 w - - 0 1")
+            bridge.send("go depth 6")
+            assertEquals("bestmove a7a8q", waitCount(Regex("^bestmove "), 1, 10_000, "bestmove"))
+        }
+
+        step("go infinite -> stop, 50 times") {
+            for (i in 0 until 50) {
+                bridge.send("position startpos")
+                bridge.send("go infinite")
+                Thread.sleep(20L + (i % 5) * 40L)
+                bridge.send("stop")
+                waitCount(Regex("^bestmove "), 1, 3_000, "bestmove after stop (cycle ${i + 1})")
+            }
+        }
+
+        step("legalmoves and san during a search, before the bestmove") {
+            bridge.send("position startpos moves e2e4 e7e5")
+            val bestBefore = count(Regex("^bestmove "))
+            bridge.send("go infinite")
+            Thread.sleep(100)
+            bridge.send("legalmoves")
+            val lm = waitCount(Regex("^legalmoves "), 1, 1_000, "legalmoves")
+            val want = "legalmoves status ongoing check no fen rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2 moves "
+            assertTrue(lm, lm.startsWith(want) && lm.removePrefix(want).split(" ").size == 29)
+            bridge.send("san g1f3 b8c6 f1b5 a7a6 b5c6 d7c6 e1g1")
+            assertEquals("san Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O", waitCount(Regex("^san( |$)"), 1, 1_000, "san"))
+            bridge.send("fromsan Nf3 Nc6")
+            waitCount(Regex("^fromsan"), 1, 1_000, "fromsan")
+            assertEquals("the search finished before the replies", bestBefore, count(Regex("^bestmove ")))
+            bridge.send("stop")
+            waitCount(Regex("^bestmove "), 1, 3_000, "bestmove")
+        }
+
+        step("no interleaved lines: san and legalmoves fired into 10 searches") {
+            bridge.send("position startpos moves e2e4 e7e5")
+            val first = snapshot().size
+            for (round in 0 until 10) {
+                bridge.send("go movetime 150")
+                for (i in 0 until 30) {
+                    bridge.send(if (i % 2 == 1) "legalmoves" else "san g1f3 b8c6 f1b5")
+                    Thread.sleep(3)
+                }
+                waitCount(Regex("^bestmove "), 1, 10_000, "bestmove (round ${round + 1})")
+            }
+            Thread.sleep(300)
+            val got = snapshot().drop(first)
+            val legal = "legalmoves status ongoing check no fen rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2 moves "
+            val info = Regex("^info (depth \\d+ score (cp|mate) -?\\d+ nodes \\d+ time \\d+ hashfull \\d+ pv( [a-h][1-8][a-h][1-8][qrbn]?)+|string tt probes \\d+( \\w+ \\d+)+)$")
+            val bad = got.filterNot { it == "san Nf3 Nc6 Bb5" || it.startsWith(legal) || Regex("^bestmove [a-h][1-8][a-h][1-8][qrbn]?$").matches(it) || info.matches(it) }
+            assertTrue("malformed lines: ${bad.take(5)}", bad.isEmpty())
+            assertEquals(150, got.count { it == "san Nf3 Nc6 Bb5" })
+            assertEquals(150, got.count { it.startsWith(legal) })
+            assertEquals(10, got.count { it.startsWith("bestmove ") })
+        }
+
+        step("isready during a search -> readyok") {
+            bridge.send("go infinite")
+            Thread.sleep(50)
+            bridge.send("isready")
+            waitCount(Regex("^readyok$"), 1, 1_000, "readyok")
+            bridge.send("stop")
+            waitCount(Regex("^bestmove "), 1, 3_000, "bestmove")
+        }
+
+        step("memory stress: 60 cycles of Hash changes (up to 256), ucinewgame, searches, bench during a search") {
+            val sizes = listOf(32, 1, 256, 16, 128, 2, 32, 4)
+            for (i in 0 until 60) {
+                bridge.send("setoption name Hash value ${sizes[i % sizes.size]}")
+                bridge.send("ucinewgame")
+                bridge.send("position startpos moves e2e4 c7c5")
+                if (i % 10 == 9) {
+                    bridge.send("go infinite")
+                    Thread.sleep(20)
+                    bridge.send("bench")
+                    val nodes = waitCount(Regex("^Nodes searched"), 1, 300_000, "bench (cycle ${i + 1})").substringAfter(":").trim().toLong()
+                    assertEquals("bench during a search", 289924L, nodes)
+                    continue
+                }
+                bridge.send("go infinite")
+                Thread.sleep(10L + (i % 4) * 25L)
+                bridge.send("position startpos")
+                bridge.send("go infinite")
+                bridge.send("stop")
+                waitCount(Regex("^bestmove "), 2, 5_000, "2 bestmoves (cycle ${i + 1})")
+            }
+            bridge.send("isready")
+            waitCount(Regex("^readyok$"), 1, 5_000, "readyok after the stress")
+        }
+
+        step("quit during a search: both threads end") {
+            bridge.send("go infinite")
+            Thread.sleep(100)
+            bridge.close()
+            bridge.join(5_000)
+            assertFalse(snapshot().any { it.startsWith("info string stderr") && it.contains("abort", ignoreCase = true) })
+        }
+        Log.i(TAG, "PROTOCOL OK")
+    }
+
+    companion object {
+        const val TAG = "PlyEngineTest"
+    }
+}

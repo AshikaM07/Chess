@@ -61,6 +61,20 @@ if(EMSCRIPTEN)
         -sEXPORTED_RUNTIME_METHODS=ccall)
 endif()
 
+if(ANDROID)
+    # Ply for Android (DESIGN.md, "The Android app"): the same engine as a
+    # shared library, libply.so, loaded by the app (android/) and driven
+    # through JNI (src/android_main.cpp) one UCI line at a time, as the web
+    # app's worker drives ply.wasm. Hash 32 MB by default, as on the web (the
+    # levels behave the same), at most 256 (long analysis; Android kills
+    # large apps in the background). Only this: no tests or tools here.
+    set_target_properties(engine_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_compile_definitions(engine_core PUBLIC PLY_DEFAULT_HASH_MB=32 PLY_MAX_HASH_MB=256)
+    add_library(ply SHARED src/android_main.cpp)
+    target_link_libraries(ply PRIVATE engine_core)
+    return()
+endif()
+
 add_executable(perft_divide src/main.cpp)
 target_link_libraries(perft_divide PRIVATE engine_core)
 

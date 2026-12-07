@@ -1,0 +1,10 @@
+.gradle/
+build/
+app/build/
+app/.cxx/
+local.properties
+.idea/
+*.iml
+captures/
+# The web export, copied in at build time (CI): web/out-android.
+app/src/main/assets/

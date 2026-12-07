@@ -2,3 +2,6 @@
 *.sh text eol=lf
 # PGN test corpus: kept byte for byte (tricky.pgn has CRLF lines on purpose).
 web/test/pgn-corpus/*.pgn -text
+# Gradle wrapper: the script runs on Linux (CI); the jar is binary.
+android/gradlew text eol=lf
+*.jar binary
