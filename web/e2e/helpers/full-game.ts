@@ -98,6 +98,10 @@ export async function playFullGame(page: Page, side: "white" | "black", how: "ta
         await page.getByRole("radiogroup", { name: "Clock" }).getByRole("radio", { name: "Off" }).click();
         await page.getByRole("button", { name: "Start game" }).click();
         await expect(page).toHaveURL(/\/play\/$/);
+        // At a phone size the move list is behind the sheet's Moves tab (the
+        // desktop layout shows it beside the board): open it, as a player would.
+        const movesTab = page.getByRole("tab", { name: "Moves" });
+        if (await movesTab.isVisible()) await movesTab.click();
 
         // The status line, read as text: once the game-over modal opens, the
         // page behind it is inert and out of reach of role queries.
