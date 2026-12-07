@@ -398,7 +398,14 @@ describe("Play", () => {
         await userEvent.click(sq("e4"));
         await settle();
         // Black has 300 s (minus the few ms since White moved): 300000/30 + 3/4 of 3000 = 12250 ms.
-        const m = worker.sent.at(-1)!.match(/^go depth 5 movetime (\d+)$/);
+        // Waits for the go itself: on a slow runner (CI, once) it wasn't yet the last command sent.
+        const go = await waitFor(() => {
+            const line = worker.sent.find((l) => l.startsWith("go "));
+            expect(line).toBeDefined();
+            return line!;
+        });
+        const m = go.match(/^go depth 5 movetime (\d+)$/);
+        expect(m, go).not.toBeNull();
         expect(Number(m![1])).toBeGreaterThan(12_200);
         expect(Number(m![1])).toBeLessThanOrEqual(12_250);
     });
