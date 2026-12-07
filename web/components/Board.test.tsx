@@ -49,15 +49,15 @@ describe("Board (static)", () => {
         expect(sq(container, "e8").classList).not.toContain("inCheck");
     });
 
-    it("labels files on the bottom row and ranks on the left column, flipped for black", () => {
-        const label = (c: HTMLElement, s: string, k: "file" | "rank") => sq(c, s).querySelector(`.${k}`)?.textContent;
+    it("labels files along the bottom and ranks down the left, flipped for black, outside the square buttons", () => {
+        const coords = (c: HTMLElement, k: "file" | "rank") => [...c.querySelectorAll(`.coords .${k}`)].map((e) => e.textContent).join("");
         const { container, rerender } = render(<Board {...props()} />);
-        expect([label(container, "a1", "file"), label(container, "a1", "rank")]).toEqual(["a", "1"]);
-        expect([label(container, "h1", "file"), label(container, "h1", "rank")]).toEqual(["h", undefined]);
-        expect([label(container, "a8", "file"), label(container, "a8", "rank")]).toEqual([undefined, "8"]);
+        expect([coords(container, "file"), coords(container, "rank")]).toEqual(["abcdefgh", "87654321"]);
+        expect(container.querySelector(".coords")?.getAttribute("aria-hidden")).toBe("true");
+        // A square's text is only its piece: its name already says where it is (axe).
+        expect(container.querySelector("button[data-square] .file, button[data-square] .rank")).toBeNull();
         rerender(<Board {...props({ orientation: "black" })} />);
-        expect([label(container, "h8", "file"), label(container, "h8", "rank")]).toEqual(["h", "8"]);
-        expect(label(container, "a8", "file")).toBe("a");
+        expect([coords(container, "file"), coords(container, "rank")]).toEqual(["hgfedcba", "12345678"]);
     });
 });
 

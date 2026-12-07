@@ -239,13 +239,32 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
                     onFocus={() => setFocusSquare(sq)}
                     onClick={(e) => onSquareClick(sq, e.detail === 0)}
                 >
-                    {row === 7 && <span className={styles.file}>{FILES[orientation === "white" ? col : 7 - col]}</span>}
-                    {col === 0 && <span className={styles.rank}>{orientation === "white" ? 8 - row : row + 1}</span>}
                     {code && <PieceView piece={pieceOf(code)} />}
                 </button>,
             );
         }
     }
+
+    // Coordinates sit in their own hidden layer, not inside the square
+    // buttons: a square's name ("a8, black rook") already says where it is,
+    // and a stray "8" in the button's text didn't match that name (axe,
+    // label-content-name-mismatch).
+    const coords = (
+        <div className={styles.coords} aria-hidden="true">
+            {Array.from({ length: 8 }, (_, i) => {
+                const fileSq = squareAt(7, i, orientation);
+                const rankSq = squareAt(i, 0, orientation);
+                return [
+                    <span key={`f${i}`} className={`${styles.coordCell} ${isLight(fileSq) ? styles.onLight : styles.onDark}`} style={{ left: `${i * 12.5}%`, top: "87.5%" }}>
+                        <span className={styles.file}>{FILES[orientation === "white" ? i : 7 - i]}</span>
+                    </span>,
+                    <span key={`r${i}`} className={`${styles.coordCell} ${isLight(rankSq) ? styles.onLight : styles.onDark}`} style={{ left: 0, top: `${i * 12.5}%` }}>
+                        <span className={styles.rank}>{orientation === "white" ? 8 - i : i + 1}</span>
+                    </span>,
+                ];
+            })}
+        </div>
+    );
 
     const draggedCode = dragging ? pieces.get(dragging) : undefined;
     return (
@@ -262,6 +281,7 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
             onPointerCancel={onPointerCancel}
         >
             {squares}
+            {coords}
             {arrow && <Arrow uci={arrow} orientation={orientation} />}
             <div className={styles.visuallyHidden} aria-live="polite" data-testid="announcer">
                 {announcement}

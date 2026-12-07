@@ -1,8 +1,7 @@
 /* The design canvas's MoveList: numbered rows, the current move lit. */
 .list { display: flex; flex-direction: column; font: 500 14px/1 var(--font-mono); }
 .row { display: grid; grid-template-columns: 3em 1fr 1fr; align-items: center; height: 32px; border-radius: 8px; padding: 0 6px; }
-.row:nth-child(even) { background: var(--zebra, rgba(255, 255, 255, 0.025)); }
-@media (prefers-color-scheme: light) { .row:nth-child(even) { background: rgba(20, 25, 23, 0.03); } }
+.row:nth-child(even) { background: var(--zebra); }
 .no { color: var(--text-3); font-weight: 400; }
 .move {
     height: 26px;
@@ -19,7 +18,7 @@
 }
 .move:hover { background: var(--surface-2); }
 .move:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.current { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.current { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .pending { color: var(--accent); animation: dot 1.2s infinite; padding: 0 8px; }
 @keyframes dot { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .pending { animation: none; } }

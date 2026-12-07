@@ -1,5 +1,8 @@
 /* The Ply design canvas's tokens (DESIGN.md, Weeks 6-7): dark by default,
-   the canvas's light theme when the system asks for it. */
+   the canvas's light theme when Settings or the system asks for it.
+   Components take theme colours only from these tokens, never from their
+   own prefers-color-scheme query, which would ignore a theme chosen in
+   Settings. */
 :root {
     color-scheme: dark;
     --bg: #0d1110;
@@ -8,10 +11,14 @@
     --line: #26302c;
     --text: #e9eeea;
     --text-2: #a3afa9;
-    --text-3: #7e8a84;
+    --text-3: #86928c;
     --accent: #8bd3ae;
     --accent-soft: rgba(139, 211, 174, 0.12);
     --danger: #f08a7e;
+    --warn: #e9c46a;
+    --on-accent: #0b1411;
+    --accent-text: #8bd3ae;
+    --zebra: rgba(255, 255, 255, 0.025);
     --font-ui: var(--font-inter), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     --font-mono: var(--font-jetbrains-mono), ui-monospace, "Cascadia Mono", Consolas, monospace;
     font-family: var(--font-ui);
@@ -25,10 +32,14 @@
         --line: #dedcd2;
         --text: #141917;
         --text-2: #4f5a55;
-        --text-3: #6a746f;
+        --text-3: #5f6964;
         --accent: #1e7a55;
         --accent-soft: rgba(30, 122, 85, 0.1);
         --danger: #b3402f;
+        --warn: #8a5f00;
+        --zebra: rgba(20, 25, 23, 0.03);
+        --on-accent: #ffffff;
+        --accent-text: #1a6b4b;
     }
 @media (prefers-color-scheme: light) {
     :root:not([data-theme="dark"]):not([data-theme="light"]),
@@ -40,10 +51,14 @@
         --line: #dedcd2;
         --text: #141917;
         --text-2: #4f5a55;
-        --text-3: #6a746f;
+        --text-3: #5f6964;
         --accent: #1e7a55;
         --accent-soft: rgba(30, 122, 85, 0.1);
         --danger: #b3402f;
+        --warn: #8a5f00;
+        --zebra: rgba(20, 25, 23, 0.03);
+        --on-accent: #ffffff;
+        --accent-text: #1a6b4b;
     }
 }
 * {

@@ -84,8 +84,10 @@
 }
 .file { right: calc(var(--square) * 0.06); bottom: calc(var(--square) * 0.06); }
 .rank { left: calc(var(--square) * 0.06); top: calc(var(--square) * 0.06); }
-.light .file, .light .rank { color: var(--dark); }
-.dark .file, .dark .rank { color: var(--light); }
+.coords { position: absolute; inset: 0; pointer-events: none; }
+.coordCell { position: absolute; width: 12.5%; height: 12.5%; }
+.onLight .file, .onLight .rank { color: var(--dark); }
+.onDark .file, .onDark .rank { color: var(--light); }
 
 /* Pieces ("Ply Flat", PieceView): 90% of the square. */
 .piece {

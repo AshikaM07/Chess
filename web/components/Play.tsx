@@ -645,7 +645,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                     <aside className={styles.aside}>
                         {header}
                         {showThinking && thinkingPanel(false)}
-                        <section className={styles.movesBox} aria-label="Moves">
+                        <section className={styles.movesBox} aria-label="Moves" tabIndex={0}>
                             <span className={styles.label}>Moves</span>
                             {moveList(7)}
                         </section>
@@ -674,7 +674,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                                 Moves
                             </button>
                         </div>
-                        <div className={styles.sheetBody}>
+                        <div className={styles.sheetBody} role="tabpanel" aria-label={tab === "thinking" ? "Thinking" : "Moves"} tabIndex={0}>
                             {tab === "thinking" ? (showThinking ? thinkingPanel(true) : <p className={styles.empty}>Ply&apos;s thinking is hidden.</p>) : moveList(3)}
                         </div>
                         {controlBar}

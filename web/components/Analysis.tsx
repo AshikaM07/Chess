@@ -482,7 +482,7 @@ export default function Analysis({ createEngine = createPlyEngine }: { createEng
                             {moveLabel(game, ply)} · Move {ply} of {total} · ← → to step
                         </p>
                         {panelEl(false)}
-                        <section className={styles.movesBox} aria-label="Moves">
+                        <section className={styles.movesBox} aria-label="Moves" tabIndex={0}>
                             <span className={styles.label}>Moves</span>
                             {moves}
                             {nav()}

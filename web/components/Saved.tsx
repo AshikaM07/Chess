@@ -126,6 +126,7 @@ export default function Saved() {
                                         <div className={styles.meta}>
                                             <span
                                                 className={styles.side}
+                                                role="img"
                                                 style={{ background: g.humanSide === "white" ? "#F3EFE4" : "#2A302D" }}
                                                 aria-label={`You played ${g.humanSide === "white" ? "White" : "Black"}`}
                                             />

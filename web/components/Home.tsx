@@ -172,6 +172,7 @@ export default function Home() {
     }
     return (
         <main className={styles.page}>
+            <h1 className={ui.visuallyHidden}>Play Ply.</h1>
             <header className={styles.header}>
                 <Link href="/" className={styles.wordmark} aria-label="Ply home">
                     <Logo size={30} />
