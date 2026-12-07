@@ -2708,6 +2708,160 @@ Undo, against a prediction of under 30 ms).
   9. the legal-moves timing (the user is told when `?timing` is ready);
   10. the real-phone check, and LOG.
 
+## Deploy and share: PWA, offline, Vercel, testers (Weeks 12-13)
+
+Ply goes live as an installable app that works offline, and the college
+chess club tries it. Plan approved 2026-12-07.
+
+**What the plan has to respect:**
+- **The engine needs threads** (`-pthread`, one pthread pool worker) and has
+  no single-threaded fallback. So COOP `same-origin` and COEP
+  `require-corp` must be on every response: online, from the offline cache,
+  and on Safari. Without them `crossOriginIsolated` is false and Play shows
+  the engine error.
+- **`ply.js` and `ply.wasm` are built only in CI** and never committed.
+  So Vercel can't build the site itself: deploys go out from GitHub
+  Actions, after CI has built and tested everything.
+- **Lighthouse 13.7 has no PWA category** (removed in Lighthouse 12) and no
+  install audits. The "installability check passes" box needs another
+  check (below).
+- **The repo stays private.** It's under a personal account, which
+  Vercel's Hobby plan can deploy. Vercel only receives built files.
+
+**PWA:**
+- **Manifest** (`app/manifest.ts`):
+  - name and short_name "Ply";
+  - `id`, `start_url` and `scope` all `/`;
+  - `display: standalone`;
+  - theme and background colours from the canvas's dark tokens.
+- **Icons:**
+  - the logo at 192 and 512 px, each as "any" and "maskable" (the logo
+    inside the safe zone on the canvas background);
+  - a 180 px `apple-touch-icon`.
+  - Rendered once from the canvas's logo SVG by a script, and committed.
+- **Service worker** (`public/sw.js`, hand-written):
+  - **Precache:** a post-build script lists every file in `out/` (pages,
+    segment files, JS, CSS, fonts, `ply.js`, `ply.wasm`,
+    `ply-worker.js`, icons, manifest). The pieces are drawn in code.
+  - **Versions:** the cache name holds a hash of that list. A new deploy
+    fills a new cache; the old one is deleted when the new worker takes
+    over.
+  - **Serving:**
+    - `/_next/static/*` and the engine: from the cache first;
+    - pages: from the network first, falling back to the cache.
+  - **COOP/COEP:** responses are cached exactly as the server sent them,
+    and the Cache API keeps their headers. The worker never builds a
+    response, and never caches a redirect.
+- **The canvas's UI:**
+  - "Update available": a toast on the phone and a banner on desktop.
+    Reload tells the waiting worker to take over, then reloads.
+  - Offline: the banner ("You're offline. Ply still works."), the nav
+    rail's "Works offline" / "Offline", and Play's "Offline ready".
+  - Install: "Install Ply" on the phone and the "Install Ply as an app"
+    card on desktop.
+    - On Android and desktop Chrome they use the browser's install
+      prompt.
+    - On iOS they show how to do it: Share → Add to Home Screen.
+    - They're hidden once Ply is installed.
+  - The engine screen's "Saving it for offline use" shows while the first
+    cache fills.
+
+**Installability check** (replaces Lighthouse's PWA category):
+- **Chrome's own verdict:** in Playwright, Chromium's
+  `Page.getInstallabilityErrors` (DevTools Protocol) must return no
+  errors. This is the check Chrome runs before offering to install.
+- **Explicit checks:**
+  - the manifest's fields;
+  - every icon loads, is a PNG of its stated size, and a 192 and a 512
+    are maskable;
+  - a service worker controls the page;
+  - `prefer_related_applications` isn't true.
+- **When:** in CI on every push, and against the live site after each
+  deploy.
+
+**Offline test** (Playwright, Chromium):
+- Load once and wait until the service worker controls the page. Then turn
+  the network off.
+- Every page reloads, with `crossOriginIsolated === true`.
+- The engine is ready on Play and Analysis.
+- A full game is played to the end and saved (the helper engine runs in
+  Node).
+- On a real phone: install from the live link, turn on airplane mode, and
+  play a full game.
+
+**WebKit:**
+- A Playwright `webkit` project in CI only: phone size, touch, the smoke
+  tests and the full game as White (tapping).
+- Failures are reported as found: threads/`crossOriginIsolated`, drag,
+  IndexedDB.
+- Playwright's WebKit on Linux isn't an iPhone. A real iPhone (install,
+  offline) needs a club tester.
+
+**Vercel** (Hobby; `ply-chess.vercel.app`, or the closest free name;
+no custom domain):
+- **`vercel.json`:**
+  - COOP and COEP on everything;
+  - `application/wasm`;
+  - `/_next/static/*` immutable for a year;
+  - HTML, `sw.js`, the manifest and the engine files (not hashed):
+    `no-cache`.
+- **Deploys from GitHub Actions** (`vercel deploy --prebuilt`), after
+  every check has passed:
+  - production from `main`;
+  - a preview for each pull request.
+  - Vercel's Git auto-deploys stay off: they would build without the
+    engine.
+- **Previews** are behind Vercel Authentication, so only the owner can
+  open them. Production is public.
+- **Secrets:** `VERCEL_TOKEN` is in GitHub's Actions secrets, entered
+  there by the user, never in chat or in the repo. `.vercel/` is
+  git-ignored.
+
+**Post-deploy checks** (CI, live URL):
+- headers (COOP/COEP on a page, a chunk, `ply.wasm` and `sw.js`;
+  `application/wasm`; the cache rules; compression);
+- the smoke tests with the engine ready;
+- the installability check;
+- the Lighthouse budgets.
+
+A failure marks the run red. Rolling back is manual (Vercel, or a revert
+push).
+
+**Testers** (the college chess club):
+- **"Report a bug"** in About and on the engine error screen. It opens the
+  user's Google Form in a new tab, prefilled with the app version (the
+  commit, also shown in About) and the device and browser.
+- **Why a link:** a link doesn't affect COEP, and an embedded form would.
+- **No strength claims:** no Elo or strength claims for the levels, in the
+  app or in the club message ("Start on Easy or Medium and move up").
+
+**Play Store:** written plan only, at the end of these weeks.
+- a Trusted Web Activity (Bubblewrap);
+- Digital Asset Links;
+- the closed-test rule for new personal accounts: at least 12 testers
+  opted in for 14 continuous days before production access.
+
+**Phase 3 is done when:**
+- a stranger finishes a game on a phone via the live link;
+- the installed app works in airplane mode;
+- the installability check passes;
+- WASM bench = native bench (already in CI);
+- a Playwright full game runs in CI.
+
+**Predictions:**
+
+| What | Prediction |
+|---|---|
+| Installability | No errors after 1–2 fixes (most likely an icon size or a missing manifest field) |
+| Offline precache | 650–750 KB gzipped; a few seconds on 4G after the first visit |
+| COOP/COEP offline | The offline test finds one header-related bug before it passes (a redirect, or the trailing slash); 60% |
+| WebKit CI | Smoke tests pass on every page. The engine starts there: 70%. The full game passes: 60%. If not, most likely threads or touch |
+| Live Lighthouse | Within budgets. LCP about 0.9 s (Saved 2.6–2.8 s). Transfer 5–10% smaller than locally (Brotli) |
+| Live headers | Right on the first deploy except one cache rule; 50% |
+| Engine ready, live, phone | First visit under 1.5 s on Wi-Fi; under 0.5 s once cached |
+| Club | At least 3 members finish a game in the first week. 2–6 bug reports, mostly device-specific layout. At least one iPhone report, if anyone has one |
+| Bench | Unchanged at 289,924 |
+
 ## Later ideas
 
 Not planned yet; each needs the user's decision before any design work.
