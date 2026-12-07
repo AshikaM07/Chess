@@ -224,6 +224,8 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
+          # The full games' helper Ply runs in Node from public/engine: the deployed build's.
+          cp out/engine/ply.js out/engine/ply.wasm public/engine/
           npx playwright test smoke.e2e.ts pwa.e2e.ts --project=phone --project=desktop --output=test-results-live
       - name: Live Lighthouse (budgets)
         if: ${{ steps.live.outputs.base != '' && env.TARGET == 'production' }}
