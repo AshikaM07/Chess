@@ -177,7 +177,9 @@ describe("Play", () => {
     it("strength and time per move from Home: a depth cap plus movetime", async () => {
         const { worker, sq } = setup(script(), { side: "white", settings: { strength: "hard", moveTimeMs: 5000, clock: null } });
         await settle();
-        expect(screen.getByText(/Hard · 5 s per move · You play White/)).toBeTruthy();
+        // The phone's subtitle (the canvas's wording); your side is in your player bar.
+        expect(screen.getByText("Hard · 5 s per move")).toBeTruthy();
+        expect(screen.getByTestId("player-you").textContent).toContain("White");
         await userEvent.click(sq("e2"));
         await userEvent.click(sq("e4"));
         await settle();
@@ -410,6 +412,17 @@ describe("Play", () => {
         expect(Number(m![1])).toBeLessThanOrEqual(12_250);
     });
 
+    it("Why? opens the canvas's Coming soon explanation, and Got it closes it", async () => {
+        setup(script(), { side: "white", settings: { strength: "medium", moveTimeMs: 1500, clock: null } });
+        await settle();
+        await userEvent.click(screen.getByRole("button", { name: /^Why\?/ }));
+        const dialog = screen.getByRole("dialog", { name: "Why?" });
+        expect(dialog.textContent).toContain("Coming soon");
+        expect(dialog.textContent).toContain("Ply will explain the idea behind a move in plain words");
+        await userEvent.click(screen.getByRole("button", { name: "Got it" }));
+        expect(screen.queryByRole("dialog", { name: "Why?" })).toBeNull();
+    });
+
     it("a clock that runs out loses on time", async () => {
         setup(script(), { side: "white", settings: { strength: "medium", moveTimeMs: 1500, clock: "3+2" } });
         await settle();
@@ -445,7 +458,9 @@ describe("Play", () => {
         await settle();
         expect(screen.queryByRole("dialog")).toBeNull();
         expect(worker.sent.slice(sent)).toEqual(["position startpos", "legalmoves"]);
-        expect(screen.getByText(/Medium · 1.5 s per move · You play White/)).toBeTruthy();
+        // The phone's subtitle (the canvas's wording); your side is in your player bar.
+        expect(screen.getByText("Medium · 1.5 s per move")).toBeTruthy();
+        expect(screen.getByTestId("player-you").textContent).toContain("White");
     });
 
     it("a finished game is saved on the device, once", async () => {

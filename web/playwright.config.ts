@@ -31,8 +31,10 @@ export default defineConfig({
     },
     projects: [
         // A small Android phone: CSS 360×640, touch, mobile viewport.
-        { name: "phone", use: { viewport: { width: 360, height: 640 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } },
-        { name: "desktop", use: { viewport: { width: 1280, height: 800 } } },
+        { name: "phone", testIgnore: "**/layout.e2e.ts", use: { viewport: { width: 360, height: 640 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } },
+        { name: "desktop", testIgnore: "**/layout.e2e.ts", use: { viewport: { width: 1280, height: 800 } } },
+        // Seven screen sizes, set by the tests themselves.
+        { name: "layout", testMatch: "**/layout.e2e.ts" },
     ],
     webServer: {
         command: `${python} ../tools/web/serve_export.py ${PORT} --local`,

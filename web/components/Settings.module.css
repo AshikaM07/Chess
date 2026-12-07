@@ -34,3 +34,7 @@
 .storageSub { font-size: 13px; line-height: 19px; color: var(--text-2); }
 .clear { height: 44px; border-radius: 12px; border: 1px solid var(--line); background: transparent; color: var(--danger); font: 600 14px var(--font-ui); display: flex; align-items: center; justify-content: center; gap: 8px; }
 .clear:disabled { opacity: 0.4; }
+
+/* Touch area of at least 44 px without changing the look (globals.css --hit-out). */
+.switch { position: relative; }
+.switch::before { content: ""; position: absolute; top: var(--hit-out); bottom: var(--hit-out); left: var(--hit-out); right: var(--hit-out); }

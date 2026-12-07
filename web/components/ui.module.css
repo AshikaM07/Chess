@@ -44,3 +44,7 @@
 .railLogo { margin-bottom: 20px; display: flex; }
 .railItem { width: 60px; height: 56px; border-radius: 12px; color: var(--text-2); text-decoration: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; line-height: 12px; font-weight: 500; }
 .railItem[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+/* Touch area of at least 44 px without changing the look (globals.css --hit-out). */
+.segments button, .railLogo { position: relative; }
+.segments button::before,.railLogo::before { content: ""; position: absolute; top: var(--hit-out); bottom: var(--hit-out); left: var(--hit-out); right: var(--hit-out); }

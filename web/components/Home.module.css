@@ -17,7 +17,8 @@
 .fieldLabel { font-size: 13px; line-height: 16px; color: var(--text-2); }
 .sliderHead { display: flex; justify-content: space-between; align-items: baseline; }
 .sliderValue { font: 600 13px var(--font-mono); color: var(--accent); }
-.slider { width: 100%; accent-color: var(--accent); height: 20px; margin: 0; }
+/* Drawn as before (a 20 px row), but 44 px tall to the touch. */
+.slider { width: 100%; accent-color: var(--accent); height: 44px; margin: -12px 0; position: relative; z-index: 1; }
 .sliderEnds { display: flex; justify-content: space-between; font: 400 11px var(--font-mono); color: var(--text-3); }
 .human { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; border: 1px dashed var(--line); }
 .humanText { display: flex; flex-direction: column; gap: 2px; flex: 1; }
@@ -43,3 +44,7 @@
 .wide .newGame h2 { font-size: 24px; line-height: 30px; }
 .wide .links { gap: 12px; }
 .wide .link { height: 64px; padding: 0 18px; }
+
+/* Touch area of at least 44 px without changing the look (globals.css --hit-out). */
+.wordmark { position: relative; }
+.wordmark::before { content: ""; position: absolute; top: var(--hit-out); bottom: var(--hit-out); left: var(--hit-out); right: var(--hit-out); }

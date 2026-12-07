@@ -16,6 +16,10 @@
     --accent-soft: rgba(139, 211, 174, 0.12);
     --danger: #f08a7e;
     --warn: #e9c46a;
+    /* Touch areas: a control drawn smaller than 44 px (the canvas's 30-40 px
+       pills, tabs, switches) gets an invisible ::before reaching 44 px. On
+       the element's own box: (size - 44px) / 2, never above 0. */
+    --hit-out: min(0px, calc((100% - 44px) / 2));
     --on-accent: #0b1411;
     --accent-text: #8bd3ae;
     --zebra: rgba(255, 255, 255, 0.025);

@@ -64,3 +64,7 @@
 .wide { height: 100dvh; min-height: 0; box-sizing: border-box; }
 .aside { min-height: 0; max-height: 100%; }
 .movesBox { min-height: 120px; overflow: auto; }
+
+/* Touch area of at least 44 px without changing the look (globals.css --hit-out). */
+.tabs button { position: relative; }
+.tabs button::before { content: ""; position: absolute; top: var(--hit-out); bottom: var(--hit-out); left: var(--hit-out); right: var(--hit-out); }

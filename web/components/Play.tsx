@@ -33,6 +33,7 @@ import ClockText from "./ClockText";
 import GameOverModal from "./GameOverModal";
 import MoveList, { MoveNav } from "./MoveList";
 import EngineStatus from "./EngineStatus";
+import WhyDialog from "./WhyDialog";
 import EvalBar from "./EvalBar";
 import Icon from "./Icon";
 import PlayerBar from "./PlayerBar";
@@ -126,6 +127,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     // Settings of the game being played, and the New game sheet's draft.
     const [settings, setSettings] = useState<GameSettings>(DEFAULT_SETTINGS);
     const [menuOpen, setMenuOpen] = useState(false);
+    const [whyOpen, setWhyOpen] = useState(false);
     const router = useRouter();
     const [flipped, setFlipped] = useState(false);
     const [tab, setTab] = useState<"thinking" | "moves">("thinking");
@@ -476,7 +478,8 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         shown && pvSan && pvSan.key === shown.key && pvSan.pv === shown.view.pv.slice(0, 8).join(" ")
             ? numberLine(pvSan.san, shown.fullmove, shown.view.mover)
             : null;
-    const config = `${settingsText(settings)} · You play ${game.humanSide === "white" ? "White" : "Black"}`;
+    // The canvas: "Medium · 1.5 s per move" on a phone (the side is in your player bar), with "· You play White" on a desktop.
+    const config = wide ? `${settingsText(settings)} · You play ${game.humanSide === "white" ? "White" : "Black"}` : settingsText(settings);
 
     const thinkingPanel = (compact: boolean) => (
         <ThinkingPanel view={view} line={lineTokens} thinking={thinkingNow && !!shown?.thinking} nowMs={shown?.nowMs ?? 0} compact={compact} />
@@ -521,6 +524,8 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
             onClick: () => writeShow(!showThinking),
             pressed: !showThinking,
         },
+        // Not built yet: opens the canvas's Coming soon explanation.
+        { icon: "help" as const, label: "Why?", onClick: () => setWhyOpen(true), soon: true },
         { icon: "flag" as const, label: "Resign", onClick: () => dispatch({ type: "resign" }), disabled: !engine || o !== null, danger: true },
         {
             icon: "plus" as const,
@@ -541,6 +546,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                 >
                     <Icon name={c.icon} size={wide ? 18 : 22} />
                     {c.label}
+                    {"soon" in c && c.soon && (wide ? <span className={styles.soonBadge}>Soon</span> : <span className={styles.soonDot} aria-label="coming soon" role="img" />)}
                 </button>
             ))}
         </nav>
@@ -659,7 +665,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                     {showThinking && (
                         <div className={styles.evalRow}>
                             <EvalBar score={view?.score ?? null} orientation="horizontal" thinking={thinkingNow} />
-                            <span className={styles.evalScore}>{view?.score ? scoreText(view.score) : ""}</span>
+                            <span className={styles.evalScore}>{view?.score ? scoreText(view.score) : "—"}</span>
                         </div>
                     )}
                     {plyBar}
@@ -683,6 +689,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                 </>
             )}
 
+            {whyOpen && <WhyDialog wide={wide} onClose={() => setWhyOpen(false)} />}
             {o && overClosed !== game.epoch && (
                 <GameOverModal
                     outcome={o}
