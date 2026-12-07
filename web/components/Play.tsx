@@ -49,6 +49,7 @@ const GameOverModal = dynamic(loadGameOver, { ssr: false });
 const WhyDialog = dynamic(() => import("./WhyDialog"), { ssr: false });
 // /play/?timing only.
 const TimingCheck = dynamic(() => import("./TimingCheck"), { ssr: false });
+import { holdRegistration } from "@/lib/pwa";
 import styles from "./Play.module.css";
 import { OfflineChip } from "./PwaUi";
 
@@ -193,7 +194,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         if (!isolated) return;
         const ply = createEngine();
         const t0 = performance.now();
-        ply.init()
+        holdRegistration(ply.init())
             .then(() => {
                 setTiming((t) => ({ ...t, loadMs: Math.round(performance.now() - t0) }));
                 if (new URLSearchParams(window.location.search).has("timing")) ply.send("plytiming on");

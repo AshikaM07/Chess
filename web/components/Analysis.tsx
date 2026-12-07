@@ -18,6 +18,7 @@ import Icon from "./Icon";
 import MiniBoard from "./MiniBoard";
 import MoveList, { MoveNav } from "./MoveList";
 import ThinkingPanel from "./ThinkingPanel";
+import { holdRegistration } from "@/lib/pwa";
 import styles from "./Analysis.module.css";
 import ui from "./ui.module.css";
 
@@ -59,7 +60,7 @@ export default function Analysis({ createEngine = createPlyEngine }: { createEng
     useEffect(() => {
         if (!isolated) return;
         const ply = createEngine();
-        ply.init()
+        holdRegistration(ply.init())
             .then(() => setEngine(ply))
             .catch((e: Error) => setError(e.message));
         return () => ply.quit();

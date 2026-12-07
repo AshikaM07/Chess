@@ -94,6 +94,24 @@ test("the manifest, its icons and Apple's touch icon", async ({ page, request })
     expect(await pngSize(request, apple!)).toBe("180x180");
 });
 
+// A first visit to Play: the page's engine first, then the service worker,
+// which revalidates what the page already has instead of downloading it again.
+// Counted by the local server (its request log), so not against a live site.
+test("first visit: the engine is downloaded once, and the worker registers after it is ready", async ({ page }) => {
+    test.skip(!!process.env.PLY_BASE_URL, "counted by the local server's request log");
+    const log = process.env.PLY_SERVE_LOG!;
+    const start = readFileSync(log, "utf8").length;
+    const lines = () => readFileSync(log, "utf8").slice(start).trim().split(/\r?\n/);
+    await page.goto("/play/");
+    await expect(page.getByRole("status").filter({ hasText: "Your move." })).toBeVisible({ timeout: 30_000 });
+    await page.waitForFunction(() => !!navigator.serviceWorker?.controller, null, { timeout: 60_000 });
+    const got = lines();
+    const wasm = got.filter((l) => l.startsWith("GET /engine/ply.wasm "));
+    expect(wasm, "ply.wasm: one download, then a revalidation (304)").toEqual(["GET /engine/ply.wasm 200", "GET /engine/ply.wasm 304"]);
+    const swAt = got.findIndex((l) => l.startsWith("GET /sw.js "));
+    expect(swAt, "sw.js requested").toBeGreaterThan(got.indexOf("GET /engine/ply.wasm 200"));
+});
+
 test("offline: every page opens, cross-origin isolated, and the engine starts", async ({ page, context }) => {
     await installed(page);
     await context.setOffline(true);

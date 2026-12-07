@@ -24,9 +24,12 @@ self.addEventListener("install", (event) => {
     event.waitUntil(
         (async () => {
             const cache = await caches.open(CACHE);
-            // Straight from the network, not the HTTP cache. addAll fails the
+            // Checked with the server, never taken unchecked from the HTTP
+            // cache ("no-cache": revalidate). A file the page has just loaded
+            // (the engine, on a first visit) comes back as a 304 and is taken
+            // from the HTTP cache, not downloaded twice. addAll fails the
             // install if any file fails, so a version is cached whole or not at all.
-            await cache.addAll(PRECACHE.map((url) => new Request(url, { cache: "reload", redirect: "error" })));
+            await cache.addAll(PRECACHE.map((url) => new Request(url, { cache: "no-cache", redirect: "error" })));
         })(),
     );
 });

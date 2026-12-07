@@ -69,7 +69,38 @@ function track(reg: ServiceWorkerRegistration) {
     });
 }
 
-/** Starts once per page: registers the worker and listens. Production builds only. */
+// The worker's first install downloads the whole app (the engine included)
+// while the page may still be loading its own engine: on a slow phone that
+// cost ~10% of the time to "Your move." So it registers only once the page
+// is quiet: after load, when the browser is idle, and after any engine this
+// page is starting (Play, Analysis) is ready (at most 20 s of waiting).
+const holds = new Set<Promise<void>>();
+
+/** Delays the service worker's registration until `p` settles (an engine starting); returns `p`. */
+export function holdRegistration<T>(p: Promise<T>): Promise<T> {
+    const q: Promise<void> = p.then(
+        () => undefined,
+        () => undefined,
+    );
+    holds.add(q);
+    void q.then(() => holds.delete(q));
+    return p;
+}
+
+async function quiet(): Promise<void> {
+    if (document.readyState !== "complete") await new Promise((r) => window.addEventListener("load", r, { once: true }));
+    const idle = () =>
+        new Promise<void>((r) => ("requestIdleCallback" in window ? window.requestIdleCallback(() => r(), { timeout: 3000 }) : setTimeout(r, 300)));
+    await idle();
+    const cap = new Promise<void>((r) => setTimeout(r, 20_000));
+    while (holds.size) {
+        const done = await Promise.race([Promise.all([...holds]).then(() => true), cap.then(() => false)]);
+        if (!done) break;
+    }
+    await idle();
+}
+
+/** Starts once per page: listens, and registers the worker once the page is quiet. Production builds only. */
 export function startPwa(): void {
     if (started || typeof window === "undefined") return;
     started = true;
@@ -91,8 +122,8 @@ export function startPwa(): void {
         // After "Reload": the new version took over; load the page from it.
         if (reloading) window.location.reload();
     });
-    navigator.serviceWorker
-        .register("/sw.js", { scope: "/", updateViaCache: "none" })
+    void quiet()
+        .then(() => navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" }))
         .then((reg) => {
             registration = reg;
             track(reg);
