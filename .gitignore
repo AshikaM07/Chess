@@ -35,3 +35,4 @@ web/*.tsbuildinfo
 # Playwright output (web/e2e)
 web/test-results/
 web/playwright-report/
+web/lighthouse-summary.json

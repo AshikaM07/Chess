@@ -1,0 +1,14 @@
+{
+    "$comment": "Budgets (DESIGN.md, Weeks 10-11). CI fails when one is exceeded: npm run size -- --check, npm run lighthouse -- --check, and the engine-ready test (e2e/perf.e2e.ts). Sizes in KB (1024 bytes), gzipped as scripts/size-report.mjs counts them. Set 2026-12-07: first-load JS at the measured size + 5 KB, total transfer at the measured size + 5%, ply.wasm at 234,230 bytes + 5%; tightened again after the cuts.",
+    "pages": {
+        "/": { "firstLoadJsKB": 150.7, "totalTransferKB": 248.7 },
+        "/play/": { "firstLoadJsKB": 166.7, "totalTransferKB": 392.9 },
+        "/analysis/": { "firstLoadJsKB": 163.6, "totalTransferKB": 385.7 },
+        "/saved/": { "firstLoadJsKB": 152.4, "totalTransferKB": 249.6 },
+        "/settings/": { "firstLoadJsKB": 148.1, "totalTransferKB": 246.5 },
+        "/about/": { "firstLoadJsKB": 145.1, "totalTransferKB": 243.9 }
+    },
+    "wasmBytes": 245942,
+    "lighthouse": { "lcpMs": 2500, "tbtMs": 300, "cls": 0.05 },
+    "engineReadyMs": 2000
+}

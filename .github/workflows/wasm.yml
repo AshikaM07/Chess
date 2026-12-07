@@ -88,7 +88,7 @@ jobs:
           if grep -rl "Invalid FEN: must contain six space" out/_next; then
             echo "chess.js is in the production build"; exit 1
           fi
-          npm run size
+          npm run size -- --check
 
       # The app in a real browser (Playwright's Chromium, DESIGN.md Weeks
       # 10-11): every page at a phone size and a desktop size, against the
@@ -99,6 +99,20 @@ jobs:
       - name: Browser tests (Playwright)
         working-directory: web
         run: npm run e2e
+      # Lighthouse, mobile preset with simulated throttling, 3 runs per page;
+      # fails if a median is over its budget (budgets.json).
+      - name: Lighthouse (budgets)
+        working-directory: web
+        run: |
+          python3 ../tools/web/serve_export.py 8123 --local &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8123/ >/dev/null && break; sleep 1; done
+          npm run lighthouse -- --check
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: lighthouse-summary
+          path: web/lighthouse-summary.json
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
