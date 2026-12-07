@@ -35,6 +35,13 @@ export default defineConfig({
         { name: "desktop", testIgnore: "**/layout.e2e.ts", use: { viewport: { width: 1280, height: 800 } } },
         // Seven screen sizes, set by the tests themselves.
         { name: "layout", testMatch: "**/layout.e2e.ts" },
+        // Safari's engine (WebKit) at an iPhone's size, with touch: CI only
+        // (PLY_WEBKIT=1, its own step). The smoke tests and one full game
+        // as White, tapping. Not real Safari on a real iPhone, but the same
+        // engine's threads, IndexedDB and touch handling.
+        ...(process.env.PLY_WEBKIT
+            ? [{ name: "iphone", testMatch: ["**/smoke.e2e.ts", "**/game.e2e.ts"], use: { browserName: "webkit" as const, channel: undefined, viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true } }]
+            : []),
     ],
     webServer: {
         command: `${python} ../tools/web/serve_export.py ${PORT} --local`,

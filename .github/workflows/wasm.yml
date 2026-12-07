@@ -93,12 +93,21 @@ jobs:
       # The app in a real browser (Playwright's Chromium, DESIGN.md Weeks
       # 10-11): every page at a phone size and a desktop size, against the
       # export just built, with the engine just built.
-      - name: Install Playwright's Chromium
+      - name: Install Playwright's Chromium and WebKit
         working-directory: web
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium webkit
       - name: Browser tests (Playwright)
         working-directory: web
         run: npm run e2e
+      # Safari's engine at an iPhone's size (DESIGN.md Weeks 12-13): the
+      # smoke tests and a full game as White, tapping.
+      - name: Browser tests in WebKit (iPhone size)
+        if: ${{ !cancelled() }}
+        working-directory: web
+        env:
+          PLY_WEBKIT: "1"
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-webkit
+        run: npx playwright test --project=iphone --output=test-results-webkit
       # Lighthouse, mobile preset with simulated throttling, 3 runs per page;
       # fails if a median is over its budget (budgets.json).
       - name: Lighthouse (budgets)
@@ -120,6 +129,8 @@ jobs:
           path: |
             web/playwright-report
             web/test-results
+            web/test-results-webkit
+            web/playwright-report-webkit
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
