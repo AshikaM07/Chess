@@ -5592,3 +5592,46 @@ was needed; the stress run above is the confirmation for Android.
 
 **What I learned:** a port of a test has to keep the original's ordering
 rules, not just its checks; a fast engine finds the race.
+
+## 2026-12-07 — Android: the search thread's stack, measured
+
+**Why:** after stop point 2 the user asked for proof that the search
+thread's default Android stack has real headroom, not just that bench
+passes, with a rule: under ~2× margin, start it with an explicit stack.
+
+**How (debug APK only, PLY_STACK_PROBE; DESIGN.md has the method):** before
+each search the thread's unused stack is painted with a pattern; after it,
+the lowest changed word gives the stack really used (the deepest node's
+callees included). Plus -fstack-usage frame sizes for both ABIs. 40 s of go
+infinite on five sharp positions on the CI emulator (x86_64).
+
+**Results (run 47887355156):**
+
+| Position | Max ply | Stack used | Per ply |
+|---|---|---|---|
+| Kiwipete | 34 | 11.2 KB | 281 B |
+| WAC.001 | 30 | 10.2 KB | 285 B |
+| Queens, open kings (checks) | 36 | 15.1 KB | 377 B |
+| Rook endgame with checks | 34 | 13.2 KB | 343 B |
+| Fine #70 | 57 | 20.7 KB | 340 B |
+
+The thread's stack: 1019120 bytes (995 KB) with a 4 KB guard; think()'s own
+frame sits 1.9 KB down. Frames (x86_64 / arm64): alphaBetaRec 296 / 304 B,
+quiescence 120 / 144 B, think 1896 / 1968 B, generateLegalMoves 728 /
+768 B; no dynamic (alloca) frames in the search.
+
+**Worst case at kMaxPly = 128:** 1.9 KB + 128 × 377 B (the worst measured
+per-ply cost, leaves included) ≈ 50 KB on x86_64; arm64's frames are up to
+~20% larger, so ≈ 60 KB. Against 995 KB: **headroom ≈ 935 KB, about 16×
+the projected worst case** (2× was the bar). **Decision: no change**; the
+search thread keeps the default stack. WASM already sets 2 MB explicitly.
+
+**Predictions vs results:** frames 200-500 B: right (296-304). Used in 40 s
+searches 15-40 KB: lower (10-21 KB; the max ply was 30-57, as predicted
+only for Fine #70). Projected 40-80 KB: right (50-60 KB).
+
+**What went wrong:** the first probe left 16 KB unpainted below its own
+frame, so four of the five positions read an identical 18696 bytes: the
+floor of the method, not a measurement (run 47885137115). Now 1 KB, and a
+reading with nothing touched is marked "at-most". Fine #70 read the same
+21240 bytes both times.
