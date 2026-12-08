@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The canvas's background (globals.css --bg), dark and light. -->
+    <!-- The canvas's background (globals.css, the bg variable), dark and light. -->
     <color name="ply_bg_dark">#0D1110</color>
     <color name="ply_bg_light">#F4F3EE</color>
     <!-- maskable-512.png's own background, behind its inset. -->
