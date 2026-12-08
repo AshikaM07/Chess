@@ -36,6 +36,9 @@ import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
+/** The page's messages that debug builds log (the replies it waits for). */
+private val KEY_REPLY = Regex("^(uci (uciok|readyok|legalmoves|bestmove)|engine-error|pause|resume|saved|update)")
+
 /**
  * Ply for Android: the web UI (web/out-android, in the APK's assets) in one
  * WebView, the engine native behind the PlyNative bridge (DESIGN.md, "The
@@ -62,9 +65,9 @@ class MainActivity : ComponentActivity() {
     private var dark: Boolean? = null
     private lateinit var updates: UpdateChecker
     private val sink: (String) -> Unit = { msg ->
-        // Debug builds: what reaches the page, but not the search's info lines
+        // Debug builds: the replies the page waits for, when they reach it
         // (the first "uci" waited 3-5 s for uciok on the emulator; this says where).
-        if (BuildConfig.DEBUG && !msg.startsWith("uci info")) Log.i("PlyPage", "to page ${msg.take(60)}${if (page == null) " (no page)" else ""}")
+        if (BuildConfig.DEBUG && KEY_REPLY.containsMatchIn(msg)) Log.i("PlyPage", "to page ${msg.take(60)}${if (page == null) " (no page)" else ""}")
         page?.postMessage(msg)
     }
 

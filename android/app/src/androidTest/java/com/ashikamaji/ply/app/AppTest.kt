@@ -135,15 +135,12 @@ class AppTest {
         // One touch, no retry: a touch right after Ply's move must count (run
         // 48071879016 touched d2 before the page had the new legal moves, and
         // the board dropped it; the board now keeps such taps and replays them).
-        // Every pointer and click event the page gets, with its square, for a failure's log.
-        js("(function(){window.__ev=[]; if(window.__evOn) return; window.__evOn=1; ['pointerdown','pointerup','pointercancel','click'].forEach(t=>document.addEventListener(t,e=>window.__ev.push(t+':'+(e.target.closest?.('[data-square]')?.dataset.square||e.target.tagName)+'@'+Math.round(performance.now())),{capture:true}))})()")
-        val before = js("Math.round(performance.now()) + ' movable ' + document.querySelectorAll('[data-square][class*=movable]').length")
         touch(from, "document.querySelector('[data-square=$from]')")
         try {
             waitUntil("$from selected", 5_000, "document.querySelector('[data-square=$from]')?.getAttribute('aria-pressed') === 'true'")
         } catch (e: AssertionError) {
             log("FAIL $from not selected by one touch: ${js("document.querySelector('[data-square=$from]')?.getAttribute('aria-label')")}, status ${js(status())}")
-            log("FAIL before the touch: t=$before; now: movable ${js("document.querySelectorAll('[data-square][class*=movable]').length")}; events ${js("(window.__ev||[]).join(' ')")}")
+            log("FAIL now: movable ${js("document.querySelectorAll('[data-square][class*=movable]').length")}; t=${js("Math.round(performance.now())")}; the page's last events ${js("(window.__ev||[]).slice(-12).join(' ')")}")
             throw e
         }
         touch(to, "document.querySelector('[data-square=$to]')")
@@ -196,6 +193,9 @@ class AppTest {
         }
         waitHydrated("Play")
         waitUntil("Play: Your move.", 60_000, "location.pathname === '/play/' && ${status()}.startsWith('Your move')")
+        // Every pointer and click event the page gets, with its square, for a
+        // failure's log; installed once, so nothing delays the touches.
+        js("(function(){window.__ev=[]; ['pointerdown','pointerup','pointercancel','click'].forEach(t=>document.addEventListener(t,e=>window.__ev.push(t+':'+(e.target.closest?.('[data-square]')?.dataset.square||e.target.tagName)+'@'+Math.round(performance.now())),{capture:true}))})()")
         val afterE4 = move("e2", "e4")
         waitUntil("Ply answered 1. e4", 60_000, plyAnswered(afterE4))
 

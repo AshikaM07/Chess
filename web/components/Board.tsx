@@ -67,13 +67,17 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
     const lastTo = lastMove?.slice(2, 4);
 
     // Selection, drag and promotion are remembered with the position they
-    // belong to: a new position (a move by either side) clears them.
-    const [selection, setSelection] = useState<{ fen: string; square: Square } | null>(null);
-    const [dragFrom, setDragFrom] = useState<{ fen: string; square: Square } | null>(null);
-    const [promotion, setPromotion] = useState<{ fen: string; moves: string[] } | null>(null);
-    const selected = interactive && selection?.fen === fen ? selection.square : null;
-    const dragging = interactive && dragFrom?.fen === fen ? dragFrom.square : null;
-    const promoting = interactive && promotion?.fen === fen ? promotion.moves : null;
+    // belong to: a new position (a move by either side) clears them. The
+    // position is the placement and side to move only: after a move Play
+    // shows a preview FEN until the engine's answer, whose move counters and
+    // en passant field differ, and a tap made in between was thrown away.
+    const pos = fen.split(" ").slice(0, 2).join(" ");
+    const [selection, setSelection] = useState<{ pos: string; square: Square } | null>(null);
+    const [dragFrom, setDragFrom] = useState<{ pos: string; square: Square } | null>(null);
+    const [promotion, setPromotion] = useState<{ pos: string; moves: string[] } | null>(null);
+    const selected = interactive && selection?.pos === pos ? selection.square : null;
+    const dragging = interactive && dragFrom?.pos === pos ? dragFrom.square : null;
+    const promoting = interactive && promotion?.pos === pos ? promotion.moves : null;
 
     const movable = useMemo(() => (interactive ? movableSquares(legalMoves) : new Set<Square>()), [interactive, legalMoves]);
     const targets = useMemo(() => (selected ? targetsFrom(legalMoves, selected) : new Map<Square, string[]>()), [legalMoves, selected]);
@@ -85,7 +89,7 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
 
     const play = (moves: string[]) => {
         setSelection(null);
-        if (moves.length > 1) setPromotion({ fen, moves });  // the same from/to: a promotion
+        if (moves.length > 1) setPromotion({ pos, moves });  // the same from/to: a promotion
         else onMove(moves[0]!);
     };
 
@@ -95,7 +99,7 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
         if (!interactive) return;
         const moves = targets.get(sq);
         if (moves) play(moves);
-        else if (movable.has(sq) && !wasSelected) setSelection({ fen, square: sq });
+        else if (movable.has(sq) && !wasSelected) setSelection({ pos, square: sq });
         else setSelection(null);
     };
 
@@ -133,7 +137,7 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
             return;
         }
         press.current = { pointerId: e.pointerId, from: sq, startX: e.clientX, startY: e.clientY, dragging: false, wasSelected: sq === selected };
-        setSelection({ fen, square: sq });
+        setSelection({ pos, square: sq });
         boardRef.current?.setPointerCapture?.(e.pointerId);
     };
 
@@ -143,7 +147,7 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
         lastPointer.current = { x: e.clientX, y: e.clientY };
         if (!p.dragging && Math.hypot(e.clientX - p.startX, e.clientY - p.startY) > DRAG_START) {
             p.dragging = true;
-            setDragFrom({ fen, square: p.from });
+            setDragFrom({ pos, square: p.from });
         }
         if (p.dragging) moveGhost(e.clientX, e.clientY);
     };
@@ -177,8 +181,8 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
     const onSquareClick = (sq: Square, fromKeyboard: boolean) => {
         if (!interactive) {
             if (waiting) {
-                const kept = early.current?.fen === fen ? early.current.squares : [];
-                early.current = { fen, squares: [...kept, sq].slice(-2) };
+                const kept = early.current?.pos === pos ? early.current.squares : [];
+                early.current = { pos, squares: [...kept, sq].slice(-2) };
             }
             return;
         }
@@ -187,22 +191,22 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
 
     // Taps made while waiting for the legal moves, replayed once they're in:
     // a piece selects it, then one of its targets plays the move.
-    const early = useRef<{ fen: string; squares: Square[] } | null>(null);
+    const early = useRef<{ pos: string; squares: Square[] } | null>(null);
     useEffect(() => {
         const kept = early.current;
         if (!interactive || !kept) return;
         early.current = null;
-        if (kept.fen !== fen) return;
+        if (kept.pos !== pos) return;
         let sel: Square | null = null;
         for (const sq of kept.squares) {
             const moves = sel ? targetsFrom(legalMoves, sel).get(sq) : undefined;
             if (moves) return play(moves);
             sel = movable.has(sq) && sq !== sel ? sq : null;
         }
-        if (sel) setSelection({ fen, square: sel });
+        if (sel) setSelection({ pos, square: sel });
         // Runs when the legal moves arrive (interactive turns true), not on every render.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [interactive, fen, legalMoves]);
+    }, [interactive, pos, legalMoves]);
 
     // Keyboard: the board is one Tab stop (roving tabindex). Arrow keys move
     // the focus square in screen directions; Enter or Space on a square

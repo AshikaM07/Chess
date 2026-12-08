@@ -137,6 +137,18 @@ describe("Board (tap-to-move)", () => {
         expect(onMove).toHaveBeenCalledWith("e2e4");
     });
 
+    // The case the emulator hit: after Ply's 1...d5 Play shows a preview FEN
+    // (the old move counters) until the engine's answer, whose FEN differs
+    // only there. Keyed by the whole FEN, the tap on d2 was thrown away.
+    it("a tap kept while waiting survives the engine's FEN differing from the preview only in counters and en passant", async () => {
+        const preview = "rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e3 0 1";
+        const engine = "rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+        const { container, rerender } = render(<Board {...props({ fen: preview, waiting: true })} />);
+        await userEvent.click(sq(container, "d2"));
+        rerender(<Board {...props({ fen: engine, legalMoves: ["d2d3", "d2d4", "e4d5", "g1f3"], interactive: true })} />);
+        expect(sq(container, "d2").classList).toContain("selected");
+    });
+
     it("taps while waiting are dropped if they turn out illegal, or the position changes", async () => {
         const onMove = vi.fn();
         const { container, rerender } = render(<Board {...props({ waiting: true, onMove })} />);

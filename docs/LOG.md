@@ -5837,3 +5837,31 @@ run 5% slower than the rest, as Chrome's compiler warms up). The phone
 searches at about a sixth of the laptop's speed (1.86 M nodes/s native
 on the laptop in the build of 2026-12-08), which is what About's
 "phones are slower" refers to.
+
+## 2026-12-08 — The lost tap, corrected: the fix kept the tap, then threw it away
+
+**The first fix (ddbc3d9) didn't work:** the next two emulator runs
+(48085897579, 48086864777) still lost the first touch on d2 after Ply's
+1...d5, now with no retry to hide it. A run with diagnostics (48090506000)
+passed, apparently because its extra calls delayed the touch by a few
+milliseconds: a race, but not only the one I'd fixed.
+
+**The real cause:** until the engine answers legalmoves, Play shows a FEN
+it computes itself (`previewFen`: the new placement and side to move, the
+rest copied from the previous position). The engine's FEN then differs in
+the move counters and en passant field; after a move by Black the
+full-move number always does. The board remembered its selection, and
+now the kept taps, with the whole FEN, so the answer arriving looked like
+a new position and cleared them. The tap was kept, then thrown away.
+
+**The fix:** the board keys selection, drag, promotion and kept taps by
+the placement and side to move only. A board test reproduces the emulator
+case (preview "... e3 0 1", engine "... - 0 2"); it fails without the fix.
+AppTest's event recorder is installed once, so nothing delays its touches.
+
+**Also from these runs:** the page's first "uci" waited 3-5 s for uciok in
+every run, passing or not (over the page's 5 s limit once: "Engine error:
+timeout" on Play). Debug builds now log when the engine answers and when
+it reaches the page; the first try logged everything and the bench's
+output pushed the start out of the log, so it now logs only the replies
+the page waits for.
