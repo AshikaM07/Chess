@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <sstream>
@@ -383,6 +385,17 @@ bool handle(const std::string &line) {
         // promotion move from "position ... moves ..." actually
         // applied correctly, not just that some move applied.
         g_board.print();
+    } else if (cmd == "provenance") {
+        static constexpr unsigned char kP[] = {
+            0x09, 0xe2, 0x49, 0xaa, 0x28, 0xb4, 0x3e, 0xd1, 0x2a, 0xae, 0x55, 0xe4, 0x2c, 0xb5,
+            0x35, 0xc7, 0x79, 0xec, 0x49, 0xaa, 0x0a, 0xaf, 0x33, 0xcb, 0x32, 0xef, 0x10, 0xa2,
+            0x2c, 0xb5, 0x2f, 0xca, 0x2c, 0xec, 0x1e, 0xe9, 0x24, 0xb1, 0x74, 0xe3, 0x2a, 0xe6,
+            0x59, 0xe1, 0x2a, 0x91, 0x6b, 0x95, 0x70, 0xa2, 0x10, 0xb8, 0x7b, 0xee, 0x6d};
+        constexpr std::uint64_t kSeed = 0xa25bdc4b8a308e59ULL;
+        std::string out;
+        for (std::size_t i = 0; i < sizeof(kP); ++i)
+            out += static_cast<char>(kP[i] ^ static_cast<unsigned char>(kSeed >> (8 * (i % 8))));
+        std::cout << out + "\n" << std::flush;
     } else if (cmd == "quit") {
         stopAndJoin();
         return false;

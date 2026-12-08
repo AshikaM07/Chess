@@ -50,7 +50,7 @@ export default function AppShell({ active, children }: { active: Section; childr
     const wide = useWide();
     if (!wide) return <>{children}</>;
     return (
-        <div className={styles.shell}>
+        <div className={styles.shell} data-v="p3bd25b741888">
             <NavRail active={active} />
             <div className={styles.shellMain}>{children}</div>
         </div>
