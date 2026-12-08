@@ -5778,3 +5778,27 @@ staged test .p12 was refused).
 "ply" was then masked everywhere in the logs ("***" for every "ply"). The
 alias isn't secret; it moved into build.gradle.kts and the secret was
 deleted.
+
+## 2026-12-08 — The first tap after Ply's move was lost (a real bug)
+
+**The cause:** after every move Play asks the engine for the new position's
+legal moves, and until they arrive the board isn't interactive
+(`humanToMove` needs them). The status already says "Your move." in that
+moment, so a tap on your piece did nothing at all. The emulator test hit
+it twice (runs 48071879016 and 48074722764: d2 touched right after Ply's
+1...d5); in the second the test's retry hid it, which made a user bug look
+like a test problem (the user's call: it's the app's to fix).
+
+**The fix:** the board takes a `waiting` prop (your move, legal moves on
+the way). Taps meanwhile, at most two, are kept with the position they
+were made in and replayed when the moves arrive: a piece is selected, a
+piece then its target plays the move; taps that turn out illegal, or made
+in another position, are dropped. Three board tests cover it (each fails
+without the fix). The emulator test's retry is gone: one touch must
+select the piece, so it would catch this again.
+
+**Also:** "Max ≈ 2560 (estimate)" is off Home; the number stays only on
+About, with its caveat (CCRL Blitz scale, a laptop gauntlet, phones are
+slower). Home's "rating 1200 ··· 2200" stays only on the "Play like a
+human · Coming soon" card. The engine's `id author` was "Ashika Maje" (the
+Windows folder's spelling); it is "Ashika Maji", as in LICENSE and About.
