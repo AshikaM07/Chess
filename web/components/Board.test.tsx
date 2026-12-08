@@ -116,6 +116,42 @@ describe("Board (tap-to-move)", () => {
         expect(container.querySelector(".selected, .movable, .target")).toBeNull();
     });
 
+    // The legal moves are asked for after every move: a tap before they arrive
+    // was lost (the emulator test touched d2 right after Ply's 1...d5).
+    it("a tap while waiting for the legal moves selects the piece when they arrive", async () => {
+        const { container, rerender } = render(<Board {...props({ waiting: true })} />);
+        await userEvent.click(sq(container, "e2"));
+        expect(container.querySelector(".selected")).toBeNull();
+        rerender(<Board {...props({ legalMoves: START_MOVES, interactive: true })} />);
+        expect(sq(container, "e2").classList).toContain("selected");
+        expect(sq(container, "e4").classList).toContain("target");
+    });
+
+    it("a piece and a target tapped while waiting play the move when the legal moves arrive", async () => {
+        const onMove = vi.fn();
+        const { container, rerender } = render(<Board {...props({ waiting: true, onMove })} />);
+        await userEvent.click(sq(container, "e2"));
+        await userEvent.click(sq(container, "e4"));
+        expect(onMove).not.toHaveBeenCalled();
+        rerender(<Board {...props({ legalMoves: START_MOVES, interactive: true, onMove })} />);
+        expect(onMove).toHaveBeenCalledWith("e2e4");
+    });
+
+    it("taps while waiting are dropped if they turn out illegal, or the position changes", async () => {
+        const onMove = vi.fn();
+        const { container, rerender } = render(<Board {...props({ waiting: true, onMove })} />);
+        await userEvent.click(sq(container, "e2"));
+        await userEvent.click(sq(container, "e5"));
+        rerender(<Board {...props({ legalMoves: START_MOVES, interactive: true, onMove })} />);
+        expect(onMove).not.toHaveBeenCalled();
+        expect(container.querySelector(".selected")).toBeNull();
+        const after = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1";
+        rerender(<Board {...props({ fen: after, waiting: true, onMove })} />);
+        await userEvent.click(sq(container, "e7"));
+        rerender(<Board {...props({ legalMoves: START_MOVES, interactive: true, onMove })} />);
+        expect(container.querySelector(".selected")).toBeNull();
+    });
+
     it("marks captures with a ring", async () => {
         const fen = "rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 2";
         const { container } = render(<Board {...props({ fen, legalMoves: ["e4e5", "e4d5"], interactive: true })} />);

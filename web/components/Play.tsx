@@ -664,6 +664,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
             lastMove={viewPly !== null ? (game.moves[viewPly - 1] ?? null) : (game.moves.at(-1) ?? null)}
             check={viewPly !== null ? (game.checks[viewPly] ?? false) : (game.legal?.check ?? false)}
             onMove={humanMove}
+            waiting={viewPly === null && !!engine && game.legal === null && sideToMove(game) === game.humanSide && !outcome(game)}
         />
     );
     const plyBar = (

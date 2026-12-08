@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { Side } from "@/lib/game";
 import {
     FILES,
@@ -34,6 +34,12 @@ export interface BoardProps {
     /** An arrow over the board (Ply's best move while analysing), as UCI. */
     arrow?: string | null;
     onMove: (uci: string) => void;
+    /**
+     * Your move, but the legal moves for this position haven't arrived yet
+     * (asked for after every move). Taps meanwhile are kept, at most two,
+     * and replayed when they arrive: a tap right after Ply's move isn't lost.
+     */
+    waiting?: boolean;
 }
 
 /** A pointer is down on a movable piece; past DRAG_START px it becomes a drag. */
@@ -54,7 +60,7 @@ const DRAG_START = 4;
  * reports a move from the legal moves it was given. Moves are made by
  * tapping (a piece, then a target) or by dragging; promotions open a picker.
  */
-export default function Board({ fen, legalMoves, orientation, interactive, lastMove = null, check = false, arrow = null, onMove }: BoardProps) {
+export default function Board({ fen, legalMoves, orientation, interactive, lastMove = null, check = false, arrow = null, onMove, waiting = false }: BoardProps) {
     const pieces = useMemo(() => placement(fen), [fen]);
     const checkSquare = check ? kingSquare(pieces, sideToMoveOf(fen)) : null;
     const lastFrom = lastMove?.slice(0, 2);
@@ -169,8 +175,34 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
     // squares, the opponent's pieces). Presses on our own pieces are
     // handled by the pointer handlers above.
     const onSquareClick = (sq: Square, fromKeyboard: boolean) => {
+        if (!interactive) {
+            if (waiting) {
+                const kept = early.current?.fen === fen ? early.current.squares : [];
+                early.current = { fen, squares: [...kept, sq].slice(-2) };
+            }
+            return;
+        }
         if (fromKeyboard || !movable.has(sq)) tap(sq);
     };
+
+    // Taps made while waiting for the legal moves, replayed once they're in:
+    // a piece selects it, then one of its targets plays the move.
+    const early = useRef<{ fen: string; squares: Square[] } | null>(null);
+    useEffect(() => {
+        const kept = early.current;
+        if (!interactive || !kept) return;
+        early.current = null;
+        if (kept.fen !== fen) return;
+        let sel: Square | null = null;
+        for (const sq of kept.squares) {
+            const moves = sel ? targetsFrom(legalMoves, sel).get(sq) : undefined;
+            if (moves) return play(moves);
+            sel = movable.has(sq) && sq !== sel ? sq : null;
+        }
+        if (sel) setSelection({ fen, square: sel });
+        // Runs when the legal moves arrive (interactive turns true), not on every render.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [interactive, fen, legalMoves]);
 
     // Keyboard: the board is one Tab stop (roving tabindex). Arrow keys move
     // the focus square in screen directions; Enter or Space on a square
