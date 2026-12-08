@@ -3064,8 +3064,11 @@ the projected use), the search thread gets an explicit stack as above.
   process); the activity keeps the page's latest reply proxy and the
   reader thread posts every line to the main thread, which forwards it
   (lines with no page listening are dropped: a new page's `uci` comes
-  first anyway). Rotation and dark-mode changes don't recreate the
-  activity (configChanges), so the page isn't reloaded either.
+  first anyway). Rotation, resizing and the keyboard don't recreate the
+  activity (configChanges), so the page isn't reloaded either. A
+  dark-mode change does (found while building it: the WebView's
+  prefers-color-scheme follows the activity's theme, values-night, which
+  only a recreate applies); the page comes back at the same address.
 - **Process death:** the page's address is kept in the saved instance
   state and reloaded; the game comes back from IndexedDB as on the web.
 - **Assets:** web/out-android is copied into the APK under assets/web/ by
@@ -3087,11 +3090,23 @@ the projected use), the search thread gets an explicit stack as above.
   note shows from the next launch's `hello` onward without a new request.
 - **Icon:** the adaptive icon's foreground is maskable-512.png, inset 12%
   so the maskable safe zone (the middle 80%) fits Android's 66 dp safe
-  circle; background #0d1110. The splash screen: the same icon on
+  circle; background #1c2421 (found while building it: that is
+  maskable-512.png's own background, so the inset shows no ring; #0d1110
+  stays the splash screen's). The splash screen: the same icon on
   #0d1110 (core-splashscreen, so Android 8-11 get it too).
 - **Pure Kotlin for the logic** (paths and MIME types, message parsing,
   the version decision, the Save-as request), unit-tested on the JVM;
   the Activity only wires them to Android.
+- **The app's instrumented test** (AppTest, Espresso-Web taps,
+  JavaScript reads): Home from the APK at the app's origin; a request to
+  another origin refused; a game through the bridge; background and
+  return during Ply's search; rotation keeps the activity and page; Back
+  from Play to Home; the game resumed from storage; the activity
+  recreated (as after process death); /bench/ 289924 through the WebView.
+  Each test class runs in its own process (the Test Orchestrator), since
+  libply.so's engine is one per process.
+- **File chooser:** any file (`*/*`): .pgn files often have no MIME type
+  Android knows, and the page checks the text anyway.
 
 | Step 4 | Prediction |
 |---|---|

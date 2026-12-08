@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Light: the WebView's prefers-color-scheme follows the theme's
+         isLightTheme, so the page's "system" theme follows Android's. -->
+    <style name="Theme.Ply" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/ply_bg_light</item>
+    </style>
+
+    <!-- The splash screen (core-splashscreen, so Android 8-11 get it too). -->
+    <style name="Theme.Ply.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/ply_bg_dark</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ply_icon_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.Ply</item>
+    </style>
+</resources>

@@ -1,0 +1,136 @@
+package com.ashikamaji.ply.app
+
+import android.content.pm.ActivityInfo
+import android.util.Log
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.pressBack
+import androidx.test.espresso.web.sugar.Web.onWebView
+import androidx.test.espresso.web.webdriver.DriverAtoms.findElement
+import androidx.test.espresso.web.webdriver.DriverAtoms.webClick
+import androidx.test.espresso.web.webdriver.Locator
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * The app on the emulator (DESIGN.md, "The app itself"): the web content
+ * from the APK, the engine through the bridge, and the Android behaviour
+ * around them. One long test, in order, so the emulator boots once and each
+ * step starts where the last one left the app. Espresso-Web taps the page;
+ * JavaScript reads it.
+ */
+@RunWith(AndroidJUnit4::class)
+class AppTest {
+    private lateinit var scenario: ActivityScenario<MainActivity>
+
+    private fun log(msg: String) = Log.i("PlyAppTest", msg)
+
+    /** Runs [script] in the page; its result as JSON ("true", "\"text\"", "null"). */
+    private fun js(script: String): String {
+        val latch = CountDownLatch(1)
+        var out = "null"
+        scenario.onActivity { a -> a.webView.evaluateJavascript(script) { r -> out = r ?: "null"; latch.countDown() } }
+        if (!latch.await(10, TimeUnit.SECONDS)) fail("the page didn't answer: $script")
+        return out
+    }
+
+    private fun waitUntil(what: String, timeoutMs: Long, condition: String) {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            if (js("(function(){try{return !!($condition)}catch(e){return false}})()") == "true") {
+                log("ok $what")
+                return
+            }
+            Thread.sleep(250)
+        }
+        fail("timed out after $timeoutMs ms: $what. The page: ${js("location.pathname + ' | ' + document.body.innerText.slice(0, 300)")}")
+    }
+
+    private fun tap(css: String) {
+        onWebView().withElement(findElement(Locator.CSS_SELECTOR, css)).perform(webClick())
+    }
+
+    private fun tapButton(text: String) {
+        onWebView().withElement(findElement(Locator.XPATH, "//button[contains(normalize-space(.), '$text')]")).perform(webClick())
+    }
+
+    private fun status() = "(document.querySelector('[role=status]')||{}).textContent||''"
+    private fun piece(sq: String, colour: Char) = "document.querySelector('[data-square=$sq] [data-piece^=$colour]')"
+    /** Ply has answered the move from [from]: it's your move and that move is no longer the last one. */
+    private fun plyAnswered(from: String) =
+        "${status()}.startsWith('Your move') && !document.querySelector('[data-square=$from][aria-label*=\"last move\"]')"
+
+    @Test
+    fun theApp() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+
+        // 1. Home, from the APK, at the app's origin, with the bridge.
+        waitUntil("Home loaded from the APK", 30_000, "document.body.innerText.includes('Start game')")
+        assertEquals("\"https://appassets.androidplatform.net\"", js("location.origin"))
+        assertEquals("true", js("typeof window.PlyNative === 'object'"))
+        assertEquals("false", js("self.crossOriginIsolated"))
+
+        // 2. No request leaves the WebView.
+        js("window.__out = 'pending'; fetch('https://example.com/').then(r => window.__out = 'status ' + r.status, () => window.__out = 'refused')")
+        waitUntil("a request to another origin finishes", 10_000, "window.__out !== 'pending'")
+        assertNotEquals("\"status 200\"", js("window.__out"))
+        log("ok another origin: ${js("window.__out")}")
+
+        // 3. A game: the engine answers through the bridge.
+        tapButton("Start game")
+        waitUntil("Play: Your move.", 60_000, "location.pathname === '/play/' && ${status()}.startsWith('Your move')")
+        tap("[data-square=e2]")
+        tap("[data-square=e4]")
+        waitUntil("Ply answered 1. e4", 60_000, plyAnswered("e2"))
+
+        // 4. The background during Ply's search: the search stops, and Ply
+        //    searches again on return and moves.
+        tap("[data-square=d2]")
+        tap("[data-square=d4]")
+        scenario.moveToState(Lifecycle.State.CREATED)
+        Thread.sleep(1500)
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        waitUntil("Ply answered 2. d4 after the background", 60_000, plyAnswered("d2"))
+
+        // 5. Rotation keeps the activity and the page (no reload).
+        var before: MainActivity? = null
+        scenario.onActivity { before = it }
+        js("window.__mark = 42")
+        scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        Thread.sleep(2000)
+        scenario.onActivity { assertSame(before, it) }
+        assertEquals("42", js("window.__mark"))
+        scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+        Thread.sleep(1000)
+        log("ok rotation: same activity, same page")
+
+        // 6. Back goes back in the app (Play -> Home).
+        pressBack()
+        waitUntil("Back from Play to Home", 10_000, "location.pathname === '/' && document.body.innerText.includes('Start game')")
+
+        // 7. The game in progress was kept: Play opened afresh resumes it.
+        js("location.href = '/play/'")
+        waitUntil("the game resumed from storage", 30_000, "${piece("e4", 'w')} && ${piece("d4", 'w')} && ${status()}.startsWith('Your move')")
+
+        // 8. The activity recreated (as after process death): the same page, the same game.
+        scenario.recreate()
+        waitUntil("after recreate: Play, the same game", 30_000, "location.pathname === '/play/' && ${piece("d4", 'w')} && ${status()}.startsWith('Your move')")
+
+        // 9. bench through the WebView, the bridge and the native engine.
+        js("location.href = '/bench/'")
+        waitUntil("/bench/ ready", 30_000, "[...document.querySelectorAll('button')].some(b => b.textContent.includes('Run bench') && !b.disabled)")
+        tapButton("Run bench")
+        waitUntil("bench 289924 every run", 300_000, "(document.querySelector('[data-testid=bench-result]')||{}).textContent?.includes('nodes 289924 every run')")
+        log("PLYAPPBENCH ${js("document.querySelector('[data-testid=bench-result]').textContent")}")
+
+        log("APP OK")
+        scenario.close()
+    }
+}

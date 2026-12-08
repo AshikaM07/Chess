@@ -1,6 +1,46 @@
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.FileSystemOperations
+import javax.inject.Inject
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+}
+
+/**
+ * The app's web content (DESIGN.md, "The app itself"): web/out-android, made
+ * by `npm run build:android` in web/, copied into the APK under assets/web/.
+ */
+abstract class PlyWebAssets : DefaultTask() {
+    @get:Internal
+    abstract val webDir: DirectoryProperty
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    val webFiles: FileTree
+        get() = webDir.asFileTree
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @get:Inject
+    abstract val fs: FileSystemOperations
+
+    @TaskAction
+    fun copy() {
+        val src = webDir.get().asFile
+        if (!src.resolve("index.html").isFile || !src.resolve("play/index.html").isFile) {
+            throw GradleException("The app's web content is missing: run `npm run build:android` in web/ first (it writes ${src.path}).")
+        }
+        fs.sync {
+            from(src)
+            into(outputDir.dir("web"))
+        }
+    }
+}
+
+val plyWebAssets = tasks.register<PlyWebAssets>("plyWebAssets") {
+    webDir.set(rootProject.layout.projectDirectory.dir("../web/out-android"))
 }
 
 android {
@@ -17,6 +57,10 @@ android {
         versionCode = (project.findProperty("plyVersionCode") as String?)?.toInt() ?: 1
         versionName = (project.findProperty("plyVersionName") as String?) ?: "0.3.0 (dev)"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Each test class in its own process, with the app's data cleared: the
+        // engine is one per process (libply.so's state), and the app test
+        // starts as a first launch.
+        testInstrumentationRunnerArguments["clearPackageData"] = "true"
         ndk {
             // Phones, and the emulator.
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -53,6 +97,14 @@ android {
         }
     }
 
+    testOptions {
+        execution = "ANDROIDX_TEST_ORCHESTRATOR"
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -62,8 +114,24 @@ android {
     }
 }
 
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(plyWebAssets, PlyWebAssets::outputDir)
+    }
+}
+
 dependencies {
+    implementation("androidx.activity:activity-ktx:1.9.3")
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.core:core-splashscreen:1.0.1")
+    implementation("androidx.webkit:webkit:1.12.1")
     testImplementation("junit:junit:4.13.2")
+    // The real org.json for the JVM tests (android.jar's is a stub).
+    testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
+    androidTestImplementation("androidx.test.espresso:espresso-web:3.6.1")
+    androidTestUtil("androidx.test:orchestrator:1.5.1")
 }

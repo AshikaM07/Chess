@@ -1,8 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Step 2 of the Android plan: the native engine and its bridge only; the
-     WebView activity comes next (DESIGN.md, "The Android app"). -->
+<!-- Ply for Android (DESIGN.md, "The Android app"): one activity, one
+     WebView, the engine native. One permission: INTERNET, for the version
+     check, which Kotlin makes (the WebView never reaches the network). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- allowBackup false: Android's backup would copy the WebView's
+         IndexedDB to Google Drive (DESIGN.md: PGN export is the backup). -->
     <application
+        android:name=".app.PlyApp"
         android:allowBackup="false"
-        android:label="Ply" />
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="Ply"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Ply"
+        android:usesCleartextTraffic="false">
+
+        <!-- Rotation, resizing and the keyboard don't recreate the activity,
+             so the page isn't reloaded (the engine lives in the
+             Application regardless). A dark-mode change does: the page
+             comes back at the same address, as after process death. -->
+        <activity
+            android:name=".app.MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.Ply.Starting"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
 </manifest>

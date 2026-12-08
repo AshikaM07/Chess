@@ -174,9 +174,9 @@ jobs:
           if-no-files-found: error
 
   # Ply for Android (DESIGN.md, "The Android app"): the engine built with
-  # the NDK into libply.so (arm64-v8a, x86_64) and its bridge; Kotlin unit
-  # tests, then on an Android 14 emulator bench through the bridge (exactly
-  # 289924) and the protocol checks.
+  # the NDK into libply.so (arm64-v8a, x86_64), its bridge and the app;
+  # Kotlin unit tests, then on an Android 14 emulator bench through the
+  # bridge (exactly 289924), the protocol checks, and the app itself.
   android:
     runs-on: ubuntu-latest
     steps:
@@ -194,6 +194,19 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
+      # The app's web content (web/out-android), built here rather than
+      # waiting for the wasm job: the same sources, without the WASM engine.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: The app's web content
+        working-directory: web
+        run: |
+          npm ci
+          npm run build:android
+          du -sh out-android
       - name: Unit tests and build (debug APK, test APK)
         working-directory: android
         run: ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleDebugAndroidTest
@@ -201,6 +214,8 @@ jobs:
         working-directory: android
         run: |
           unzip -l app/build/outputs/apk/debug/app-debug.apk | grep "lib/.*/libply.so"
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -c "assets/web/" | sed 's/^/web files in the APK: /'
+          ls -la app/build/outputs/apk/debug/app-debug.apk
           ls -la app/build/intermediates/stripped_native_libs/debug/*/out/lib/*/libply.so 2>/dev/null || true
       - name: Enable KVM (the emulator's acceleration)
         run: |

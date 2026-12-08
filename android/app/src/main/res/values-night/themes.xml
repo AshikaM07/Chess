@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Ply" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ply_bg_dark</item>
+    </style>
+
+    <style name="Theme.Ply.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/ply_bg_dark</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ply_icon_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.Ply</item>
+    </style>
+</resources>

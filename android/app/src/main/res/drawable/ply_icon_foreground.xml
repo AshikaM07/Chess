@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- maskable-512.png, inset so its safe zone (the middle 80%) fits the
+     adaptive icon's 66 dp safe circle (DESIGN.md, "The app itself"). -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ply_maskable"
+    android:inset="12%" />
