@@ -6,7 +6,7 @@
 // (run 47889863735). Tests and the Android build use the real module.
 import type * as Native from "./native";
 
-export const APP_NOTE: typeof Native.APP_NOTE = "Saved games are stored in the app. Export them before uninstalling.";
+export const APP_NOTE: typeof Native.APP_NOTE = "";
 export const isAndroid: typeof Native.isAndroid = () => false;
 export const onNative: typeof Native.onNative = () => () => {};
 export const sendNative: typeof Native.sendNative = () => false;

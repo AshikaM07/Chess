@@ -112,7 +112,9 @@ describe.skipIf(!engineBuilt)("legalmoves vs chess.js", () => {
         expect(tally.mismatches).toEqual([]);
     });
 
-    it(`${GAMES} seeded random games`, { timeout: 300000 }, async () => {
+    // CI only: on the laptop at Idle priority (the low-CPU rule) it took 36
+    // minutes against its 5-minute limit. PLY_CROSSCHECK=1 runs it locally.
+    it.runIf(!!process.env.CI || !!process.env.PLY_CROSSCHECK)(`${GAMES} seeded random games`, { timeout: 300000 }, async () => {
         const tally: Tally = { positions: 0, mismatches: [], bishopsCase: 0 };
         const endings: Record<string, number> = {};
         const sanMismatches: string[] = [];

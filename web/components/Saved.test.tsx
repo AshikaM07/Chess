@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listGames, resetStoreForTests, saveGame, type SavedGame } from "@/lib/store";
@@ -31,8 +31,10 @@ afterEach(cleanup);
 describe("Saved games", () => {
     it("the empty state: start a game or import a PGN", async () => {
         render(<Saved />);
-        await settle();
-        expect(screen.getByRole("heading", { name: "No saved games yet" })).toBeTruthy();
+        // Each test has its own IndexedDB (beforeEach); the list loads from it
+        // asynchronously, so wait for it rather than a fixed 20 ms (that failed
+        // under load, in the full run).
+        expect(await screen.findByRole("heading", { name: "No saved games yet" })).toBeTruthy();
         expect(screen.getByRole("link", { name: /Start a game/ }).getAttribute("href")).toBe("/");
         expect(screen.getByRole("link", { name: "or import a PGN" }).getAttribute("href")?.replace(/\/$/, "")).toBe("/analysis");
     });
@@ -42,7 +44,7 @@ describe("Saved games", () => {
         await saveGame(game("a", new Date(now.getFullYear(), 11, 5).getTime(), "win", "checkmate"));
         await saveGame(game("b", new Date(now.getFullYear(), 11, 6).getTime(), "draw", "repetition"));
         render(<Saved />);
-        await settle();
+        await screen.findByText("2 games");
         const cards = screen.getAllByRole("listitem");
         expect(cards.map((c) => c.textContent)).toEqual([
             expect.stringContaining("You vs Ply · MediumDraw6 Dec · 31 moves · rep."),
@@ -58,8 +60,7 @@ describe("Saved games", () => {
     it("Open in Analysis links to the game; Delete asks first, then removes it from the device", async () => {
         await saveGame(game("a", 1000, "loss", "resignation"));
         render(<Saved />);
-        await settle();
-        expect(screen.getByRole("link", { name: /Open in Analysis/ }).getAttribute("href")?.replace(/\/(?=#)/, "")).toBe("/analysis#game=a");
+        expect((await screen.findByRole("link", { name: /Open in Analysis/ })).getAttribute("href")?.replace(/\/(?=#)/, "")).toBe("/analysis#game=a");
         await userEvent.click(screen.getByRole("button", { name: "Delete game" }));
         expect(screen.getByRole("alertdialog", { name: "Delete this game?" })).toBeTruthy();
         await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -68,14 +69,13 @@ describe("Saved games", () => {
         await userEvent.click(screen.getByRole("button", { name: "Delete" }));
         await settle();
         expect(await listGames()).toHaveLength(0);
-        expect(screen.getByRole("heading", { name: "No saved games yet" })).toBeTruthy();
+        expect(await screen.findByRole("heading", { name: "No saved games yet" })).toBeTruthy();
     });
 
     it("shows the newest 40, then more on request", async () => {
         for (let i = 0; i < 45; i++) await saveGame(game(`g${String(i).padStart(2, "0")}`, 1000 + i, "win", "checkmate"));
         render(<Saved />);
-        await settle();
-        expect(screen.getAllByRole("listitem")).toHaveLength(40);
+        await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(40));
         await userEvent.click(screen.getByRole("button", { name: "Show 5 more (5 left)" }));
         expect(screen.getAllByRole("listitem")).toHaveLength(45);
     });

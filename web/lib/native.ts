@@ -20,7 +20,7 @@
 import type { WorkerLike } from "./ply-engine";
 
 /** Saved and Settings, in the app: games live in the WebView's storage, which uninstalling deletes. */
-export const APP_NOTE = "Saved games are stored in the app. Export them before uninstalling.";
+export const APP_NOTE: string = "Saved games are stored in the app. Export them before uninstalling.";
 
 /** True in the Android app's build. Next.js inlines the variable at build time. */
 export function isAndroid(): boolean {
@@ -230,3 +230,4 @@ export const getAway = (): boolean => away;
 export const getServerAway = (): boolean => false;
 /** How many times the app has gone to the background (a search started before the latest was stopped). */
 export const pauseCount = (): number => pauses;
+

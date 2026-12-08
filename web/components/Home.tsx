@@ -12,7 +12,7 @@ import AppShell, { useWide } from "./AppShell";
 import Icon, { type IconName } from "./Icon";
 import Logo from "./Logo";
 import MiniBoard from "./MiniBoard";
-import { AppUpdateNote } from "./AppUpdate";
+import { AppUpdateNote } from "@/components/AppUpdate";
 import { InstallCard, OfflineCard, OfflineChip, UpdateToast } from "./PwaUi";
 import Segmented from "./Segmented";
 import styles from "./Home.module.css";
