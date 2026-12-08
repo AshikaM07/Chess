@@ -13,8 +13,14 @@ adb shell wm dismiss-keyguard
 adb shell svc power stayon true
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null
 adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
-./gradlew --no-daemon connectedDebugAndroidTest
+# The engine's tests first (about 5 minutes), then the app's: a freshly
+# booted emulator is busy (Play services, package scans, input devices
+# reconfigured), which stalled the page and recreated the activity in run
+# 48069270326.
+P=-Pandroid.testInstrumentationRunnerArguments.class
+./gradlew --no-daemon connectedDebugAndroidTest $P=com.ashikamaji.ply.engine.NativeEngineProtocolTest
 status=$?
+./gradlew --no-daemon connectedDebugAndroidTest $P=com.ashikamaji.ply.app.AppTest || status=1
 cd ..
 bash tools/android/stack_frames.sh | tee stack-frames.txt
 cd android

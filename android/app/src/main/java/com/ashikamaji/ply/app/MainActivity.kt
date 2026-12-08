@@ -83,6 +83,7 @@ class MainActivity : ComponentActivity() {
         splash.setKeepOnScreenCondition { !pageReady && SystemClock.uptimeMillis() < splashUntil }
 
         updates = UpdateChecker(this, BuildConfig.VERSION_CODE, release = !BuildConfig.DEBUG)
+        if (BuildConfig.DEBUG && savedInstanceState != null) Log.i("PlyPage", "recreated; configuration ${resources.configuration}")
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
 
         root = FrameLayout(this)
@@ -223,6 +224,12 @@ class MainActivity : ComponentActivity() {
             is PageMessage.Save -> startSave(m)
             is PageMessage.Unknown -> Log.w(TAG, "unknown message from the page: ${m.text.take(40)}")
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // The page's text follows Android's font size, as at start.
+        webView.settings.textZoom = (newConfig.fontScale * 100).toInt()
     }
 
     override fun onStart() {

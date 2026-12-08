@@ -18,13 +18,14 @@
         android:theme="@style/Theme.Ply"
         android:usesCleartextTraffic="false">
 
-        <!-- Rotation, resizing and the keyboard don't recreate the activity,
-             so the page isn't reloaded (the engine lives in the
-             Application regardless). A dark-mode change does: the page
-             comes back at the same address, as after process death. -->
+        <!-- Rotation, resizing, keyboards, language, font size and the like
+             don't recreate the activity, so the page isn't reloaded and
+             keeps its history (the engine lives in the Application
+             regardless). A dark-mode change does: the page comes back at
+             the same address, as after process death. -->
         <activity
             android:name=".app.MainActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|touchscreen|locale|layoutDirection|fontScale|fontWeightAdjustment|mcc|mnc|colorMode"
             android:exported="true"
             android:launchMode="singleTask"
             android:theme="@style/Theme.Ply.Starting"

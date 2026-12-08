@@ -79,11 +79,6 @@ class AppTest {
         fail("the app's window never got focus in 30 s; $windows")
     }
 
-    private fun tap(css: String) {
-        waitForFocus()
-        onWebView().withElement(findElement(Locator.CSS_SELECTOR, css)).perform(webClick())
-    }
-
     /**
      * A real touch (`input tap`) on the element [expr] finds, at its place on
      * the screen: the page gets a real user gesture, which Espresso-Web's
@@ -129,9 +124,21 @@ class AppTest {
     private fun status() = "(document.querySelector('[role=status]')||{}).textContent||''"
     /** Every piece on the board and its square, sorted: the position, as the page shows it. */
     private val boardJs = "[...document.querySelectorAll('[data-square] [data-piece]')].map(p => p.closest('[data-square]').dataset.square + p.dataset.piece).sort().join(' ')"
-    /** Ply has answered the move from [from]: it's your move and that move is no longer the last one. */
-    private fun plyAnswered(from: String) =
-        "${status()}.startsWith('Your move') && !document.querySelector('[data-square=$from][aria-label*=\"last move\"]')"
+    /**
+     * Your move [from]-[to] with real touches (Espresso-Web's synthetic
+     * clicks never moved a piece: run 48069270326 sent no move at all, and
+     * the old checks passed on the start position). Waits until the board
+     * shows it; returns the position then, for [plyAnswered].
+     */
+    private fun move(from: String, to: String): String {
+        touch(from, "document.querySelector('[data-square=$from]')")
+        touch(to, "document.querySelector('[data-square=$to]')")
+        waitUntil("your move $from-$to on the board", 15_000, "!!document.querySelector('[data-square=$to] [data-piece^=w]') && !document.querySelector('[data-square=$from] [data-piece]')")
+        return js(boardJs)
+    }
+
+    /** Ply has moved since the board was [afterYours], and it's your move again. */
+    private fun plyAnswered(afterYours: String) = "${status()}.startsWith('Your move') && $boardJs !== $afterYours"
 
     @Test
     fun theApp() {
@@ -175,18 +182,16 @@ class AppTest {
         }
         waitHydrated("Play")
         waitUntil("Play: Your move.", 60_000, "location.pathname === '/play/' && ${status()}.startsWith('Your move')")
-        tap("[data-square=e2]")
-        tap("[data-square=e4]")
-        waitUntil("Ply answered 1. e4", 60_000, plyAnswered("e2"))
+        val afterE4 = move("e2", "e4")
+        waitUntil("Ply answered 1. e4", 60_000, plyAnswered(afterE4))
 
         // 4. The background during Ply's search: the search stops, and Ply
         //    searches again on return and moves.
-        tap("[data-square=d2]")
-        tap("[data-square=d4]")
+        val afterD4 = move("d2", "d4")
         scenario.moveToState(Lifecycle.State.CREATED)
         Thread.sleep(1500)
         scenario.moveToState(Lifecycle.State.RESUMED)
-        waitUntil("Ply answered 2. d4 after the background", 60_000, plyAnswered("d2"))
+        waitUntil("Ply answered 2. d4 after the background", 60_000, plyAnswered(afterD4))
 
         // The position after four plies, to find again after reopening (Ply's
         // second move may capture on d4 or e4, so no single square is checked).
