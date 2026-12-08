@@ -209,6 +209,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun onPage(text: String, reply: JavaScriptReplyProxy) {
+        if (BuildConfig.DEBUG) Log.i("PlyPage", "message ${text.take(60)}")
         page = reply
         when (val m = PageMessage.parse(text)) {
             is PageMessage.Uci -> app.engine.send(m.line)

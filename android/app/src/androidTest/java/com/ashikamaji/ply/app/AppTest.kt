@@ -102,6 +102,25 @@ class AppTest {
         log("touched $what")
     }
 
+    /**
+     * Waits for React to hydrate the page (its fiber on the first button):
+     * until then Next's HTML shows but nothing on it works (runs 48058647099
+     * and 48061989385: a tap did nothing, a Play page stayed on "Loading Ply…").
+     * If it never does, lists scripts that didn't load.
+     */
+    private fun waitHydrated(what: String) {
+        val t0 = System.currentTimeMillis()
+        try {
+            waitUntil("$what hydrated", 30_000, "Object.keys(document.querySelector('button') || {}).some(k => k.startsWith('__reactFiber'))")
+            log("hydrated $what in ${System.currentTimeMillis() - t0} ms")
+        } catch (e: AssertionError) {
+            log("FAIL not hydrated: $what")
+            log("FAIL scripts: ${js("[...document.scripts].filter(s => s.src).map(s => { const r = performance.getEntriesByName(s.src)[0]; return s.src.replace(location.origin, '') + ' ' + (r ? (r.responseStatus ?? '?') + ' ' + Math.round(r.duration) + 'ms' : 'no entry'); }).join(' | ')")}")
+            log("FAIL readyState ${js("document.readyState")}")
+            throw e
+        }
+    }
+
     private fun tapButton(text: String) {
         waitForFocus()
         onWebView().withElement(findElement(Locator.XPATH, "//button[contains(normalize-space(.), '$text')]")).perform(webClick())
@@ -119,6 +138,7 @@ class AppTest {
 
         // 1. Home, from the APK, at the app's origin, with the bridge.
         waitUntil("Home loaded from the APK", 30_000, "document.body.innerText.includes('Start game')")
+        waitHydrated("Home")
         assertEquals("\"https://appassets.androidplatform.net\"", js("location.origin"))
         assertEquals("true", js("typeof window.PlyNative === 'object'"))
         assertEquals("false", js("self.crossOriginIsolated"))
@@ -130,6 +150,7 @@ class AppTest {
         log("ok another origin: ${js("window.__out")}")
 
         // 3. A game: the engine answers through the bridge.
+        waitHydrated("Home, before Start game")
         js("window.__t0 = performance.now()")
         touch("Start game", "[...document.querySelectorAll('button')].find(b => b.textContent.includes('Start game'))")
         // Runs 48056300947 and 48058647099: after Espresso-Web's tap the page
@@ -149,7 +170,9 @@ class AppTest {
             Thread.sleep(3000)
             log("FAIL probes: indexedDB ${js("window.__idb")}, /play/index.txt ${js("window.__rsc")}")
             js("location.href = '/play/'")
+            Thread.sleep(500)
         }
+        waitHydrated("Play")
         waitUntil("Play: Your move.", 60_000, "location.pathname === '/play/' && ${status()}.startsWith('Your move')")
         tap("[data-square=e2]")
         tap("[data-square=e4]")
@@ -182,6 +205,8 @@ class AppTest {
 
         // 7. The game in progress was kept: Play opened afresh resumes it.
         js("location.href = '/play/'")
+        Thread.sleep(500)
+        waitHydrated("Play, opened afresh")
         waitUntil("the game resumed from storage", 30_000, "${piece("e4", 'w')} && ${piece("d4", 'w')} && ${status()}.startsWith('Your move')")
 
         // 8. The activity recreated (as after process death): the same page, the same game.
