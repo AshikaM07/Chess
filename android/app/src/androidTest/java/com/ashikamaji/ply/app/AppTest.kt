@@ -84,6 +84,24 @@ class AppTest {
         onWebView().withElement(findElement(Locator.CSS_SELECTOR, css)).perform(webClick())
     }
 
+    /**
+     * A real touch (`input tap`) on the element [expr] finds, at its place on
+     * the screen: the page gets a real user gesture, which Espresso-Web's
+     * synthetic clicks don't give (Chromium skips history entries made without
+     * one, so Back left the app in run 48058647099).
+     */
+    private fun touch(what: String, expr: String) {
+        waitForFocus()
+        val r = js("(function(){const e=$expr; if(!e) return ''; e.scrollIntoView({block:'center'}); const b=e.getBoundingClientRect(); return [b.left+b.width/2, b.top+b.height/2, devicePixelRatio].join(',')})()")
+        val parts = r.trim('"').split(',')
+        if (parts.size != 3) fail("nothing to touch: $what")
+        val (x, y, dpr) = parts.map { it.toDouble() }
+        val loc = IntArray(2)
+        scenario.onActivity { it.webView.getLocationOnScreen(loc) }
+        shell("input tap ${(loc[0] + x * dpr).toInt()} ${(loc[1] + y * dpr).toInt()}")
+        log("touched $what")
+    }
+
     private fun tapButton(text: String) {
         waitForFocus()
         onWebView().withElement(findElement(Locator.XPATH, "//button[contains(normalize-space(.), '$text')]")).perform(webClick())
@@ -112,16 +130,24 @@ class AppTest {
         log("ok another origin: ${js("window.__out")}")
 
         // 3. A game: the engine answers through the bridge.
-        tapButton("Start game")
-        // Run 48056300947: after this tap the page stayed on Home. If it
-        // doesn't reach Play in 15 s, say where it is and open Play
-        // directly, so the rest still runs (the failure is reported at the end).
+        js("window.__t0 = performance.now()")
+        touch("Start game", "[...document.querySelectorAll('button')].find(b => b.textContent.includes('Start game'))")
+        // Runs 48056300947 and 48058647099: after Espresso-Web's tap the page
+        // stayed on Home, with no error. If Play doesn't come in 15 s: what the
+        // page fetched after the tap, whether IndexedDB and Next's data request
+        // for /play/ answer; then Play is opened directly so the rest still
+        // runs, and the test fails at the end.
         var startFailed: String? = null
         try {
             waitUntil("Start game opens Play", 15_000, "location.pathname === '/play/'")
         } catch (e: AssertionError) {
             startFailed = e.message
             log("FAIL Start game: ${e.message}")
+            log("FAIL fetched after the tap: ${js("performance.getEntriesByType('resource').filter(r => r.startTime > window.__t0).map(r => r.name.replace(location.origin, '') + ' ' + Math.round(r.duration) + 'ms').join(' | ')")}")
+            js("window.__idb = 'pending'; const q = indexedDB.open('ply-probe'); q.onsuccess = () => window.__idb = 'ok'; q.onerror = () => window.__idb = 'error ' + q.error; q.onblocked = () => window.__idb = 'blocked'")
+            js("window.__rsc = 'pending'; fetch('/play/index.txt', { headers: { RSC: '1' } }).then(r => window.__rsc = r.status + ' ' + r.headers.get('content-type'), e => window.__rsc = 'error ' + e)")
+            Thread.sleep(3000)
+            log("FAIL probes: indexedDB ${js("window.__idb")}, /play/index.txt ${js("window.__rsc")}")
             js("location.href = '/play/'")
         }
         waitUntil("Play: Your move.", 60_000, "location.pathname === '/play/' && ${status()}.startsWith('Your move')")
