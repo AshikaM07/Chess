@@ -2437,6 +2437,14 @@ header menu on a phone and the canvas's nav rail on a desktop.
     A move tapped there shows its position and the sheet stays open; ✕,
     a tap above it, Escape or a swipe down on its handle closes it. In
     both Analysis and Play.
+- **Before Play is ready (the user's rule, 2026-12-08): nothing looks
+  tappable before it works.** The page's HTML shows before React runs it.
+  Until then the tabs and the control bar render disabled, and the board is
+  dimmed beside "Loading Ply…". Once React runs, taps on the board while
+  the engine is still loading are kept and played when it answers (as
+  after each of Ply's moves). `main[data-ready="true"]` marks a Play page
+  that React runs and whose engine has answered; tests wait for it rather
+  than retrying taps.
 
 **PGN: our own parser and writer** (`web/lib/pgn.ts`, no library).
 - **Tokens:**

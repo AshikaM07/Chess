@@ -147,3 +147,10 @@
 .tabs button, .exportRow button, .backLink { position: relative; }
 .tabs button::before,.exportRow button::before,.backLink::before { content: ""; position: absolute; top: var(--hit-out); bottom: var(--hit-out); left: var(--hit-out); right: var(--hit-out); }
 .allMovesRow { display: flex; justify-content: flex-end; margin-bottom: 4px; }
+
+/* Until React runs the page (its HTML shows first): tabs look disabled, and
+   the board is dimmed beside "Loading Ply…"; nothing looks ready before it is. */
+.tabs button:disabled { opacity: 0.5; }
+.page:not([data-hydrated]) [aria-label^="Chess board"],
+.wide:not([data-hydrated]) [aria-label^="Chess board"] { opacity: 0.6; }
+.page [aria-label^="Chess board"], .wide [aria-label^="Chess board"] { transition: opacity 150ms ease-out; }

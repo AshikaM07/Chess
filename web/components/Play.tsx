@@ -197,6 +197,9 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia?.(WIDE).matches ?? false, () => false);
     // /play/?timing: the hidden legal-moves timing check (TimingCheck).
     const timingMode = useSyncExternalStore(noSubscribe, () => new URLSearchParams(window.location.search).has("timing"), () => false);
+    // False in the server's HTML and until React runs it: controls render
+    // disabled until then, so nothing looks tappable before it works.
+    const hydrated = useSyncExternalStore(noSubscribe, () => true, () => false);
     const probe = useRef<((s: LegalSample) => void) | null>(null);
 
     // Start the engine once the page is known to be cross-origin isolated.
@@ -648,7 +651,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                     key={c.label}
                     type="button"
                     onClick={c.onClick}
-                    disabled={c.disabled}
+                    disabled={c.disabled || !hydrated}
                     aria-pressed={c.pressed}
                     className={c.danger ? styles.danger : undefined}
                 >
@@ -668,7 +671,8 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
             lastMove={viewPly !== null ? (game.moves[viewPly - 1] ?? null) : (game.moves.at(-1) ?? null)}
             check={viewPly !== null ? (game.checks[viewPly] ?? false) : (game.legal?.check ?? false)}
             onMove={humanMove}
-            waiting={viewPly === null && !!engine && game.legal === null && sideToMove(game) === game.humanSide && !outcome(game)}
+            // Also while the engine loads: taps then are kept and played once it answers.
+            waiting={viewPly === null && game.legal === null && sideToMove(game) === game.humanSide && !outcome(game)}
         />
     );
     const plyBar = (
@@ -743,7 +747,8 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
             <EngineStatus state="error" detail={error ?? "This page isn't cross-origin isolated (SharedArrayBuffer is unavailable)."} />
         )}
         {!engine && !error && isolated !== false && <EngineStatus state="loading" />}
-        <main className={wide ? styles.wide : styles.page}>
+        {/* data-ready: React runs the page and the engine has answered (tests wait for it). */}
+        <main className={wide ? styles.wide : styles.page} data-ready={hydrated && !!engine ? "true" : "false"} data-hydrated={hydrated ? "true" : undefined}>
             {wide ? (
                 <>
                     <div className={styles.boardColumn}>
@@ -783,10 +788,10 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                     {youBar}
                     <section className={styles.sheet} aria-label="Engine and moves">
                         <div className={styles.tabs} role="tablist">
-                            <button type="button" role="tab" aria-selected={tab === "thinking"} onClick={() => setTab("thinking")}>
+                            <button type="button" role="tab" aria-selected={tab === "thinking"} onClick={() => setTab("thinking")} disabled={!hydrated}>
                                 Thinking
                             </button>
-                            <button type="button" role="tab" aria-selected={tab === "moves"} onClick={() => setTab("moves")}>
+                            <button type="button" role="tab" aria-selected={tab === "moves"} onClick={() => setTab("moves")} disabled={!hydrated}>
                                 Moves
                             </button>
                         </div>

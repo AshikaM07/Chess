@@ -5909,3 +5909,32 @@ only sends its first position 2.8 s later. So it's the page's own
 JavaScript, busy as Play opens on the emulator, not the engine or the
 bridge. The run where it went over 5 s showed "Engine error: timeout ...
 waiting for legalmoves"; the page now gives legalmoves 15 s.
+
+## 2026-12-08 — Play: nothing looks ready before it is (the user's rule)
+
+**Run 48106702208 (WebKit, iPhone size):** the full-game test's tap on the
+Moves tab came before Play had hydrated and did nothing. My first fix
+(c97d4d9) retried the tap until the tab was selected. **The user rejected
+it:** a retry hides a real user issue, since a person's tap before the page
+has loaded does nothing either.
+
+**What changed instead:**
+- **A ready signal:** Play's `<main>` has `data-ready="true"` once React
+  runs it and the engine has answered, `"false"` before; the full-game
+  test waits for it, then taps once and checks the tab is selected. No
+  retry, so a lost tap fails it again.
+- **Controls before React runs:** the tabs and the control bar render
+  disabled in the page's HTML (a `hydrated` flag, false in the server's
+  render), dimmed, and come alive when React does. The board is dimmed too,
+  beside "Loading Ply…".
+- **Taps while the engine loads:** the board's "waiting" now covers the
+  engine loading as well, so a move tapped then is played once the engine
+  answers.
+
+**Tests:** the server-rendered HTML has disabled tabs and controls and
+`data-ready="false"`; once running the tabs work at once and data-ready
+turns true; a move tapped while the engine loads is played when it
+answers. All three fail on the previous Play. 229 Vitest pass.
+
+**Not yet done:** the same for the other pages' buttons (Home's Start
+game, Analysis, Saved, Settings), which also show before React runs.

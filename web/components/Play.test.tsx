@@ -5,6 +5,7 @@ import { IDBFactory } from "fake-indexeddb";
 // how it reacts to legalmoves answers and bestmoves.
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { START_FEN } from "@/lib/game";
 import { PlyEngine, type WorkerLike } from "@/lib/ply-engine";
@@ -112,6 +113,48 @@ describe("Play", () => {
         await settle();
         expect(worker.sent).toEqual(["uci", "position startpos", "legalmoves"]);
         expect(screen.getByRole("status").textContent).toBe("Your move.");
+    });
+
+    // The page's HTML shows before React runs it: nothing may look ready then
+    // (the user, 2026-12-08: a tap on Moves before hydration did nothing).
+    it("in the server's HTML: tabs and controls disabled, the page not ready", () => {
+        const html = renderToString(<Play createEngine={() => new PlyEngine(new ScriptedWorker(script()))} />);
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        const tabs = [...doc.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+        expect(tabs.map((t) => t.textContent)).toEqual(["Thinking", "Moves"]);
+        expect(tabs.every((t) => t.disabled)).toBe(true);
+        expect([...doc.querySelectorAll<HTMLButtonElement>('nav[aria-label="Game controls"] button')].every((b) => b.disabled)).toBe(true);
+        expect(doc.querySelector("main")?.getAttribute("data-ready")).toBe("false");
+        expect(doc.querySelector("main")?.hasAttribute("data-hydrated")).toBe(false);
+    });
+
+    it("once running: tabs work at once, and data-ready turns true when the engine has answered", async () => {
+        setup();
+        expect(screen.getByRole("tab", { name: "Moves" })).toHaveProperty("disabled", false);
+        await settle();
+        expect(document.querySelector("main")?.getAttribute("data-ready")).toBe("true");
+        await userEvent.click(screen.getByRole("tab", { name: "Moves" }));
+        expect(screen.getByRole("tab", { name: "Moves" }).getAttribute("aria-selected")).toBe("true");
+    });
+
+    it("a move tapped while the engine is still loading is played once it answers", async () => {
+        const worker = new ScriptedWorker(script());
+        let uci: (() => void) | null = null;
+        const post = worker.postMessage.bind(worker);
+        worker.postMessage = (line: string) => {
+            if (line === "uci") uci = () => post("uci");
+            else post(line);
+        };
+        const view = render(<Play createEngine={() => new PlyEngine(worker)} />);
+        const sq = (s: string) => view.container.querySelector<HTMLElement>(`[data-square="${s}"]`)!;
+        await settle();
+        expect(screen.getByRole("status").textContent).toBe("Loading Ply…");
+        await userEvent.click(sq("e2"));
+        await userEvent.click(sq("e4"));
+        await act(async () => uci!());
+        await settle();
+        expect(worker.sent).toContain("position startpos moves e2e4");
+        expect(sq("e4").querySelector('[data-piece^="w"]')).not.toBeNull();
     });
 
     it("a human move: position + legalmoves, then Ply searches and its bestmove is played", async () => {
