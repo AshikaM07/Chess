@@ -96,8 +96,17 @@ export async function playFullGame(page: Page, side: "white" | "black", how: "ta
         await expect(page).toHaveURL(/\/play\/$/);
         // At a phone size the move list is behind the sheet's Moves tab (the
         // desktop layout shows it beside the board): open it, as a player would.
+        // Tapped until it is selected: a tap before Play has hydrated does
+        // nothing (run 48106702208, WebKit: the game went on behind the
+        // Thinking tab and the move count stayed 0).
+        await expect(page.getByRole("status").filter({ hasText: /Your move|Ply is thinking/ })).toBeVisible({ timeout: 60_000 });
         const movesTab = page.getByRole("tab", { name: "Moves" });
-        if (await movesTab.isVisible()) await movesTab.click();
+        if (await movesTab.isVisible()) {
+            await expect(async () => {
+                await movesTab.click();
+                await expect(movesTab).toHaveAttribute("aria-selected", "true", { timeout: 1000 });
+            }).toPass({ timeout: 15_000 });
+        }
 
         // The status line, read as text: once the game-over modal opens, the
         // page behind it is inert and out of reach of role queries.
