@@ -131,7 +131,20 @@ class AppTest {
      * shows it; returns the position then, for [plyAnswered].
      */
     private fun move(from: String, to: String): String {
-        touch(from, "document.querySelector('[data-square=$from]')")
+        // The piece must show as selected before the target is touched (run
+        // 48071879016: d2 touched right after Ply's 1...d5, before the page
+        // had the new legal moves; the touch selected nothing and d4 cleared it).
+        val selected = "document.querySelector('[data-square=$from]')?.getAttribute('aria-pressed') === 'true'"
+        for (attempt in 1..3) {
+            touch(from, "document.querySelector('[data-square=$from]')")
+            try {
+                waitUntil("$from selected", 3_000, selected)
+                break
+            } catch (e: AssertionError) {
+                log("$from not selected after touch $attempt: ${js("document.querySelector('[data-square=$from]')?.getAttribute('aria-label')")}, status ${js(status())}")
+                if (attempt == 3) throw e
+            }
+        }
         touch(to, "document.querySelector('[data-square=$to]')")
         waitUntil("your move $from-$to on the board", 15_000, "!!document.querySelector('[data-square=$to] [data-piece^=w]') && !document.querySelector('[data-square=$from] [data-piece]')")
         return js(boardJs)
