@@ -6,6 +6,13 @@
 set -u
 cd android
 adb logcat -c
+# The app test needs its window to have focus: screen on, unlocked, no
+# system dialog in front (run 48008571423: no focus).
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+adb shell svc power stayon true
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null
+adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
 ./gradlew --no-daemon connectedDebugAndroidTest
 status=$?
 cd ..
@@ -15,7 +22,7 @@ adb logcat -d -s PlyEngineTest:I PlyAppTest:I | sed -E 's/^.*Ply(Engine|App)Test
 {
     echo "### Native engine and the app on the emulator"
     echo '```'
-    grep -E "PLYBENCH|PLYAPPBENCH|PLYSTACK|PROTOCOL OK|APP OK|^ok " ../engine-test.txt
+    grep -E "PLYBENCH|PLYAPPBENCH|PLYSTACK|PROTOCOL OK|APP OK|SLOW|^ok " ../engine-test.txt
     echo '```'
     echo "### Frame sizes (bytes, -fstack-usage)"
     echo '```'

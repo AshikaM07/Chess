@@ -163,13 +163,25 @@ class NativeEngineProtocolTest {
                     continue
                 }
                 // Two searches, two bestmoves: the second "go" stops the first.
-                expect(bestmove, 2, 5_000, "2 bestmoves (cycle ${i + 1})") {
-                    bridge.send("go infinite")
-                    Thread.sleep(10L + (i % 4) * 25L)
-                    bridge.send("position startpos") // a burst while the search runs
-                    bridge.send("go infinite")
-                    bridge.send("stop")
+                // Over 5 s is logged as SLOW (run 48008571423 saw no output for
+                // 5 s at cycle 21, after the WebView test): only 60 s fails, with
+                // an isready to tell a stuck engine from a slow one.
+                val t0 = System.currentTimeMillis()
+                val before = count(bestmove)
+                try {
+                    expect(bestmove, 2, 60_000, "2 bestmoves (cycle ${i + 1})") {
+                        bridge.send("go infinite")
+                        Thread.sleep(10L + (i % 4) * 25L)
+                        bridge.send("position startpos") // a burst while the search runs
+                        bridge.send("go infinite")
+                        bridge.send("stop")
+                    }
+                } catch (e: AssertionError) {
+                    val alive = runCatching { expect(Regex("^readyok$"), 1, 10_000, "readyok") { bridge.send("isready") } }.isSuccess
+                    fail("cycle ${i + 1}: ${count(bestmove) - before} of 2 bestmoves in 60 s; isready answered: $alive; ${e.message}")
                 }
+                val ms = System.currentTimeMillis() - t0
+                if (ms > 5_000) Log.i(TAG, "SLOW cycle ${i + 1}: 2 bestmoves took $ms ms (Hash ${sizes[i % sizes.size]} MB)")
             }
             expect(Regex("^readyok$"), 1, 5_000, "readyok after the stress") { bridge.send("isready") }
         }

@@ -10,6 +10,7 @@ import androidx.test.espresso.web.webdriver.DriverAtoms.findElement
 import androidx.test.espresso.web.webdriver.DriverAtoms.webClick
 import androidx.test.espresso.web.webdriver.Locator
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
@@ -53,11 +54,38 @@ class AppTest {
         fail("timed out after $timeoutMs ms: $what. The page: ${js("location.pathname + ' | ' + document.body.innerText.slice(0, 300)")}")
     }
 
+    /** Output of a shell command on the device (diagnostics). */
+    private fun shell(cmd: String): String {
+        val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd)
+        return android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().use { it.readText() }
+    }
+
+    /**
+     * Espresso needs the app's window to have focus (run 48008571423: it
+     * never got it, so the first tap waited 10 s and failed). Waits up to
+     * 30 s, closing system dialogs; if it never comes, says which window has it.
+     */
+    private fun waitForFocus() {
+        val end = System.currentTimeMillis() + 30_000
+        while (System.currentTimeMillis() < end) {
+            var focused = false
+            scenario.onActivity { focused = it.hasWindowFocus() }
+            if (focused) return
+            shell("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
+            shell("wm dismiss-keyguard")
+            Thread.sleep(500)
+        }
+        val windows = shell("dumpsys window").lines().filter { "mCurrentFocus" in it || "mFocusedApp" in it }.joinToString(" | ") { it.trim() }
+        fail("the app's window never got focus in 30 s; $windows")
+    }
+
     private fun tap(css: String) {
+        waitForFocus()
         onWebView().withElement(findElement(Locator.CSS_SELECTOR, css)).perform(webClick())
     }
 
     private fun tapButton(text: String) {
+        waitForFocus()
         onWebView().withElement(findElement(Locator.XPATH, "//button[contains(normalize-space(.), '$text')]")).perform(webClick())
     }
 
