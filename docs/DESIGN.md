@@ -3043,6 +3043,63 @@ the projected use), the search thread gets an explicit stack as above.
 | Used in 40 s searches (max ply 30-70) | 15-40 KB |
 | Projected at ply 128 | 40-80 KB: over 10× headroom, no change needed |
 
+### The app itself (Step 4): decisions made while planning it
+
+- **Three more messages.** app → page `pause` (the app went to the
+  background and is stopping the search) and `resume` (back in front);
+  page → app `theme light|dark` (the theme the page shows, sent after
+  `hello` and whenever it changes, for the system bars' colours and
+  icons). No message for links: a link leaving the app is caught by the
+  WebView (shouldOverrideUrlLoading) and opened in the browser.
+  Ordering: `pause` is posted to the page before `stop` reaches the
+  engine, so the stopped search's bestmove always arrives after `pause`.
+- **Play, on `pause`:** the search's bestmove is thrown away (a counter
+  of pauses, read when the bestmove arrives, not React state, which could
+  update after the bestmove does), the clocks stop, and nothing searches
+  while away. On `resume`: the clocks start again and Ply searches the same
+  position with the same settings. **Analysis:** stops; on `resume` it
+  analyses the position shown again. Neither is on the website: a
+  browser tab in the background keeps searching as before.
+- **The engine lives in the Application** (one EngineBridge for the
+  process); the activity keeps the page's latest reply proxy and the
+  reader thread posts every line to the main thread, which forwards it
+  (lines with no page listening are dropped: a new page's `uci` comes
+  first anyway). Rotation and dark-mode changes don't recreate the
+  activity (configChanges), so the page isn't reloaded either.
+- **Process death:** the page's address is kept in the saved instance
+  state and reloaded; the game comes back from IndexedDB as on the web.
+- **Assets:** web/out-android is copied into the APK under assets/web/ by
+  a Gradle task (built in the android CI job with `npm run build:android`;
+  a local build fails with a clear message if it's missing). One path
+  handler for "/": `/x/` and `/x` serve `x/index.html`, a file serves
+  itself, anything else 404.html with status 404; MIME types by
+  extension (Next's `.txt` prefetch payloads included).
+- **Other origins:** every request to a host other than
+  appassets.androidplatform.net gets an empty 403 inside the WebView;
+  navigations to them open the browser instead.
+- **Back:** goes back in the WebView's history; on Home (path "/") or
+  with no history it leaves the app.
+- **Version check:** skipped in a build with no commit count (versionCode
+  1, a local build), so tests and local builds never show the note.
+  Otherwise at most once a day (the last check's time in
+  SharedPreferences), off the main thread, 10 s timeouts; newer means the
+  site's `commits` > the app's versionCode; the answer is kept, so the
+  note shows from the next launch's `hello` onward without a new request.
+- **Icon:** the adaptive icon's foreground is maskable-512.png, inset 12%
+  so the maskable safe zone (the middle 80%) fits Android's 66 dp safe
+  circle; background #0d1110. The splash screen: the same icon on
+  #0d1110 (core-splashscreen, so Android 8-11 get it too).
+- **Pure Kotlin for the logic** (paths and MIME types, message parsing,
+  the version decision, the Save-as request), unit-tested on the JVM;
+  the Activity only wires them to Android.
+
+| Step 4 | Prediction |
+|---|---|
+| Debug APK size (two ABIs, web content, no R8) | 8-12 MB |
+| New Kotlin unit tests | ~25, all JVM |
+| CI android job (web build added) | +2-3 min |
+| First CI run of the app | at least one failure in the asset paths or the WebMessageListener's origin rule |
+
 ### Build, signing, releases (CI only)
 
 GitHub Actions, reusing the tested web build (android target) and the

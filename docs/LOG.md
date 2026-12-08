@@ -5615,6 +5615,14 @@ infinite on five sharp positions on the CI emulator (x86_64).
 | Rook endgame with checks | 34 | 13.2 KB | 343 B |
 | Fine #70 | 57 | 20.7 KB | 340 B |
 
+**Measured worst case: 20.7 KB used (21240 bytes), headroom 974 KB**, from
+Fine #70 (`8/k7/3p4/p2P1p2/P2P1P2/8/8/K7 w - - 0 1`, a locked king-and-pawn
+ending) under 40 s of `go infinite`: the deepest search of the five (max
+ply 57), because its tiny branching factor lets the search run deep. The
+sharpest position, queens with open kings (long check sequences), cost the
+most per ply (377 B) but only reached ply 36. Fine #70 read the same 21240
+bytes in both runs.
+
 The thread's stack: 1019120 bytes (995 KB) with a 4 KB guard; think()'s own
 frame sits 1.9 KB down. Frames (x86_64 / arm64): alphaBetaRec 296 / 304 B,
 quiescence 120 / 144 B, think 1896 / 1968 B, generateLegalMoves 728 /
@@ -5635,3 +5643,36 @@ frame, so four of the five positions read an identical 18696 bytes: the
 floor of the method, not a measurement (run 47885137115). Now 1 KB, and a
 reading with nothing touched is marked "at-most". Fine #70 read the same
 21240 bytes both times.
+
+## 2026-12-07 — Android Step 3: the page's side, and the bundle budget it broke
+
+**What I built (5a66d2c):** the web app's side of the Android app. A build
+made with NEXT_PUBLIC_PLY_TARGET=android (`npm run build:android`,
+web/out-android) runs the engine through the app's bridge (lib/native.ts,
+window.PlyNative), with no service worker, install UI or isolation check,
+PGN export through Save as, and the uninstall note in Saved and Settings.
+Both builds got the hidden /bench/ page. The site got version.json for the
+app's version check. Tests: Vitest for the bridge and the app-only UI, and
+Playwright on out-android with a fake bridge over the WASM engine in Node.
+
+**What went wrong: the website's size budget (run 47889863735).** Play's
+first-load JS went from **163.8 KB to 164.7 KB, 0.5 KB over its 164.2 KB
+budget** (+0.9 KB in all). The change that did it: Play, Analysis, Saved,
+Settings and Home now call `isAndroid()` from lib/native.ts, and Turbopack
+kept the whole module (NativeWorker, Save as, the update store) wherever
+it was imported, even though `isAndroid()` is false in the website build
+and none of the rest could run. Comparing the variable inline instead of
+calling a function didn't help; the import alone kept the module.
+
+**The fix (6fdd2b2):** next.config.ts points `@/lib/native` at
+lib/native.web.ts in every build but the Android app's: the same exports,
+each typed against the real module so the two can't drift, doing nothing
+(isAndroid() false). The update note moved to its own component, which
+only Home imports. **Play 164.0 KB (0.2 under the budget), Home 148.7 KB
+(was 149.7).** The Android export still has the real bridge: its 6
+browser tests pass. CI green after it (run 47893551332), and the live
+/version.json checked.
+
+**What I learned:** a feature flag that is false at build time doesn't
+remove code a bundler can't prove unused; swapping the module is what
+does. The budget caught 0.9 KB.
