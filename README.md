@@ -1,176 +1,157 @@
-# Chess
+# Ply
 
-A chess engine built from scratch in C++ that plays like a human at a chosen
-rating and explains players' mistakes in plain language. Every improvement is
-measured in Elo through statistical testing, and the engine runs in the
-browser.
+**A chess engine written from scratch in C++, running in the browser (WASM) and natively on Android.**
 
-## Layout
+**Play it:** [ply-chess-engine.vercel.app](https://ply-chess-engine.vercel.app). It works offline once installed, and nothing leaves your device.
 
-- `engine/` — C++20 engine core (board, move generation, search)
-- `training/` — Python + PyTorch training on real games, rated by player Elo
-- `web/` — Next.js + TypeScript frontend, engine compiled to WebAssembly
-- `backend/` — FastAPI + PostgreSQL: accounts, games, analysis storage
-- `tools/` — scripts: bench, SPRT runners, data download
-- `docs/LOG.md` — running experiment log: what changed and what it did to Elo
-- `docs/DESIGN.md` — why each non-obvious design decision was made
+<p>
+  <img src="docs/images/desktop-play.png" alt="Ply on a desktop: the board, Ply's view (score, best line, depth graph) and the move list" width="640">
+  <img src="docs/images/phone-play.png" alt="Ply on a phone: the board, eval bar and Thinking panel" width="180">
+  <img src="docs/images/phone-home.png" alt="Ply's Home screen on a phone: side, strength and clock" width="180">
+</p>
 
-## Phase 1: board and move generation
+## Highlights
 
-Status: **code complete**, per the original checklist. See `docs/LOG.md`
-for details.
+All numbers are measured; the method and raw results for each are in [docs/LOG.md](docs/LOG.md).
 
-- 8x8 mailbox board, FEN in/out
-- Full legal move generation: castling (+ rights loss), en passant,
-  promotion to any piece, pins, checks, double checks
-- Make/unmake via an undo stack
-- Incremental Zobrist hashing, checked against a from-scratch recompute at
-  every perft node
-- Perft-tested against the 6 standard Chess Programming Wiki positions,
-  exact match at depth 6 (start position) / depth 5 (others)
-- 16-bit packed `Move`, precomputed knight/king attack tables
-- Rule-specific regression tests (castling rights lost by capture, en
-  passant pin, castling through/into check) alongside perft
-- Bitboard board (`BitBoard`) alongside the mailbox one, verified against
-  the same perft counts
-- Magic bitboards for sliders (`Magic::rookAttacks`/`bishopAttacks`),
-  O(1) lookup replacing the ray walk; see `docs/LOG.md`'s Week 7 entry
-- Zobrist hashing on both boards now (`BitBoard`'s piece keys fold into
-  `addPiece`/`removePiece`/`movePiece`, verified at perft depth 4)
-- `BitBoard` generates legal moves via pin/check bitmasks instead of
-  make/unmake+`inCheck` per candidate — see `docs/DESIGN.md`'s "Pin and
-  check masks" entry; **~12.4x the mailbox version's nps** (well past
-  Phase 1's "at least 5x" target), measured in isolation — see
-  `docs/LOG.md`'s Week 8 entry
-- Differential test: the new pin/check-mask move lists vs. the old
-  make/unmake ones, sorted and compared at every node to depth 4, all 6
-  positions — perft's node counts alone can't catch two movegen bugs that
-  cancel out; this can
-- Everything above is Phase 1's original checklist except being able to
-  explain magic bitboards and pin masks on a whiteboard — that one's not
-  code
+| | |
+|---|---|
+| **Strength** | **≈ 2560 on the CCRL Blitz scale**, an estimate (2561, 95% range 2535–2586) from a 600-game gauntlet against three CCRL-rated engines on a laptop at 10+0.1. CCRL plays 2'+1" on its own hardware, so the transfer is an unmeasured bias, and phones are slower, so Ply plays weaker there. |
+| **Reliability** | **10,000 test games: 0 illegal moves, 0 crashes.** (4 time losses at a 1-second control, traced to system stalls; see the LOG.) |
+| **Every engine change SPRT-tested** | Each search or eval change was kept only if a sequential probability ratio test (fastchess) accepted it; rejected ones are logged too. Example: Texel tuning, **+65.9 ± 19.1 Elo** over 1,040 games. |
+| **One engine everywhere** | The bench (50 fixed positions, depth 5) gives **289,924 nodes** natively, in WebAssembly and on Android; CI checks it on every push. |
+| **Offline** | The website installs as an app (PWA) and plays with no connection; the Android app is offline from its first launch. |
+| **Fast pages** | Lighthouse (mobile, CI, median of 3): **99–100** on Home, Play and Analysis (LCP 0.9 s), 96 on Saved. Budgets fail the build if a page gets slower. |
+| **Small** | Release APK **2.96 MB**. The Play page is 371 KB transferred, of which the engine is 118 KB. |
+| **Native vs WASM** | On a Galaxy A05s: 287k nodes/s native, 160k in Chrome (WASM), **1.80×**. |
 
-## Phase 2: the classical engine
+## Features
 
-Status: **in progress**. See `docs/LOG.md` for details.
+- **Play** against Ply as White, Black or random, at four strengths (Easy, Medium, Hard, Max), by tapping or dragging.
+- **Thinking panel:** eval bar, score in words, best line, depth, speed, and a graph of search depth over time.
+- **Clocks:** 3+2, 5+3, 10+5, or a fixed time per move.
+- **Saved games:** every finished game is stored on the device.
+- **PGN** import (with line-and-column errors) and export (copy or download).
+- **Analysis:** step through any saved or imported game with Ply analysing each position.
+- **Offline**, installable, light and dark themes, keyboard and screen-reader accessible.
+- **Android app:** the same UI with the engine compiled natively.
 
-- `uci_engine` — a working UCI engine: `uci`/`isready`/`ucinewgame`/
-  `position`/`go`/`stop`/`quit`, threaded so `stop` is instant regardless
-  of how deep the search currently is; `bench`/`d` are non-standard but
-  near-universal engine extensions (fixed-position speed benchmark, board
-  debug print)
-- Material-only eval, iterative deepening, checkmate/stalemate scoring
-  (`score mate N` on the wire, not a raw `cp` number)
-- Alpha-beta pruning (`Search::alphaBeta`), checked move-for-move and
-  score-for-score against the untouched reference negamax
-  (`Search::negamaxReference`) at every depth 1-4 across 50 positions —
-  see `docs/DESIGN.md`'s "`negamaxReference` stays" entry
-- **Bench baseline (alpha-beta): 25,193,792 nodes, 3.9M nps at depth 5**
-  (50 fixed positions — see `docs/LOG.md`'s Week 3 entry; the old
-  unpruned-negamax depth-4 baseline, 82,139,873 nodes, stays in the log as
-  a different algorithm's number, not overwritten)
-- `tools/sprt.sh` + fastchess + a 30-line opening book
-  (`tools/openings.epd`, generated from real theory — see
-  `docs/LOG.md`'s Weeks 3-4 follow-up entry): SPRT-validated at the
-  spec'd `10+0.1`, full concurrency, that alpha-beta beats plain negamax
-  (246 wins / 14 losses / 120 draws over 380 games, nElo +389 ± 35) —
-  confirms the testing pipeline works before trusting it on a real, small
-  Elo change
-- Known missing: threefold repetition and the 50-move rule aren't
-  implemented yet
-- Still to do: quiescence search, better move ordering, and everything
-  else in Phase 2's 17 weeks
+## Architecture
 
-## Building
-
-Requires a C++20 compiler and CMake 3.15+. On Windows, avoid installing the
-toolchain itself into a path containing spaces (see `docs/LOG.md` for why)
-— this repo is built against MSYS2's UCRT64 GCC at `C:\msys64`.
-
+```mermaid
+flowchart LR
+    E["C++20 engine<br/>(engine/src)"]
+    E --> N["Native build<br/>tests, bench, SPRT, Lichess bot"]
+    E --> W["WebAssembly (Emscripten)<br/>in a Web Worker"]
+    E --> A["Android NDK library<br/>through a JNI bridge"]
+    W --> S["Website<br/>Next.js static export on Vercel"]
+    A --> P["Android app<br/>same web UI in a WebView"]
+    S -. "same UI" .- P
 ```
+
+- **One engine, three targets.** The same C++ builds natively (for testing and matches), to WebAssembly (the website, run in a Web Worker so the page never blocks), and with the Android NDK (the app talks to it through a small JNI bridge).
+- **All chess logic lives in the engine.** Move legality, SAN, reading SAN back, game end: the UI asks the engine and never reimplements a rule. A new engine feature reaches the website and the app at once, and nothing chess-specific is written in TypeScript or Kotlin.
+- **The website** is a Next.js static export with no server code: everything runs on the device, and games are stored in IndexedDB.
+
+## Engine techniques
+
+| Area | Techniques | Source |
+|---|---|---|
+| Board | Bitboards, magic bitboards for sliders, legal move generation with pin and check masks, Zobrist hashing | [bitboard.cpp](engine/src/bitboard.cpp), [magic.cpp](engine/src/magic.cpp), [zobrist.cpp](engine/src/zobrist.cpp) |
+| Search | Alpha-beta in negamax form, iterative deepening, principal variation search, aspiration windows | [search.cpp](engine/src/search.cpp#L460), [searchRoot](engine/src/search.cpp#L754) |
+| Pruning and reductions | Null-move pruning, late move reductions, reverse futility and futility pruning | [search.cpp](engine/src/search.cpp#L538) |
+| Move ordering | Hash move, MVV-LVA captures, killer moves, history heuristic | [search.cpp](engine/src/search.cpp#L326) |
+| Quiescence | Captures to quiet positions, with losing captures (negative SEE) skipped | [quiescence](engine/src/search.cpp#L390), [see.cpp](engine/src/see.cpp) |
+| Transposition table | Always-replace entries, mate scores adjusted by ply | [tt.cpp](engine/src/tt.cpp) |
+| Draws and time | Repetition and fifty-move detection, soft and hard time limits | [search.cpp](engine/src/search.cpp#L784) |
+| Evaluation | Tapered middlegame/endgame eval: material, piece-square tables, pawn structure (isolated, passed; pawn hash table), mobility, bishop pair | [eval.cpp](engine/src/eval.cpp) |
+| Tuning | Texel tuning of the eval weights on quiet positions from 15,671 of Ply's own games | [tools/texel](tools/texel), [eval_weights.h](engine/src/eval_weights.h) |
+| Protocol | UCI, plus `bench`, `legalmoves`, `san` and `fromsan` for the apps | [uci.cpp](engine/src/uci.cpp) |
+
+Each technique has a "why" entry in [docs/DESIGN.md](docs/DESIGN.md) and its measured effect in [docs/LOG.md](docs/LOG.md). The bench can switch search features off one at a time (`bench 5 -lmr`) to measure each in a single binary.
+
+## How it's tested
+
+| Layer | What runs | Where |
+|---|---|---|
+| Move generation | **Perft** on the 6 standard positions (depth 6 from the start, 5 elsewhere); the new generator diffed move-for-move against the old one | GoogleTest, CI |
+| Search | Alpha-beta checked against a plain reference negamax, move for move and score for score | GoogleTest, CI |
+| Strength | **SPRT** for every engine change; a 600-game CCRL gauntlet; 10,000 games for illegal moves and crashes | fastchess, laptop |
+| Rules in the apps | **chess.js cross-checks:** 19,574 positions and 19,536 SAN moves, **0 differences**; 2,200 PGN round trips (2,000 Lichess games, CC0) | Vitest, CI |
+| UI | 235 component tests | Vitest, CI |
+| Full games | Two complete games through the UI (tapping and dragging) against the real engine, in Chromium and in WebKit at iPhone size | Playwright, CI |
+| Accessibility | axe on every page, at every level, in both themes | Playwright + axe, CI |
+| Performance | Lighthouse budgets on every page, locally and on the live site after each deploy | CI |
+| Offline | A whole game in airplane mode, and installability | Playwright, CI and live |
+| Android | Kotlin unit tests; on an Android 14 emulator: a game, rotation, background and return, resume from storage, and the bench | GitHub Actions |
+
+## Build and run
+
+**Everything is built by CI** ([ci.yml](.github/workflows/ci.yml) for the engine; [wasm.yml](.github/workflows/wasm.yml) for WebAssembly, the website, the Android app and the deploy). Each push runs the tests above, deploys the website, and attaches the Android APK to the run as an artifact (`ply-android-release`).
+
+**The native engine locally** (C++20 compiler, CMake 3.15+):
+
+```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
+cd build && ctest --output-on-failure -LE slow   # add -L slow for the full perft depths
 ```
 
-Build types: `Debug` (`-g -O0`, plus `-fsanitize=address,undefined` where the
-toolchain supports it — see `docs/DESIGN.md`) and `Release` (`-O3
--march=native`). Both compile under `-Wall -Wextra -Wpedantic -Werror`.
+**Talk to it over UCI**, or point any UCI GUI at `build/engine/uci_engine`:
 
-## Running the tests
-
-```
-cd build
-ctest --output-on-failure -LE slow
-```
-
-This runs all unit tests plus `PerftFast`/`BitBoardPerftFast` (depth 1 and
-3 on all 6 standard positions, each depth/position/board its own named
-test) — what CI runs on every push. `PerftSlow`/`BitBoardPerftSlow` have
-the Phase 1 acceptance depths (depth 6 start position, depth 5 on the
-rest, ~1 min) as their own binary so they can be labeled and skipped
-above; run them locally before a commit:
-
-```
-ctest --output-on-failure -L slow
-```
-
-**Run the slow tier locally before merging any change to move generation**
-— it's the only thing that runs `BitBoardDifferential` (the pin/check-mask
-generator diffed move-for-move against the old make/unmake one), and CI
-never runs it (too slow for every push).
-
-`perft_test.exe` isn't a test (nothing above registers it with ctest) —
-it's a benchmark/bisection tool: it prints nodes-per-second per depth
-(the mailbox-vs-bitboard comparison numbers in `docs/LOG.md` come from it)
-and its `--full` flag reruns everything `PerftSlow` checks, for exploring
-by hand. `perft_divide` is the other bisection tool, useful for diffing
-against a known-good engine (e.g. Stockfish's `go perft <depth>`) to
-localize a movegen bug to one root move:
-
-```
-./engine/perft_test.exe --full
-./engine/perft_divide.exe <depth> ["<fen>"]
-```
-
-`magic_finder.exe` is the offline tool that found the rook/bishop magic
-numbers in `engine/src/magic_numbers.h` (see `docs/DESIGN.md`); it's not
-run as part of a normal build and only needs rerunning if the attack-set
-definition it searches against ever changes:
-
-```
-./engine/magic_finder.exe > engine/src/magic_numbers.h
-```
-
-## Playing the engine
-
-`uci_engine.exe` speaks UCI over stdin/stdout — point a GUI (e.g. Cute
-Chess) at it, or talk to it directly:
-
-```
-./engine/uci_engine.exe
+```text
 uci
-isready
-position startpos
-go depth 4
+position startpos moves e2e4
+go depth 10
+bench
 ```
 
-`bench [depth]` (default depth 5) runs the fixed 50-position speed
-benchmark and prints total nodes/time/nps; `d` prints the current board
-and FEN.
+**The website** (Node 24, as in CI) needs `ply.js` and `ply.wasm` in `web/public/engine/`, taken from the `ply-wasm` artifact of a CI run:
 
-## Measuring an Elo change
+```sh
+cd web
+npm ci
+npm run dev      # or: npm run build (static export in web/out)
+```
 
-`tools/sprt.sh <new_engine> <base_engine> [elo0] [elo1] [tc] [book]` runs
-an SPRT between two UCI engine binaries via [fastchess](https://github.com/Disservin/fastchess)
-(`winget install Disservin.FastChess`, or your platform's equivalent),
-using `tools/openings.epd` (30 standard opening lines — regenerate with
-`opening_book_generator.exe > tools/openings.epd` if it ever needs
-extending) unless a different book is passed. Build the "before" binary
-from whatever commit you're comparing against (a throwaway
-`git worktree add ../base-worktree <commit>` + build works well) and pass
-its path as `base_engine`.
+**The Android app** is built and signed in CI only. See [docs/ANDROID_PHONE.md](docs/ANDROID_PHONE.md) to install it on a phone.
 
-## CI
+**Working on the engine:** toolchain notes, build flags, test tiers, perft tools and SPRT testing are in [docs/DEVELOPING.md](docs/DEVELOPING.md).
 
-`.github/workflows/ci.yml` builds Debug and Release on `ubuntu-latest` and
-runs `ctest` on every push and pull request.
+## Project structure
+
+```text
+engine/            C++20 engine: src/ (board, search, eval, UCI), tests/ (GoogleTest)
+web/               Next.js app: app/ (pages), components/, lib/ (engine bridge, PGN, storage), e2e/ (Playwright)
+android/           Android app: WebView shell, JNI bridge, emulator tests
+tools/             SPRT runner, gauntlet, Texel tuning, WASM and web helpers
+docs/DESIGN.md     why each decision was made, with predictions written first
+docs/LOG.md        what was done and measured, failures included
+docs/DEVELOPING.md toolchain, build flags, tests and SPRT for contributors
+.github/workflows/ CI: engine tests, WASM, website, Android, deploy
+```
+
+## What's next
+
+Planned, not built yet:
+
+- **A neural-network evaluation** in place of the hand-written, Texel-tuned one.
+- **Play like a human:** a mode that plays at a chosen rating, the way people at that rating play.
+- **"Why?":** a button that explains a move, Ply's or yours, in plain language.
+
+## Licence
+
+Copyright (c) 2026 Ashika Maji. All rights reserved. No licence is granted to use, copy, modify or distribute this software; see [LICENSE](LICENSE). The name "Ply" and the Ply logo are not licensed for reuse.
+
+### Credits
+
+- **Fonts:** Inter and JetBrains Mono (SIL Open Font License 1.1).
+- **Frameworks:** React and Next.js (MIT).
+- **Piece-square tables** start from Ronald Friederich's PeSTO tables (via the Chess Programming Wiki), then Texel-tuned.
+- **Test games:** 2,000 games from the Lichess database (CC0).
+- **Gauntlet opponents:** Weiss, Inanis and Blunder, with ratings from the CCRL Blitz list.
+- **Tools:** Emscripten, the Android NDK, GoogleTest, fastchess, Playwright, Vitest, axe, Lighthouse, and chess.js (tests only).
+
+## Author
+
+**Ashika Maji**, [github.com/AshikaM07](https://github.com/AshikaM07)
