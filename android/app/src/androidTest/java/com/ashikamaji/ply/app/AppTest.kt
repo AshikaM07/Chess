@@ -127,7 +127,8 @@ class AppTest {
     }
 
     private fun status() = "(document.querySelector('[role=status]')||{}).textContent||''"
-    private fun piece(sq: String, colour: Char) = "document.querySelector('[data-square=$sq] [data-piece^=$colour]')"
+    /** Every piece on the board and its square, sorted: the position, as the page shows it. */
+    private val boardJs = "[...document.querySelectorAll('[data-square] [data-piece]')].map(p => p.closest('[data-square]').dataset.square + p.dataset.piece).sort().join(' ')"
     /** Ply has answered the move from [from]: it's your move and that move is no longer the last one. */
     private fun plyAnswered(from: String) =
         "${status()}.startsWith('Your move') && !document.querySelector('[data-square=$from][aria-label*=\"last move\"]')"
@@ -187,6 +188,12 @@ class AppTest {
         scenario.moveToState(Lifecycle.State.RESUMED)
         waitUntil("Ply answered 2. d4 after the background", 60_000, plyAnswered("d2"))
 
+        // The position after four plies, to find again after reopening (Ply's
+        // second move may capture on d4 or e4, so no single square is checked).
+        val position = js(boardJs)
+        log("position ${position}")
+        assertNotEquals("\"\"", position)
+
         // 5. Rotation keeps the activity and the page (no reload).
         var before: MainActivity? = null
         scenario.onActivity { before = it }
@@ -207,11 +214,11 @@ class AppTest {
         js("location.href = '/play/'")
         Thread.sleep(500)
         waitHydrated("Play, opened afresh")
-        waitUntil("the game resumed from storage", 30_000, "${piece("e4", 'w')} && ${piece("d4", 'w')} && ${status()}.startsWith('Your move')")
+        waitUntil("the game resumed from storage", 30_000, "$boardJs === $position && ${status()}.startsWith('Your move')")
 
         // 8. The activity recreated (as after process death): the same page, the same game.
         scenario.recreate()
-        waitUntil("after recreate: Play, the same game", 30_000, "location.pathname === '/play/' && ${piece("d4", 'w')} && ${status()}.startsWith('Your move')")
+        waitUntil("after recreate: Play, the same game", 30_000, "location.pathname === '/play/' && $boardJs === $position && ${status()}.startsWith('Your move')")
 
         // 9. bench through the WebView, the bridge and the native engine.
         js("location.href = '/bench/'")
