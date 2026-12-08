@@ -4,6 +4,7 @@
 // The game itself: helpers/full-game.ts (Ply on Easy against a second Ply
 // in Node at depth 8, so the test side should win).
 import { expect, test } from "@playwright/test";
+import { openPage } from "./helpers/ready";
 import { playFullGame } from "./helpers/full-game";
 
 test.describe.configure({ timeout: 600_000 });
@@ -28,7 +29,7 @@ for (const side of ["white", "black"] as const) {
         console.log(`as ${side}: ${result} after ${moves.length} plies or more, ${promotions} promotion(s) by the test side: ${moves.join(" ")}`);
         expect(result).toMatch(/^You win by checkmate/);
         // Saved on the device, and listed.
-        await page.goto("/saved/");
+        await openPage(page, "/saved/");
         await expect(page.getByText(/1 game/).first()).toBeVisible();
         gamesPlayed++;
         promotionsMade += promotions;

@@ -1,9 +1,20 @@
 // @vitest-environment jsdom
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
 import About from "./page";
+import { readyOf, serverHtml } from "@/test/ready";
+
+afterEach(cleanup);
 
 describe("About", () => {
+    // The user's rule (2026-12-08): data-ready on every page; About has only
+    // links, which work before React runs it.
+    it("not ready in the server's HTML; ready once React runs it", () => {
+        expect(readyOf(serverHtml(<About />))).toBe("false");
+        render(<About />);
+        expect(readyOf()).toBe("true");
+    });
+
     it("credits the pieces, fonts and frameworks, and shows Ply's copyright notice", () => {
         render(<About />);
         expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("About");

@@ -8,6 +8,7 @@ import { TIME_CONTROLS } from "@/lib/clock";
 import { canContinue, continueText, loadCurrent, requestNewGame, type CurrentGame } from "@/lib/session";
 import { DEFAULT_SETTINGS, STRENGTHS, strengthLabel, type GameSettings, type Strength } from "@/lib/strength";
 import { loadPrefs } from "@/lib/prefs";
+import PageMain from "./PageMain";
 import AppShell, { useWide } from "./AppShell";
 import Icon, { type IconName } from "./Icon";
 import Logo from "./Logo";
@@ -32,15 +33,19 @@ export default function Home() {
     const [current, setCurrent] = useState<CurrentGame | undefined>(undefined);
     const [side, setSide] = useState<Side | "random">("white");
     const [settings, setSettings] = useState<GameSettings>(DEFAULT_SETTINGS);
+    // Ready once the game in progress and the default strength are read:
+    // Start game before then would start at the wrong strength.
+    const [loaded, setLoaded] = useState(false);
 
     useEffect(() => {
         let live = true;
-        loadCurrent()
+        const game = loadCurrent()
             .then((c) => live && setCurrent(c))
             .catch(() => {});
-        loadPrefs()
+        const prefs = loadPrefs()
             .then((p) => live && setSettings((s) => ({ ...s, strength: p.defaultStrength })))
             .catch(() => {});
+        void Promise.all([game, prefs]).then(() => live && setLoaded(true));
         return () => {
             live = false;
         };
@@ -154,7 +159,7 @@ export default function Home() {
     if (wide) {
         return (
             <AppShell active="home">
-                <main className={styles.wide}>
+                <PageMain className={styles.wide} ready={loaded}>
                     <div className={styles.banners}>
                         <InstallCard wide />
                         <OfflineCard wide />
@@ -172,14 +177,14 @@ export default function Home() {
                         {links}
                     </div>
                     {newGame}
-                </main>
+                </PageMain>
                 <UpdateToast wide />
                 <AppUpdateNote wide />
             </AppShell>
         );
     }
     return (
-        <main className={styles.page}>
+        <PageMain className={styles.page} ready={loaded}>
             <h1 className={ui.visuallyHidden}>Play Ply.</h1>
             <header className={styles.header}>
                 <Link href="/" className={styles.wordmark} aria-label="Ply home">
@@ -199,6 +204,6 @@ export default function Home() {
             {links}
             <UpdateToast wide={false} />
             <AppUpdateNote wide={false} />
-        </main>
+        </PageMain>
     );
 }

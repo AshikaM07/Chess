@@ -9,6 +9,7 @@ import { saveCurrent, takeNewGameRequest } from "@/lib/session";
 import { DEFAULT_SETTINGS } from "@/lib/strength";
 import { resetStoreForTests } from "@/lib/store";
 import Home from "./Home";
+import { isDisabled, readyOf, serverHtml } from "@/test/ready";
 
 const pushed: string[] = [];
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: (href: string) => pushed.push(href) }) }));
@@ -26,6 +27,24 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Home", () => {
+    // The user's rule (2026-12-08): nothing looks tappable before it works.
+    it("not ready until React runs it and the saved game and strength are read: Start game disabled, then Continue and Start game work", async () => {
+        const doc = serverHtml(<Home />);
+        expect(readyOf(doc)).toBe("false");
+        const start = [...doc.querySelectorAll("button")].find((b) => b.textContent?.includes("Start game"))!;
+        expect(isDisabled(start)).toBe(true);
+        let g = newGame("white");
+        g = gameReducer(g, { type: "legal", epoch: g.epoch, ply: 0, legal: { status: "ongoing", check: false, fen: START_FEN, moves: ["e2e4"] } });
+        g = gameReducer(g, { type: "move", uci: "e2e4" });
+        await saveCurrent({ game: g, settings: DEFAULT_SETTINGS, startedAt: 0, clock: null }, 0);
+        render(<Home />);
+        expect(isDisabled(screen.getByRole("button", { name: /Start game/ }))).toBe(true);
+        await settle();
+        expect(readyOf()).toBe("true");
+        expect(isDisabled(screen.getByRole("button", { name: /Start game/ }))).toBe(false);
+        expect(screen.getByRole("link", { name: /Continue game/ })).toBeTruthy();
+    });
+
     it("New game: the choices go to Play as a request", async () => {
         render(<Home />);
         await settle();

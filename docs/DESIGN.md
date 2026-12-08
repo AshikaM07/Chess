@@ -2445,6 +2445,17 @@ header menu on a phone and the canvas's nav rail on a desktop.
   after each of Ply's moves). `main[data-ready="true"]` marks a Play page
   that React runs and whose engine has answered; tests wait for it rather
   than retrying taps.
+- **Every other page too (the user's rule, 2026-12-08):** Home, Analysis
+  and Import PGN, Saved, Settings and About render their `<main>` through
+  `PageMain`: `data-ready` is `"false"` until React runs the page and what
+  it loads first is in, and until then its controls sit in a disabled
+  `<fieldset>` (`display: contents`, so the layout is unchanged), dimmed.
+  - **Ready means:** Home: the saved game and strength read (so Continue
+    and Start game act on them); Saved: the list read; Settings: the
+    preferences read; Import PGN: the engine answered and saved games
+    listed; Analysis of `#game=<id>`: that game open; About: React runs it.
+  - Browser tests open every page with `openPage` (go, then wait for
+    `main[data-ready="true"]`); the Android test waits for it too.
 
 **PGN: our own parser and writer** (`web/lib/pgn.ts`, no library).
 - **Tokens:**

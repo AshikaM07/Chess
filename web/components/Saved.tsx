@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { downloadText } from "@/lib/share";
 import { APP_NOTE, isAndroid } from "@/lib/native";
 import { deleteGame, listGames, type SavedGame } from "@/lib/store";
+import PageMain from "./PageMain";
 import AppShell from "./AppShell";
 import Icon from "./Icon";
 import MiniBoard from "./MiniBoard";
@@ -75,7 +76,7 @@ export default function Saved() {
 
     return (
         <AppShell active="saved">
-            <main className={styles.page}>
+            <PageMain className={styles.page} ready={games !== null}>
                 {header}
                 {games && games.length === 0 && (
                     <div className={styles.empty}>
@@ -163,7 +164,7 @@ export default function Saved() {
                     </>
                 )}
                 {confirm && <ConfirmDelete game={confirm} onCancel={() => setConfirm(null)} onDelete={() => remove(confirm)} />}
-            </main>
+            </PageMain>
         </AppShell>
     );
 }

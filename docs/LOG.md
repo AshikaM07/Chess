@@ -5936,5 +5936,32 @@ has loaded does nothing either.
 turns true; a move tapped while the engine loads is played when it
 answers. All three fail on the previous Play. 229 Vitest pass.
 
-**Not yet done:** the same for the other pages' buttons (Home's Start
-game, Analysis, Saved, Settings), which also show before React runs.
+**Not yet done (then):** the same for the other pages' buttons (Home's
+Start game, Analysis, Saved, Settings), which also show before React runs.
+Done in the next entry.
+
+## 2026-12-08 — Every page: nothing looks ready before it is
+
+**The user asked for the same rule on every page.** A new `PageMain`
+renders each page's `<main>` with `data-ready` and wraps its content in a
+`<fieldset disabled>` (`display: contents`) until the page is ready, so
+every button, text box and select is disabled and dimmed in the server's
+HTML and while the page loads what it needs first.
+
+**Ready, per page:**
+- **Home:** React runs it and the saved game and strength are read
+  (Continue and Start game depend on them).
+- **Saved:** the list is read.
+- **Settings:** the preferences are read.
+- **Import PGN:** the engine answered and the saved games are listed.
+- **Analysis of a saved game (`#game=<id>`):** that game is open.
+- **About:** React runs it (its links work as plain links before).
+
+**Tests:** one per page, each failing on the old page (6 failed before the
+change, as predicted): the server HTML says `data-ready="false"` with every
+control disabled, and the page turns ready only once its data is in.
+Disabled-by-fieldset controls report `.disabled` false, so the tests check
+`:disabled`. Browser tests now open pages with `openPage` (go, then wait for
+`main[data-ready="true"]`) instead of waiting for network idle; the Android
+test's wait is the same signal instead of React's internals. 235 Vitest
+pass, 1 skipped; lint and types clean.

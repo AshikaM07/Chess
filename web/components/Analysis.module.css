@@ -1,6 +1,6 @@
 /* Analyse a game / Import PGN (design canvas "Analysis · Mobile / Desktop"). */
 .page { min-height: 100dvh; display: flex; flex-direction: column; --board-size: min(100vw, calc(100dvh - 420px), 640px); --board-radius: 0px; }
-.page > [role="group"] { align-self: center; }
+.page > [role="group"], .page > fieldset > [role="group"] { align-self: center; }
 .titles { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .title { margin: 0; font-size: 15px; line-height: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .subtitle { font-size: 12px; line-height: 16px; color: var(--text-3); }

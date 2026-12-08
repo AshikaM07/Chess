@@ -3,6 +3,7 @@
 // shows what it is for. Play and Analysis also need the real engine to
 // start (WASM in a Web Worker, cross-origin isolated).
 import { expect, test as base, type Page } from "@playwright/test";
+import { openPage } from "./helpers/ready";
 
 /** Every test fails if the page logs a console error or throws. */
 const test = base.extend<{ errors: string[] }>({
@@ -34,7 +35,7 @@ const PGN = `[Event "Smoke test"]
 const wide = (page: Page) => (page.viewportSize()?.width ?? 0) >= 1024;
 
 test("Home", async ({ page }) => {
-    await page.goto("/");
+    await openPage(page, "/");
     if (wide(page)) await expect(page.getByRole("heading", { level: 1, name: "Play Ply." })).toBeVisible();
     await expect(page.getByRole("heading", { name: "New game" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Start game" })).toBeEnabled();
@@ -42,14 +43,14 @@ test("Home", async ({ page }) => {
 });
 
 test("Play: the engine starts and it's your move", async ({ page }) => {
-    await page.goto("/play/");
+    await openPage(page, "/play/");
     await expect(page.getByRole("heading", { level: 1, name: "You vs Ply" })).toBeVisible();
     await expect(page.getByRole("status").filter({ hasText: "Your move." })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("group", { name: /Chess board/ })).toBeVisible();
 });
 
 test("Import PGN: the text is checked as you type", async ({ page }) => {
-    await page.goto("/analysis/");
+    await openPage(page, "/analysis/");
     await expect(page.getByRole("heading", { level: 1, name: "Analyse a game" })).toBeVisible();
     const text = page.getByLabel("PGN text");
     await text.fill("1. e4 e5 2. Ke5 *");
@@ -59,7 +60,7 @@ test("Import PGN: the text is checked as you type", async ({ page }) => {
 });
 
 test("Analysis: Ply analyses an imported game", async ({ page }) => {
-    await page.goto("/analysis/");
+    await openPage(page, "/analysis/");
     await page.getByLabel("PGN text").fill(PGN);
     await page.getByRole("button", { name: "Analyse game" }).click({ timeout: 30_000 });
     const bar = page.getByRole("meter", { name: "Evaluation, White's point of view" }).first();
@@ -67,20 +68,20 @@ test("Analysis: Ply analyses an imported game", async ({ page }) => {
 });
 
 test("Saved games: empty on a new device", async ({ page }) => {
-    await page.goto("/saved/");
+    await openPage(page, "/saved/");
     await expect(page.getByRole("heading", { level: 1, name: "Saved games" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "No saved games yet" })).toBeVisible();
 });
 
 test("Settings: light theme applies at once", async ({ page }) => {
-    await page.goto("/settings/");
+    await openPage(page, "/settings/");
     await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
     await page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name: "Light" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
 
 test("About: the notice and credits", async ({ page }) => {
-    await page.goto("/about/");
+    await openPage(page, "/about/");
     await expect(page.getByRole("heading", { level: 1, name: "About" })).toBeVisible();
     await expect(page.getByText(/All rights reserved/).first()).toBeVisible();
 });

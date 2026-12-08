@@ -6,6 +6,7 @@
 // page's move list (SAN, turned into UCI by the helper's fromsan), so the
 // test only sees what a player sees.
 import { expect, type Page } from "@playwright/test";
+import { openPage } from "./ready";
 import { PlyEngine } from "../../lib/ply-engine";
 import { nodeWorker } from "../../test/node-worker";
 
@@ -88,7 +89,7 @@ export async function playFullGame(page: Page, side: "white" | "black", how: "ta
             };
         });
         const traffic = async () => (await page.evaluate(() => (window as unknown as { __plyLog?: string[] }).__plyLog ?? [])).slice(-40).join("\n");
-        await page.goto("/");
+        await openPage(page, "/");
         await page.getByRole("radiogroup", { name: "Play as" }).getByRole("radio", { name: side === "white" ? "White" : "Black" }).click();
         await page.getByRole("radiogroup", { name: "Engine strength" }).getByRole("radio", { name: "Easy" }).click();
         await page.getByRole("radiogroup", { name: "Clock" }).getByRole("radio", { name: "Off" }).click();

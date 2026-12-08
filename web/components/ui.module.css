@@ -49,3 +49,9 @@
 /* Touch area of at least 44 px without changing the look (globals.css --hit-out). */
 .segments button, .railLogo { position: relative; }
 .segments button::before,.railLogo::before { content: ""; position: absolute; top: var(--hit-out); bottom: var(--hit-out); left: var(--hit-out); right: var(--hit-out); }
+
+/* PageMain: its fieldset adds no box (its children lay out as main's), and
+   while the page isn't ready its controls look as disabled as they are. */
+.pageControls { display: contents; border: 0; margin: 0; padding: 0; min-width: 0; }
+.pageControls:disabled :is(button, input, select, textarea) { opacity: 0.5; }
+.pageControls :is(button, input, select, textarea) { transition: opacity 150ms ease-out; }

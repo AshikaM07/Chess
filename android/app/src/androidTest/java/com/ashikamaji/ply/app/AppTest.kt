@@ -99,15 +99,18 @@ class AppTest {
     }
 
     /**
-     * Waits for React to hydrate the page (its fiber on the first button):
-     * until then Next's HTML shows but nothing on it works (runs 48058647099
-     * and 48061989385: a tap did nothing, a Play page stayed on "Loading Ply…").
+     * Waits for the page to say it's ready (main[data-ready="true"]: React
+     * runs it and what it loads first is in). Until then Next's HTML shows
+     * with its controls disabled (runs 48058647099 and 48061989385: a tap did
+     * nothing, a Play page stayed on "Loading Ply…").
      * If it never does, lists scripts that didn't load.
      */
     private fun waitHydrated(what: String) {
         val t0 = System.currentTimeMillis()
         try {
-            waitUntil("$what hydrated", 30_000, "Object.keys(document.querySelector('button') || {}).some(k => k.startsWith('__reactFiber'))")
+            // The page says it's ready: React runs it and what it loads first is in
+            // (main[data-ready], the user's rule of 2026-12-08), not React's internals.
+            waitUntil("$what ready", 60_000, "!!document.querySelector('main[data-ready=\"true\"]')")
             log("hydrated $what in ${System.currentTimeMillis() - t0} ms")
         } catch (e: AssertionError) {
             log("FAIL not hydrated: $what")

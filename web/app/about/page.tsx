@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import AppShell from "@/components/AppShell";
+import PageMain from "@/components/PageMain";
 import Icon from "@/components/Icon";
 import Logo from "@/components/Logo";
 import { InstallRow } from "@/components/PwaUi";
@@ -38,7 +39,7 @@ export default function About() {
     const build = process.env.NEXT_PUBLIC_PLY_BUILD ?? "local";
     return (
         <AppShell active="about">
-        <main className={styles.page}>
+        <PageMain className={styles.page}>
             <header className={styles.header}>
                 <Link href="/" aria-label="Back to the game" className={styles.back}>
                     <Icon name="chevL" />
@@ -113,7 +114,7 @@ export default function About() {
                     {COPYRIGHT} The name &ldquo;Ply&rdquo; and the Ply logo are not licensed for reuse.
                 </p>
             </section>
-        </main>
+        </PageMain>
         </AppShell>
     );
 }

@@ -5,6 +5,7 @@
 // "serious" and "critical" findings; lesser ones are printed.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { openPage } from "./helpers/ready";
 
 const PGN = `[Event "Accessibility test"]
 [White "You"]
@@ -31,7 +32,7 @@ for (const theme of ["dark", "light"] as const) {
     test.describe(`${theme} theme`, () => {
         test.beforeEach(async ({ page }) => {
             await page.emulateMedia({ colorScheme: theme === "dark" ? "light" : "dark" });
-            await page.goto("/settings/");
+            await openPage(page, "/settings/");
             await page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name: theme === "dark" ? "Dark" : "Light" }).click();
             await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
         });
@@ -39,27 +40,26 @@ for (const theme of ["dark", "light"] as const) {
         test("Home, Settings, Saved (empty), About", async ({ page }) => {
             await scan(page, `Settings (${theme})`);
             for (const [path, name] of [["/", "Home"], ["/saved/", "Saved, empty"], ["/about/", "About"]] as const) {
-                await page.goto(path);
+                await openPage(page, path);
                 await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-                await page.waitForLoadState("networkidle");
                 await scan(page, `${name} (${theme})`);
             }
         });
 
         test("Play, the game-over modal, and a saved game", async ({ page }) => {
-            await page.goto("/play/");
+            await openPage(page, "/play/");
             await expect(page.getByRole("status").filter({ hasText: "Your move." })).toBeVisible({ timeout: 30_000 });
             await scan(page, `Play (${theme})`);
             await page.getByRole("button", { name: "Resign" }).click();
             await expect(page.getByRole("dialog")).toBeVisible();
             await scan(page, `Game-over modal (${theme})`);
-            await page.goto("/saved/");
+            await openPage(page, "/saved/");
             await expect(page.getByText(/1 game/)).toBeVisible();
             await scan(page, `Saved, one game (${theme})`);
         });
 
         test("Import PGN and Analysis", async ({ page }) => {
-            await page.goto("/analysis/");
+            await openPage(page, "/analysis/");
             await page.getByLabel("PGN text").fill("1. e4 e5 2. Ke5 *");
             await expect(page.getByRole("status").filter({ hasText: /Line 1/ })).toBeVisible({ timeout: 30_000 });
             await scan(page, `Import PGN with an error (${theme})`);

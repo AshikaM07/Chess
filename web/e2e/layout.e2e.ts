@@ -5,6 +5,7 @@
 // control answers a tap anywhere in a 44 px square around its centre, even
 // where the canvas draws it smaller.
 import { expect, test, type Page } from "@playwright/test";
+import { openPage } from "./helpers/ready";
 
 const SIZES = [
     { name: "small phone", width: 360, height: 640, mobile: true },
@@ -56,9 +57,8 @@ for (const size of SIZES) {
 
         test("every page: no sideways scrolling, and 44 px touch areas", async ({ page }) => {
             for (const path of PAGES) {
-                await page.goto(path);
+                await openPage(page, path);
                 if (path === "/play/") await expect(page.getByRole("status").filter({ hasText: "Your move." })).toBeVisible({ timeout: 30_000 });
-                else await page.waitForLoadState("networkidle");
                 const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
                 expect.soft(sideways, `${path} scrolls sideways`).toBe(0);
                 expect.soft(await smallTouchAreas(page), `${path}: controls with a touch area under 44 px`).toEqual([]);
@@ -66,7 +66,7 @@ for (const size of SIZES) {
         });
 
         test("Play: the board is whole, on screen and full size; the controls are in reach", async ({ page }) => {
-            await page.goto("/play/");
+            await openPage(page, "/play/");
             await expect(page.getByRole("status").filter({ hasText: "Your move." })).toBeVisible({ timeout: 30_000 });
             const board = (await page.getByRole("group", { name: /Chess board/ }).boundingBox())!;
             const { width: vw, height: vh } = size;
@@ -95,7 +95,7 @@ test.describe("phone 360×800: the move list scrolls", () => {
 
     test("Analysis: a long game's first move is reached by scrolling the list", async ({ page }) => {
         const pgn = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Nb8 10. d4 Nbd7 11. c4 c6 12. cxb5 axb5 *";
-        await page.goto("/analysis/");
+        await openPage(page, "/analysis/");
         await page.getByLabel("PGN text").fill(pgn);
         await page.getByRole("button", { name: "Analyse game" }).click({ timeout: 30_000 });
         const list = page.getByTestId("move-list");

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadPrefs } from "@/lib/prefs";
 import { countGames, resetStoreForTests, saveGame } from "@/lib/store";
 import Settings from "./Settings";
+import { controls, isDisabled, readyOf, serverHtml } from "@/test/ready";
 
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 20))));
 
@@ -22,6 +23,21 @@ afterEach(() => {
 });
 
 describe("Settings", () => {
+    // The user's rule (2026-12-08): a change before the saved settings are read
+    // would be overwritten when they arrive, so nothing works until then.
+    it("not ready until React runs it and the settings are read: its choices disabled until then", async () => {
+        const doc = serverHtml(<Settings />);
+        expect(readyOf(doc)).toBe("false");
+        expect(controls(doc).every(isDisabled)).toBe(true);
+        render(<Settings />);
+        expect(isDisabled(screen.getByRole("radio", { name: "Light" }))).toBe(true);
+        await act(async () => {
+            await new Promise((r) => setTimeout(r, 20));
+        });
+        expect(readyOf()).toBe("true");
+        expect(isDisabled(screen.getByRole("radio", { name: "Light" }))).toBe(false);
+    });
+
     it("theme, board colours, coordinates, dots and default strength: applied at once and kept", async () => {
         render(<Settings />);
         await settle();
@@ -40,8 +56,8 @@ describe("Settings", () => {
     it("Sounds and Ply Line are marked coming soon, not pretended", async () => {
         render(<Settings />);
         await settle();
-        expect(screen.getByRole("switch", { name: /Sounds/ })).toHaveProperty("disabled", true);
-        expect(screen.getByRole("button", { name: /Ply Line/ })).toHaveProperty("disabled", true);
+        expect(isDisabled(screen.getByRole("switch", { name: /Sounds/ }))).toBe(true);
+        expect(isDisabled(screen.getByRole("button", { name: /Ply Line/ }))).toBe(true);
     });
 
     it("storage: the count, and Clear all games after a confirmation", async () => {

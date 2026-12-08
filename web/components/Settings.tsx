@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { BOARD_THEMES, DEFAULT_PREFS, loadPrefs, savePrefs, type Prefs } from "@/lib/prefs";
 import { STRENGTHS } from "@/lib/strength";
 import { clearGames, countGames } from "@/lib/store";
+import PageMain from "./PageMain";
 import AppShell from "./AppShell";
 import Icon, { type IconName } from "./Icon";
 import { InstallRow } from "./PwaUi";
@@ -19,9 +20,15 @@ export default function Settings() {
     const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
     const [count, setCount] = useState<number | null>(null);
     const [confirming, setConfirming] = useState(false);
+    // Ready once the saved settings are read: a change before then would be
+    // overwritten when they arrive.
+    const [loaded, setLoaded] = useState(false);
 
     useEffect(() => {
-        loadPrefs().then(setPrefs).catch(() => {});
+        loadPrefs()
+            .then(setPrefs)
+            .catch(() => {})
+            .finally(() => setLoaded(true));
         countGames().then(setCount).catch(() => setCount(0));
     }, []);
 
@@ -51,7 +58,7 @@ export default function Settings() {
 
     return (
         <AppShell active="settings">
-            <main className={styles.page}>
+            <PageMain className={styles.page} ready={loaded}>
                 <header className={ui.backHeader}>
                     <Link href="/" aria-label="Back to home" className={ui.iconButton}>
                         <Icon name="chevL" />
@@ -187,7 +194,7 @@ export default function Settings() {
                         </button>
                     )}
                 </section>
-            </main>
+            </PageMain>
         </AppShell>
     );
 }

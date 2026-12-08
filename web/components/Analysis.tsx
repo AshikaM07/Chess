@@ -12,6 +12,7 @@ import { useAway } from "@/lib/native-hooks";
 import { getGame, listGames, type SavedGame } from "@/lib/store";
 import { addInfo, createThrottle, emptySearch, numberLine, scoreText, type SearchView } from "@/lib/thinking";
 import { moveLabel, prepareGame, yourSide, type ViewGame } from "@/lib/viewer";
+import PageMain from "./PageMain";
 import AppShell, { useWide } from "./AppShell";
 import Board from "./Board";
 import EngineStatus from "./EngineStatus";
@@ -73,10 +74,18 @@ export default function Analysis({ createEngine = createPlyEngine }: { createEng
         return () => ply.quit();
     }, [createEngine, isolated]);
 
+    // Ready (PageMain) once the engine has answered, the recent saved games
+    // are read, and a saved game asked for in the address is open: Analyse
+    // game does nothing without the engine.
+    const [savedRead, setSavedRead] = useState(false);
+    // A saved game asked for in the address (#game=<id>) is being opened.
+    const [opening, setOpening] = useState(() => typeof window !== "undefined" && /#game=[\w-]+/.test(window.location.hash));
+    const ready = !!engine && savedRead && !opening;
     useEffect(() => {
         listGames()
             .then((g) => setSaved(g.slice(0, 3)))
-            .catch(() => {});
+            .catch(() => {})
+            .finally(() => setSavedRead(true));
     }, []);
 
     // A saved game opened from Saved games: /analysis/#game=<id>.
@@ -89,7 +98,8 @@ export default function Analysis({ createEngine = createPlyEngine }: { createEng
                 if (!rec) throw new Error("That saved game isn't on this device any more.");
                 return open(parsePgn(rec.pgn)[0]!);
             })
-            .catch((e: Error) => setCheck({ kind: "error", text: e.message }));
+            .catch((e: Error) => setCheck({ kind: "error", text: e.message }))
+            .finally(() => setOpening(false));
         // eslint-disable-next-line react-hooks/exhaustive-deps -- once the engine is ready
     }, [engine]);
 
@@ -418,10 +428,10 @@ export default function Analysis({ createEngine = createPlyEngine }: { createEng
         return (
             <AppShell active="analysis">
                 {engineScreen}
-                <main className={wide ? styles.importWide : styles.page}>
+                <PageMain className={wide ? styles.importWide : styles.page} ready={ready}>
                     {header}
                     {importer}
-                </main>
+                </PageMain>
             </AppShell>
         );
     }
@@ -479,7 +489,7 @@ export default function Analysis({ createEngine = createPlyEngine }: { createEng
         <AppShell active="analysis">
             {engineScreen}
             {wide ? (
-                <main className={styles.wide}>
+                <PageMain className={styles.wide} ready={ready}>
                     <div className={styles.boardColumn}>
                         <div className={styles.evalVertical}>
                             <EvalBar score={view?.score ?? null} orientation="vertical" thinking={!!shown?.thinking} />
@@ -500,9 +510,9 @@ export default function Analysis({ createEngine = createPlyEngine }: { createEng
                         <code className={styles.fen}>{fen}</code>
                         {actions}
                     </aside>
-                </main>
+                </PageMain>
             ) : (
-                <main className={styles.page}>
+                <PageMain className={styles.page} ready={ready}>
                     {header}
                     <div className={styles.evalRow}>
                         <EvalBar score={view?.score ?? null} orientation="horizontal" thinking={!!shown?.thinking} />
@@ -525,7 +535,7 @@ export default function Analysis({ createEngine = createPlyEngine }: { createEng
                             onSelect={(i) => setPly(i + 1)}
                         />
                     </MovesSheet>
-                </main>
+                </PageMain>
             )}
         </AppShell>
     );

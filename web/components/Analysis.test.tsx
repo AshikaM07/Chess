@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PlyEngine, type WorkerLike } from "@/lib/ply-engine";
 import { resetStoreForTests, saveGame } from "@/lib/store";
 import Analysis, { ANALYSIS_MS } from "./Analysis";
+import { controls, isDisabled, readyOf, serverHtml } from "@/test/ready";
 
 // A fake engine for Analysis: reads SAN from a table, answers legalmoves with a FEN naming the position.
 const SAN: Record<string, string> = { e4: "e2e4", e5: "e7e5", Nf3: "g1f3", Nc6: "b8c6", Bb5: "f1b5" };
@@ -86,7 +87,7 @@ describe("Analysis", () => {
         fireEvent.change(screen.getByLabelText("PGN text"), { target: { value: PGN } });
         await settle();
         expect(screen.getByRole("status").textContent).toBe("Valid PGN · 5 half-moves · White: You · Black: Ply (Medium)");
-        expect(screen.getByRole("button", { name: /Analyse game/ })).toHaveProperty("disabled", false);
+        expect(isDisabled(screen.getByRole("button", { name: /Analyse game/ }))).toBe(false);
     });
 
     it("bad text: a parse error or an illegal move, with line and column", async () => {
@@ -98,7 +99,7 @@ describe("Analysis", () => {
         fireEvent.change(screen.getByLabelText("PGN text"), { target: { value: "1. e4 e5\n2. Ke9 *" } });
         await settle();
         expect(screen.getByRole("status").textContent).toBe("Line 2, column 4: 'Ke9' isn't a legal move for White at move 2");
-        expect(screen.getByRole("button", { name: /Analyse game/ })).toHaveProperty("disabled", true);
+        expect(isDisabled(screen.getByRole("button", { name: /Analyse game/ }))).toBe(true);
     });
 
     it("several games: pick one", async () => {
@@ -152,6 +153,49 @@ describe("Analysis", () => {
         expect(screen.getByRole("dialog", { name: "All moves" })).toBeTruthy();
         await userEvent.click(within(sheet).getByRole("button", { name: "Close moves" }));
         expect(screen.queryByRole("dialog", { name: "All moves" })).toBeNull();
+    });
+
+    // The user's rule (2026-12-08): nothing looks tappable before it works.
+    // Analyse game does nothing until the engine answers.
+    it("Import PGN: not ready, its text box and buttons disabled, until React runs it and the engine answers", async () => {
+        const doc = serverHtml(<Analysis createEngine={() => new PlyEngine(new FakeWorker())} />);
+        expect(readyOf(doc)).toBe("false");
+        expect(controls(doc).every(isDisabled)).toBe(true);
+        const worker = new FakeWorker();
+        let uci: (() => void) | null = null;
+        const post = worker.postMessage.bind(worker);
+        worker.postMessage = (line: string) => (line === "uci" ? (uci = () => post("uci")) : post(line));
+        render(<Analysis createEngine={() => new PlyEngine(worker)} />);
+        await settle();
+        expect(readyOf()).toBe("false");
+        expect(isDisabled(screen.getByLabelText("PGN text"))).toBe(true);
+        await act(async () => uci!());
+        await settle();
+        expect(readyOf()).toBe("true");
+        expect(isDisabled(screen.getByLabelText("PGN text"))).toBe(false);
+    });
+
+    it("Analysis of a saved game: not ready until the game asked for in the address is open", async () => {
+        await saveGame({
+            id: "g2",
+            savedAt: 1,
+            pgn: PGN,
+            result: "*",
+            reason: "resignation",
+            yours: "win",
+            humanSide: "white",
+            strength: "Medium",
+            clock: null,
+            plies: 5,
+            finalFen: "8/8/8/8/8/8/8/8 b - - 0 3",
+        });
+        window.location.hash = "#game=g2";
+        setup();
+        expect(readyOf()).toBe("false");
+        await settle();
+        await settle();
+        expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("You vs Ply (Medium)");
+        expect(readyOf()).toBe("true");
     });
 
     it("opens a saved game from #game=<id>", async () => {

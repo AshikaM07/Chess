@@ -7,6 +7,7 @@
 //
 //     cd web && npm run build:android && PLY_ANDROID=1 npx playwright test --project=android
 import { expect, test as base, type Page } from "@playwright/test";
+import { openPage } from "./helpers/ready";
 import { nodeWorker } from "../test/node-worker";
 import { playFullGame } from "./helpers/full-game";
 
@@ -97,7 +98,7 @@ const test = base.extend<{ bridge: Bridge; errors: string[] }>({
 });
 
 test("Home: no install, offline or update UI; no service worker", async ({ page, bridge }) => {
-    await page.goto("/");
+    await openPage(page, "/");
     await expect(page.getByRole("button", { name: "Start game" })).toBeEnabled();
     await expect(page.getByText(/Install Ply|Works offline|Update available/)).toHaveCount(0);
     await page.waitForTimeout(1500); // the website would register its worker about now
@@ -107,7 +108,7 @@ test("Home: no install, offline or update UI; no service worker", async ({ page,
 });
 
 test("Play: the engine answers through the bridge, without cross-origin isolation", async ({ page, bridge }) => {
-    await page.goto("/play/");
+    await openPage(page, "/play/");
     await expect(page.getByRole("status").filter({ hasText: "Your move." })).toBeVisible({ timeout: 30_000 });
     expect(bridge.sent).toContain("uci uci");
     expect(bridge.sent.some((m) => m.startsWith("uci legalmoves"))).toBe(true);
@@ -117,7 +118,7 @@ test("a full game through the bridge, then it's in Saved, and Export goes to Sav
     test.setTimeout(240_000);
     const game = await playFullGame(page, "white", "tap");
     expect(game.result).toMatch(/You win|Ply wins|Draw/);
-    await page.goto("/saved/");
+    await openPage(page, "/saved/");
     await expect(page.getByText("Saved games are stored in the app. Export them before uninstalling.")).toBeVisible();
     await page.getByRole("button", { name: "Export PGN" }).first().click();
     await expect.poll(() => bridge.saves.length).toBe(1);
@@ -126,7 +127,7 @@ test("a full game through the bridge, then it's in Saved, and Export goes to Sav
 });
 
 test("Settings: the uninstall note; no install section; the theme reaches the app (its system bars)", async ({ page, bridge }) => {
-    await page.goto("/settings/");
+    await openPage(page, "/settings/");
     await expect(page.getByText(/Saved games are stored in the app\. Export them before uninstalling\./)).toBeVisible();
     await expect(page.getByRole("heading", { name: "App", exact: true })).toHaveCount(0);
     // The system's theme first (Playwright's is light), then each change.
@@ -139,7 +140,7 @@ test("Settings: the uninstall note; no install section; the theme reaches the ap
 });
 
 test("the update note when the app's version check finds a newer Ply", async ({ page, bridge }) => {
-    await page.goto("/");
+    await openPage(page, "/");
     await expect(page.getByRole("button", { name: "Start game" })).toBeEnabled();
     await expect.poll(() => bridge.sent.includes("hello")).toBe(true);
     bridge.post("update 0.3.1 (abc1234)");

@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listGames, resetStoreForTests, saveGame, type SavedGame } from "@/lib/store";
 import Saved, { shortDate } from "./Saved";
+import { controls, isDisabled, readyOf, serverHtml } from "@/test/ready";
 
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 20))));
 const game = (id: string, savedAt: number, yours: SavedGame["yours"], reason: string): SavedGame => ({
@@ -29,6 +30,19 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Saved games", () => {
+    // The user's rule (2026-12-08): nothing looks tappable before it works.
+    it("not ready until React runs it and the games are read; then ready, its filters enabled", async () => {
+        const doc = serverHtml(<Saved />);
+        expect(readyOf(doc)).toBe("false");
+        expect(controls(doc).every(isDisabled)).toBe(true);
+        await saveGame(game("a", Date.now(), "win", "checkmate"));
+        render(<Saved />);
+        expect(readyOf()).toBe("false");
+        await waitFor(() => expect(readyOf()).toBe("true"));
+        expect(controls().length).toBeGreaterThan(0);
+        expect(controls().every((c) => !isDisabled(c))).toBe(true);
+    });
+
     it("the empty state: start a game or import a PGN", async () => {
         render(<Saved />);
         // Each test has its own IndexedDB (beforeEach); the list loads from it
