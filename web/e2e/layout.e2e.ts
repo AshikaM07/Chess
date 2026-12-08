@@ -116,6 +116,8 @@ test.describe("phone 360×800: the move list scrolls", () => {
         await page.getByRole("button", { name: "All moves" }).click();
         const sheet = page.getByRole("dialog", { name: "All moves" });
         await expect(sheet).toBeVisible();
+        // Measured once it has slid up (180 ms; run 48103169239 caught it on the way).
+        await expect.poll(async () => Math.round((await sheet.boundingBox())!.y)).toBe(400); // its top: half way
         const s = (await sheet.boundingBox())!;
         expect(Math.round(s.y + s.height)).toBe(800); // at the bottom
         expect(Math.abs(s.height - 400)).toBeLessThan(4); // half the screen

@@ -149,6 +149,24 @@ describe("Board (tap-to-move)", () => {
         expect(sq(container, "d2").classList).toContain("selected");
     });
 
+    // Run 48103169239: the press on d2 came 2 ms before the legal moves, its
+    // click 16 ms after. The press was ignored (not ready), and the click too
+    // (a click on our own piece was left to the press).
+    it("a press while waiting and its click after the legal moves arrive: the piece is selected", () => {
+        const { container, rerender } = render(<Board {...props({ waiting: true })} />);
+        fireEvent.pointerDown(sq(container, "e2"), { pointerId: 3, button: 0 });
+        fireEvent.pointerUp(sq(container, "e2"), { pointerId: 3, button: 0 });
+        rerender(<Board {...props({ legalMoves: START_MOVES, interactive: true })} />);
+        fireEvent.click(sq(container, "e2"), { detail: 1 });
+        expect(sq(container, "e2").classList).toContain("selected");
+    });
+
+    it("a click on our own piece that no press claimed selects it", () => {
+        const { container } = render(<Board {...props({ legalMoves: START_MOVES, interactive: true })} />);
+        fireEvent.click(sq(container, "g1"), { detail: 1 });
+        expect(sq(container, "g1").classList).toContain("selected");
+    });
+
     it("taps while waiting are dropped if they turn out illegal, or the position changes", async () => {
         const onMove = vi.fn();
         const { container, rerender } = render(<Board {...props({ waiting: true, onMove })} />);

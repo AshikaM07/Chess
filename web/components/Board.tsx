@@ -85,6 +85,10 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
     const boardRef = useRef<HTMLDivElement>(null);
     const ghostRef = useRef<HTMLDivElement>(null);
     const press = useRef<Press | null>(null);
+    /** The square whose press the pointer handlers dealt with (its click then does nothing). */
+    const claimed = useRef<Square | null>(null);
+    /** Taps made while waiting for the legal moves, with their position (at most two). */
+    const early = useRef<{ pos: string; squares: Square[] } | null>(null);
     const lastPointer = useRef({ x: 0, y: 0 });
 
     const play = (moves: string[]) => {
@@ -128,14 +132,26 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
     });
 
     const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-        if (!interactive || promoting || e.button > 0) return;
+        claimed.current = null;
+        if (promoting || e.button > 0) return;
         const sq = (e.target as HTMLElement).closest<HTMLElement>("[data-square]")?.dataset.square ?? null;
         if (!sq) return;
+        if (!interactive) {
+            // Waiting for the legal moves: keep the tap now, not at its click,
+            // which can come after they've arrived (run 48103169239: the
+            // press came 2 ms before them, the click 16 ms after).
+            if (waiting) {
+                keep(sq);
+                claimed.current = sq;
+            }
+            return;
+        }
         if (!movable.has(sq)) {
             // Not a piece of ours: a tap, unless it's a target.
             press.current = null;
             return;
         }
+        claimed.current = sq;
         press.current = { pointerId: e.pointerId, from: sq, startX: e.clientX, startY: e.clientY, dragging: false, wasSelected: sq === selected };
         setSelection({ pos, square: sq });
         boardRef.current?.setPointerCapture?.(e.pointerId);
@@ -176,22 +192,26 @@ export default function Board({ fen, legalMoves, orientation, interactive, lastM
 
     // Clicks: from the keyboard (Enter / Space on a focused square), and
     // taps on squares that a pointer press didn't claim (targets, empty
-    // squares, the opponent's pieces). Presses on our own pieces are
-    // handled by the pointer handlers above.
+    // squares, the opponent's pieces). A press the pointer handlers dealt
+    // with (selected, or kept while waiting) is claimed: its click does
+    // nothing more.
+    const keep = (sq: Square) => {
+        const kept = early.current?.pos === pos ? early.current.squares : [];
+        early.current = { pos, squares: [...kept, sq].slice(-2) };
+    };
     const onSquareClick = (sq: Square, fromKeyboard: boolean) => {
+        const wasClaimed = !fromKeyboard && claimed.current === sq;
+        claimed.current = null;
+        if (wasClaimed) return;
         if (!interactive) {
-            if (waiting) {
-                const kept = early.current?.pos === pos ? early.current.squares : [];
-                early.current = { pos, squares: [...kept, sq].slice(-2) };
-            }
+            if (waiting) keep(sq);
             return;
         }
-        if (fromKeyboard || !movable.has(sq)) tap(sq);
+        tap(sq);
     };
 
     // Taps made while waiting for the legal moves, replayed once they're in:
     // a piece selects it, then one of its targets plays the move.
-    const early = useRef<{ pos: string; squares: Square[] } | null>(null);
     useEffect(() => {
         const kept = early.current;
         if (!interactive || !kept) return;

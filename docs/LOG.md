@@ -5886,3 +5886,26 @@ above, Escape, a short and a long swipe), an Analysis test on the phone
 layout, and the 360×800 browser check extended: the sheet is 400 px tall
 at the bottom, the last move in it shows that position, ✕ closes it.
 224 Vitest pass locally; the browser checks run in CI.
+
+## 2026-12-08 — The lost tap, third cause; the slow start is the page
+
+**Run 48103169239 (the sheet's push) failed twice:**
+- **The emulator test lost the touch on d2 again.** The event recorder
+  showed why: pointerdown on d2 at 6733 ms, click at 6751 ms, and the legal
+  moves arrived between them. The press was ignored (the board wasn't
+  ready, and the waiting board kept taps only at their click), and the
+  click too (a click on our own piece was left to its press). **Fix:** the
+  board keeps a waiting tap at its press, and remembers which press its
+  pointer handlers dealt with ("claimed"); a click whose press wasn't
+  claimed now selects the piece. Two board tests reproduce it, failing
+  without the fix.
+- **The browser check of the sheet measured it while it was still
+  sliding up** (bottom at 1085 px of 800); the failure screenshot shows it
+  right. The check now waits until it has stopped.
+
+**The slow start, located:** the engine answers `uciok` within 1 ms and
+the app passes it to the page at once (16:21:42.310 to .311); the page
+only sends its first position 2.8 s later. So it's the page's own
+JavaScript, busy as Play opens on the emulator, not the engine or the
+bridge. The run where it went over 5 s showed "Engine error: timeout ...
+waiting for legalmoves"; the page now gives legalmoves 15 s.

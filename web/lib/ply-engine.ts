@@ -290,7 +290,10 @@ export class PlyEngine {
      * The legal moves and game status for the engine's current position
      * (the last "position" sent). Answers during a search too.
      */
-    async legalMoves(timeoutMs = 5000): Promise<LegalMoves> {
+    // 15 s, not 5: the engine answers in milliseconds, but a slow device's
+    // page can be busy for seconds as Play opens (the emulator: 2.8 s between
+    // uciok and the page acting on it; once over 5 s, "Engine error").
+    async legalMoves(timeoutMs = 15000): Promise<LegalMoves> {
         const line = await this.request("legalmoves", "legalmoves", timeoutMs);
         const parsed = parseLegalMoves(line);
         if (!parsed) throw new EngineError(`bad legalmoves line: ${line}`);
