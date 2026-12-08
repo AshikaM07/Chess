@@ -3,6 +3,8 @@ package com.ashikamaji.ply.app
 import android.app.Application
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
+import com.ashikamaji.ply.BuildConfig
 import com.ashikamaji.ply.engine.EngineBridge
 import com.ashikamaji.ply.engine.NativeEngine
 
@@ -23,7 +25,11 @@ class PlyApp : Application() {
         private set
 
     val engine: EngineBridge by lazy {
-        EngineBridge(NativeEngine) { line -> main.post { sink?.invoke("uci $line") } }.also { bridge ->
+        EngineBridge(NativeEngine) { line ->
+            // Debug builds: when the engine answers, before the main thread passes it on.
+            if (BuildConfig.DEBUG && (line == "uciok" || line == "readyok" || line.startsWith("legal"))) Log.i("PlyPage", "engine said ${line.take(40)}")
+            main.post { sink?.invoke("uci $line") }
+        }.also { bridge ->
             bridge.start { e ->
                 main.post {
                     engineError = e.message ?: e.toString()

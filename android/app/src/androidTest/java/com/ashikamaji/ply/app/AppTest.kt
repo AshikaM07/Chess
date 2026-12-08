@@ -87,14 +87,15 @@ class AppTest {
      */
     private fun touch(what: String, expr: String) {
         waitForFocus()
-        val r = js("(function(){const e=$expr; if(!e) return ''; e.scrollIntoView({block:'center'}); const b=e.getBoundingClientRect(); return [b.left+b.width/2, b.top+b.height/2, devicePixelRatio].join(',')})()")
+        val r = js("(function(){const e=$expr; if(!e) return ''; e.scrollIntoView({block:'center'}); const b=e.getBoundingClientRect(); const h=document.elementFromPoint(b.left+b.width/2, b.top+b.height/2); const at=h ? (h.closest('[data-square]')?.dataset.square || h.tagName + '.' + h.className) : 'nothing'; return [b.left+b.width/2, b.top+b.height/2, devicePixelRatio, at].join(',')})()")
         val parts = r.trim('"').split(',')
-        if (parts.size != 3) fail("nothing to touch: $what")
-        val (x, y, dpr) = parts.map { it.toDouble() }
+        if (parts.size < 4) fail("nothing to touch: $what")
+        val (x, y, dpr) = parts.take(3).map { it.toDouble() }
+        val at = parts.drop(3).joinToString(",")
         val loc = IntArray(2)
         scenario.onActivity { it.webView.getLocationOnScreen(loc) }
         shell("input tap ${(loc[0] + x * dpr).toInt()} ${(loc[1] + y * dpr).toInt()}")
-        log("touched $what")
+        log("touched $what (at ${x.toInt()},${y.toInt()} css px, ${at.take(40)} there)")
     }
 
     /**
@@ -134,11 +135,15 @@ class AppTest {
         // One touch, no retry: a touch right after Ply's move must count (run
         // 48071879016 touched d2 before the page had the new legal moves, and
         // the board dropped it; the board now keeps such taps and replays them).
+        // Every pointer and click event the page gets, with its square, for a failure's log.
+        js("(function(){window.__ev=[]; if(window.__evOn) return; window.__evOn=1; ['pointerdown','pointerup','pointercancel','click'].forEach(t=>document.addEventListener(t,e=>window.__ev.push(t+':'+(e.target.closest?.('[data-square]')?.dataset.square||e.target.tagName)+'@'+Math.round(performance.now())),{capture:true}))})()")
+        val before = js("Math.round(performance.now()) + ' movable ' + document.querySelectorAll('[data-square][class*=movable]').length")
         touch(from, "document.querySelector('[data-square=$from]')")
         try {
             waitUntil("$from selected", 5_000, "document.querySelector('[data-square=$from]')?.getAttribute('aria-pressed') === 'true'")
         } catch (e: AssertionError) {
             log("FAIL $from not selected by one touch: ${js("document.querySelector('[data-square=$from]')?.getAttribute('aria-label')")}, status ${js(status())}")
+            log("FAIL before the touch: t=$before; now: movable ${js("document.querySelectorAll('[data-square][class*=movable]').length")}; events ${js("(window.__ev||[]).join(' ')")}")
             throw e
         }
         touch(to, "document.querySelector('[data-square=$to]')")

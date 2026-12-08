@@ -61,7 +61,12 @@ class MainActivity : ComponentActivity() {
     private var stopped = false
     private var dark: Boolean? = null
     private lateinit var updates: UpdateChecker
-    private val sink: (String) -> Unit = { msg -> page?.postMessage(msg) }
+    private val sink: (String) -> Unit = { msg ->
+        // Debug builds: what reaches the page, but not the search's info lines
+        // (the first "uci" waited 3-5 s for uciok on the emulator; this says where).
+        if (BuildConfig.DEBUG && !msg.startsWith("uci info")) Log.i("PlyPage", "to page ${msg.take(60)}${if (page == null) " (no page)" else ""}")
+        page?.postMessage(msg)
+    }
 
     // Save as (the Storage Access Framework): one at a time.
     private var pendingSave: PageMessage.Save? = null
