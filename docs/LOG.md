@@ -5676,3 +5676,105 @@ browser tests pass. CI green after it (run 47893551332), and the live
 **What I learned:** a feature flag that is false at build time doesn't
 remove code a bundler can't prove unused; swapping the module is what
 does. The budget caught 0.9 KB.
+
+## 2026-12-08 — Android Step 4: the app, and eleven CI runs to a real test of it
+
+**What I built (2a27c41, 5d1ac7b):** the Android app itself. One activity
+and WebView showing web/out-android from the APK (copied to assets/web by
+a Gradle task) at https://appassets.androidplatform.net/, the engine in the
+Application class through the bridge, pause and resume when the app goes
+to the background (Play throws away a bestmove from a search the app
+paused, and searches again on return; the clocks don't run while away),
+the system bars following the page's theme, Back through the page's
+history, Save as and the file chooser, a splash and icon, requests to
+other origins refused (403) and links to them opened outside, and the
+version check (release builds only). AppTest drives it on the emulator:
+Home, another origin refused, Start game, two moves by real touches with
+Ply answering, background and return, rotation, Back, the game restored
+on a fresh Play page and after a recreate, and /bench/.
+
+**Green: run 48074722764** (commit e86a2a4). Every AppTest step passes, the
+protocol test passes, and the release APK and AAB are signed with the
+laptop's key (certificate SHA-256 9d21eb13…0adbbf13ee, as recorded in
+DESIGN.md). Against the predictions:
+
+| | Predicted | Measured |
+|---|---|---|
+| Release APK | 4-7 MB | **2.96 MB** (AAB 2.47 MB): wrong, smaller; R8 and the shrunk export did more than I allowed for |
+| CI | build 5-7 min cached, emulator +8-10 min | build and unit tests 1.6 min, emulator 8.7 min, release 1.5 min: about 13 min in all |
+| Native vs WASM on the phone | 1.5-2.5x | not yet: the user measures it (docs/ANDROID_PHONE.md). The emulator's /bench/ in the app gave a median of 1.31 M nodes/s, but an x86_64 emulator on a CI runner says nothing about a phone |
+| Engine ready, cold start | < 300 ms, 0.6-1.2 s | not yet: phone only |
+
+**What went wrong: ten red runs before it.** In order:
+
+1. **"--" in an XML comment** (colors.xml quoting globals.css's --bg):
+   mergeDebugResources failed (run 48005537379). Every resource XML is now
+   checked with a strict parser before pushing.
+2. **A backslash the shell ate:** PageMessage.kt's `'\'` was written as
+   `'\'` (run 48006377075). Files with backslashes are now edited only
+   with the editor.
+3. **The app's window never had focus,** so Espresso's first tap waited
+   and failed (run 48008571423). The script now wakes and unlocks the
+   emulator and closes system dialogs; the test waits for focus.
+4. **The protocol stress timed out at cycle 21:** at 2 GB the emulator's
+   low-memory killer was busy. The emulator now gets 4 GB; a cycle has
+   60 s, and one over 5 s is logged as SLOW (none since).
+5. **Back left the app** (run 48058647099). Espresso-Web's clicks are
+   synthetic, with no user gesture, and Chromium's back skips history
+   entries made without one. Start game became a real touch (`input tap`
+   at the element's place on the screen).
+6. **Nothing hydrated** (runs 48061989385, 48064518083): Start game did
+   nothing, Play stayed on "Loading Ply…", no errors. The new hydration
+   check found every script 404: **aapt's default asset ignore pattern
+   drops folders starting with "_", so Next's _next/ wasn't in the APK**
+   (37 of the export's 93 files were). The pattern is now aapt's default
+   without that rule, and CI fails if the APK's web file count differs
+   from the export's (86 and 86 now). The worst bug of the step: the app
+   would have shown pages that never worked, and only a test that waited
+   for React found it.
+7. **The resume check looked for pawns on e4 and d4,** which Ply can
+   capture (run 48066804534). It now compares the whole position.
+8. **The earlier passes were vacuous** (run 48069270326). Espresso-Web's
+   clicks on squares never made a move, and the old checks passed on the
+   start position. Moves are now real touches, each checked on the board
+   (yours appears, then Ply's changes it). The same run showed the
+   activity recreated mid-test while the freshly booted emulator changed
+   its input configuration; the activity now handles touchscreen, locale,
+   font scale and the like itself (dark mode still recreates), debug
+   builds log any recreate's configuration, and AppTest runs after the
+   protocol test, on a settled emulator.
+9. **2. d4 didn't happen** (run 48071879016): the touches on d2 and d4 came
+   right after Ply's 1...d5 and made no move. move() now waits until the
+   piece shows as selected and touches again if not. In the green run the
+   first touch on d2 again selected nothing ("d2, white pawn", status
+   "Your move.") and the second did. **Not explained:** most likely the
+   touch came in the moment between Ply's move showing and the page
+   having the new legal moves. A person is unlikely to tap that fast, but
+   it's on the phone checklist's list to watch for (a first tap after
+   Ply's move that does nothing).
+
+**What I learned:** a test that passes is not evidence until it is shown
+to fail when the thing is broken. Two of the failures above (no _next/,
+no moves made) hid behind passing checks for several runs, and both were
+found by checks that look at the result (hydration, the board) instead of
+at the action (a click was sent).
+
+## 2026-12-08 — Android Step 5: the release build and the signing key
+
+**What I built (aec02e3, 2c86a31):** CI builds a release APK and AAB on
+every push to main (R8, shrunk resources, a keep rule for NativeEngine's
+native methods), signed with a PKCS12 key from two GitHub secrets
+(the key in base64 and its password). versionCode is the commit count
+(241 for e86a2a4), versionName "0.3.0 (short hash)". Artifact
+ply-android-release; a v* tag also makes a GitHub Release.
+
+**The key (the user's decision):** it stays on the laptop in
+C:\Users\Ashika Maje\ply-signing\ with its passwords file, never deleted;
+the user keeps one more backup. *.p12, *.jks, *.keystore and passwords.txt
+are in .gitignore, and the local pre-commit hook refuses them (tested: a
+staged test .p12 was refused).
+
+**What went wrong:** the key's alias was first a secret too, and its value
+"ply" was then masked everywhere in the logs ("***" for every "ply"). The
+alias isn't secret; it moved into build.gradle.kts and the secret was
+deleted.
