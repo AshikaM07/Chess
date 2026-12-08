@@ -128,6 +128,14 @@ android {
         buildConfig = true
     }
 
+    // aapt's default asset ignore pattern, less "<dir>_*": it dropped every
+    // folder starting with "_", so Next's _next/ (all the page's scripts and
+    // CSS) was missing from the APK and no page could run (run 48064518083:
+    // 37 of the export's files in the APK, the scripts 404).
+    androidResources {
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~"
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

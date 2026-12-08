@@ -225,7 +225,12 @@ jobs:
         working-directory: android
         run: |
           unzip -l app/build/outputs/apk/debug/app-debug.apk | grep "lib/.*/libply.so"
-          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -c "assets/web/" | sed 's/^/web files in the APK: /'
+          # Every file of the web export must be in the APK (aapt dropped
+          # _next/ once: run 48064518083).
+          inapk=$(unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -c " assets/web/.*[^/]$")
+          inexport=$(find ../web/out-android -type f | wc -l)
+          echo "web files: $inapk in the APK, $inexport in web/out-android"
+          [ "$inapk" -eq "$inexport" ] || { echo "::error::the APK is missing web files"; exit 1; }
           ls -la app/build/outputs/apk/debug/app-debug.apk
           ls -la app/build/intermediates/stripped_native_libs/debug/*/out/lib/*/libply.so 2>/dev/null || true
       - name: Enable KVM (the emulator's acceleration)
