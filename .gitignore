@@ -45,3 +45,10 @@ web/lighthouse-summary.json
 # Local environment files (vercel link writes .env.local with a short-lived token).
 .env*
 
+
+# The Android signing key and its password file: never committed (they stay
+# outside the repo, in C:\Users\Ashika Maje\ply-signing\; DESIGN.md).
+*.p12
+*.jks
+*.keystore
+passwords.txt

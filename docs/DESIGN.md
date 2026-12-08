@@ -3142,11 +3142,25 @@ later), a debug APK (testing). versionCode = the number of commits on main
 (always increasing, one per commit); versionName "0.3.0 (abc1234)", as
 About shows it. A tag vX.Y.Z creates a GitHub Release with the APK and AAB.
 
-Signing key: made once on the laptop (openssl, RSA 2048, 30 years, PKCS12,
-long random passwords), sent to GitHub secrets without being printed, never
-committed. Two backups (a USB stick; a password-protected zip in Google
-Drive or a password manager); a restore check (a backup opened, its SHA-256
-fingerprint matched to the one in use) before the laptop copy is deleted.
+Signing key: made once on the laptop (2026-12-08, with Android Studio's
+keytool: RSA 2048, 30 years, to 2056, PKCS12, alias "ply", certificate name
+"CN=Ply" with no personal details, one long random password for keystore
+and key), sent to GitHub secrets (PLY_KEYSTORE_B64, PLY_KEYSTORE_PASSWORD,
+PLY_KEY_ALIAS) without being printed. Its certificate's SHA-256 (public: it
+is in every APK):
+`9D:21:EB:13:36:26:B5:53:1D:7D:86:CD:89:B9:54:02:7D:21:C3:E3:AE:24:4E:A8:46:19:0F:0A:DB:BF:13:EE`.
+
+**Where it lives (the user's decision, 2026-12-08, replacing the plan to
+delete the laptop copy):** the key file and its password file stay on the
+laptop in `C:\Users\Ashika Maje\ply-signing\` (ply-release.p12 and
+passwords.txt), outside the repository, and are never deleted. The user
+keeps one more backup of their own (Google Drive or a USB stick). No
+restore check or deletion step. So they can never be committed: .gitignore
+lists `*.p12`, `*.jks`, `*.keystore` and `passwords.txt`, and the local
+pre-commit hook refuses any staged file matching those or under a
+ply-signing folder (checked: a forced `git add -f` of a .p12 and of a
+passwords.txt were both refused).
+
 On the Play Store later, Google holds the app-signing key and ours becomes
 the upload key.
 
