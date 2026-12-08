@@ -40,7 +40,6 @@
 .hero p { margin: 0; max-width: 560px; font-size: 18px; line-height: 28px; color: var(--text-2); }
 .chips { display: flex; gap: 8px; flex-wrap: wrap; }
 .chip { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); color: var(--text-2); font-size: 13px; display: inline-flex; align-items: center; }
-.chipMono { font: 500 12px var(--font-mono); }
 .wide .continue { padding: 20px; border-radius: 20px; gap: 24px; }
 .wide .continueTitle { font-size: 22px; line-height: 28px; }
 .wide .newGame { width: 500px; flex-shrink: 0; padding: 28px; border-radius: 24px; gap: 22px; }

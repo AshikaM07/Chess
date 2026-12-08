@@ -166,7 +166,6 @@ export default function Home() {
                             <div className={styles.chips}>
                                 <OfflineChip />
                                 <span className={styles.chip}>No account, no server</span>
-                                <span className={`${styles.chip} ${styles.chipMono}`}>Max ≈ 2560 (estimate)</span>
                             </div>
                         </div>
                         {continueCard}

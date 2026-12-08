@@ -69,8 +69,8 @@ export default function About() {
                 <div>
                     <span className={styles.ratingValue}>≈ 2560</span>
                     <span className={styles.note}>
-                        Estimated on the CCRL scale for Max strength, from a gauntlet run on a laptop; slower devices play weaker. Lower levels hold
-                        back on purpose.
+                        An estimate on the CCRL Blitz scale for Max, from a gauntlet run on a laptop. Phones are slower, so Ply plays weaker on
+                        them. Lower levels hold back on purpose.
                     </span>
                 </div>
             </section>
