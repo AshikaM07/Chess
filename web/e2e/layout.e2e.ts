@@ -86,3 +86,29 @@ for (const size of SIZES) {
         });
     });
 }
+
+// The move list on a phone showed its last rows and "14 earlier moves",
+// which didn't look tappable and didn't scroll (the user, 2026-12-08). Now
+// the list itself scrolls: every move is there, the latest in view.
+test.describe("phone 360×800: the move list scrolls", () => {
+    test.use({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true });
+
+    test("Analysis: a long game's first move is reached by scrolling the list", async ({ page }) => {
+        const pgn = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Nb8 10. d4 Nbd7 11. c4 c6 12. cxb5 axb5 *";
+        await page.goto("/analysis/");
+        await page.getByLabel("PGN text").fill(pgn);
+        await page.getByRole("button", { name: "Analyse game" }).click({ timeout: 30_000 });
+        const list = page.getByTestId("move-list");
+        await expect(list.getByRole("button", { name: /^Move \d+ for / })).toHaveCount(24);
+        const first = list.getByRole("button", { name: "Move 1 for White: e4" });
+        const last = list.getByRole("button", { name: "Move 12 for Black: axb5" });
+        await expect(last).toBeInViewport();
+        await expect(first).not.toBeInViewport();
+        const box = (await list.boundingBox())!;
+        expect(box.height).toBeLessThan(100); // the canvas's two rows, not the whole game
+        await list.evaluate((el) => (el.scrollTop = 0)); // a finger's swipe up the list
+        await expect(first).toBeInViewport();
+        await first.click();
+        await expect(page.getByText("1. e4", { exact: true })).toBeVisible();
+    });
+});

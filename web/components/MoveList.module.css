@@ -22,7 +22,9 @@
 .pending { color: var(--accent); animation: dot 1.2s infinite; padding: 0 8px; }
 @keyframes dot { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .pending { animation: none; } }
-.earlier { align-self: flex-start; margin: 0 0 4px 6px; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); font: 500 12px var(--font-ui); cursor: pointer; }
+/* A fixed number of rows that scrolls, earlier moves above; a fade at the top while there are some. */
+.scroll { position: relative; max-height: calc(var(--rows) * 32px); overflow-y: auto; overscroll-behavior: contain; }
+.above { mask-image: linear-gradient(to bottom, transparent 0, #000 14px); }
 .empty { margin: 0; color: var(--text-3); font: 13px var(--font-ui); padding: 4px 6px; }
 
 /* First / previous / next / last, and where you are. */

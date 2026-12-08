@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import Icon from "./Icon";
 import styles from "./MoveList.module.css";
 
@@ -14,7 +14,10 @@ export interface MoveListProps {
     /** The move number of the first move, and whether Black makes it (FEN starts). */
     firstMoveNo?: number;
     blackFirst?: boolean;
-    /** Rows shown before older ones fold away (phone); all when undefined. */
+    /**
+     * Rows visible at once: the list scrolls (earlier moves above), kept on
+     * the current move. All rows, no scrolling of its own, when undefined.
+     */
     maxRows?: number;
     /** Show the position after move `index` (0-based). */
     onSelect: (index: number) => void;
@@ -27,7 +30,8 @@ interface Cell {
 
 /** The move list (design canvas "MoveList"): every move is a button that shows its position. */
 export default function MoveList({ moves, current, pending = false, firstMoveNo = 1, blackFirst = false, maxRows, onSelect }: MoveListProps) {
-    const [expanded, setExpanded] = useState(false);
+    const box = useRef<HTMLDivElement>(null);
+    const [above, setAbove] = useState(false);
     // Rows of [white, black] cells; a black-first game starts with an empty white cell.
     const cells: (Cell | null)[] = [...(blackFirst ? [null] : []), ...moves.map((text, index) => ({ index, text }))];
     const rows: { no: number; white: Cell | null; black: Cell | null }[] = [];
@@ -37,9 +41,26 @@ export default function MoveList({ moves, current, pending = false, firstMoveNo 
         if (last && !last.black && (last.white || blackFirst)) last.black = { index: -2, text: "…" };
         else rows.push({ no: firstMoveNo + rows.length, white: { index: -2, text: "…" }, black: null });
     }
+
+    // Keep the current move's row in view inside the box (the last row when
+    // the current move is the latest, so Ply's "…" shows too). Only the box
+    // scrolls, never the page.
+    const count = rows.length;
+    useLayoutEffect(() => {
+        const el = box.current;
+        if (!el || maxRows === undefined) return;
+        const latest = current >= moves.length - 1;
+        const row = latest ? el.lastElementChild : el.querySelector('[aria-current="step"]')?.parentElement;
+        if (!(row instanceof HTMLElement)) return;
+        const top = row.offsetTop;
+        const bottom = top + row.offsetHeight;
+        if (top < el.scrollTop) el.scrollTop = top;
+        else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight;
+        setAbove(el.scrollTop > 0);
+    }, [current, count, moves.length, maxRows]);
+
     if (!rows.length) return <p className={styles.empty}>No moves yet.</p>;
 
-    const hidden = maxRows !== undefined && !expanded ? Math.max(0, rows.length - maxRows) : 0;
     const cell = (c: Cell | null) =>
         !c ? (
             <span />
@@ -59,13 +80,14 @@ export default function MoveList({ moves, current, pending = false, firstMoveNo 
             </button>
         );
     return (
-        <div className={styles.list} data-testid="move-list">
-            {hidden > 0 && (
-                <button type="button" className={styles.earlier} onClick={() => setExpanded(true)}>
-                    {hidden} earlier {hidden === 1 ? "move" : "moves"}
-                </button>
-            )}
-            {rows.slice(hidden).map((r) => (
+        <div
+            ref={box}
+            className={`${styles.list} ${maxRows !== undefined ? styles.scroll : ""} ${above ? styles.above : ""}`}
+            style={maxRows !== undefined ? ({ "--rows": maxRows } as CSSProperties) : undefined}
+            onScroll={maxRows !== undefined ? (e) => setAbove(e.currentTarget.scrollTop > 0) : undefined}
+            data-testid="move-list"
+        >
+            {rows.map((r) => (
                 <div key={r.no} className={styles.row}>
                     <span className={styles.no}>{r.no}.</span>
                     {cell(r.white)}

@@ -39,13 +39,9 @@ export async function makeMove(page: Page, uci: string, how: "tap" | "drag") {
 
 /** The move list's buttons, in order (their labels end with the move as shown: SAN, or UCI until the SAN arrives). */
 const moveButtons = (page: Page) => page.getByTestId("move-list").getByRole("button", { name: /^Move \d+ for (White|Black): / });
-/** The move list folds older rows away ("3 earlier moves"), as a player would see it: unfold, then count. */
+/** The move list's moves, all in the page (on a phone it scrolls, earlier moves above). */
 const listed = (page: Page) => ({
-    async count() {
-        const earlier = page.getByTestId("move-list").getByRole("button", { name: /earlier move/ });
-        if (await earlier.isVisible()) await earlier.click();
-        return moveButtons(page).count();
-    },
+    count: () => moveButtons(page).count(),
     nth: (i: number) => moveButtons(page).nth(i),
 });
 

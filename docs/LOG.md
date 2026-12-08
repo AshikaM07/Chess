@@ -5802,3 +5802,20 @@ About, with its caveat (CCRL Blitz scale, a laptop gauntlet, phones are
 slower). Home's "rating 1200 ··· 2200" stays only on the "Play like a
 human · Coming soon" card. The engine's `id author` was "Ashika Maje" (the
 Windows folder's spelling); it is "Ashika Maji", as in LICENSE and About.
+
+## 2026-12-08 — The move list scrolls instead of folding (the user's phone check)
+
+**Found by the user on the phone (Analysis):** the move list showed its
+last two rows under a grey "14 earlier moves". That was a button that
+unfolded the list, but it didn't look like one, and the list couldn't be
+scrolled. Play folded the same way (3 rows on a phone, 7 on a wide
+screen).
+
+**The fix:** the list now holds every move in a box of the same height
+(the canvas's 2, 3 or 7 rows) that scrolls, kept on the current move
+(the latest, with Ply's "…", during a game); a fade at the top shows when
+there are earlier moves above. Only the box scrolls, never the page.
+Tests: MoveList unit tests, and a browser check on a 360×800 phone:
+Analysis of a 24-move game shows the latest move, the first is reached by
+scrolling the list, and tapping it shows its position. The full-game
+browser test no longer needs to unfold anything.
