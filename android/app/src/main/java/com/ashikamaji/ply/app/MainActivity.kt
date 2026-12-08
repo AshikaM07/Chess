@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
         val splashUntil = SystemClock.uptimeMillis() + 2000
         splash.setKeepOnScreenCondition { !pageReady && SystemClock.uptimeMillis() < splashUntil }
 
-        updates = UpdateChecker(this, BuildConfig.VERSION_CODE)
+        updates = UpdateChecker(this, BuildConfig.VERSION_CODE, release = !BuildConfig.DEBUG)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
 
         root = FrameLayout(this)
@@ -283,7 +283,7 @@ class MainActivity : ComponentActivity() {
                 .setType(input.type)
                 .putExtra(Intent.EXTRA_TITLE, input.name)
 
-        override fun parseResult(resultCode: Int, intent: Intent?): Uri? = intent?.data.takeIf { resultCode == RESULT_OK }
+        override fun parseResult(resultCode: Int, intent: Intent?): Uri? = intent?.data.takeIf { resultCode == android.app.Activity.RESULT_OK }
     }
 
     /** web/out-android, from the APK's assets/web/ (AssetPaths has the rules). */

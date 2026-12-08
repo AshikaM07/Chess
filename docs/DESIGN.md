@@ -2601,6 +2601,16 @@ fixed first, and every budget starts from the corrected numbers.
 
 **Performance budgets** (CI fails when one is exceeded).
 - **First-load JS per page:** the corrected size + 5 KB.
+  - **Play: raised by 1.0 KB, 164.2 -> 165.2 KB** (2026-12-08, the
+    user's decision). Play measured 163.8 KB before the Android work and
+    164.0 KB after it, leaving 0.2 KB, so the next change to Play would
+    fail on margin alone. Checked first that the website carries none of
+    the Android app's code or text: lib/native.ts and
+    components/AppUpdate.tsx are swapped for .web stand-ins in every
+    build but the app's (next.config.ts), and none of the bridge's or the
+    notes' strings is in out/_next. What is left is inert glue: Play's
+    calls into the stand-ins and the state that lets it search again
+    after a pause. Raised once, by a fixed amount, not to the new size.
 - **`ply.wasm`:** 234,230 bytes now (228.7 KiB) + 5% = at most 245,942
   bytes. The user remembered it as 221 KB; the build output says
   234,230 bytes.
@@ -3082,8 +3092,10 @@ the projected use), the search thread gets an explicit stack as above.
   navigations to them open the browser instead.
 - **Back:** goes back in the WebView's history; on Home (path "/") or
   with no history it leaves the app.
-- **Version check:** skipped in a build with no commit count (versionCode
-  1, a local build), so tests and local builds never show the note.
+- **Version check:** release builds with a commit count only: debug
+  builds (the emulator's tests, which CI now builds with the real
+  versionCode) and local builds (versionCode 1) never ask, so they never
+  show the note.
   Otherwise at most once a day (the last check's time in
   SharedPreferences), off the main thread, 10 s timeouts; newer means the
   site's `commits` > the app's versionCode; the answer is kept, so the
@@ -3105,6 +3117,12 @@ the projected use), the search thread gets an explicit stack as above.
   recreated (as after process death); /bench/ 289924 through the WebView.
   Each test class runs in its own process (the Test Orchestrator), since
   libply.so's engine is one per process.
+- **Release build:** R8 (minify and shrink resources), keeping
+  NativeEngine's native methods by name (libply.so's JNI functions are
+  found by name). Signed in CI from secrets (PKCS12, written to the
+  runner's temporary folder for that step and deleted); unsigned, with a
+  warning, when the secrets are absent. Artifacts: Ply-0.3.0-<count>.apk
+  and .aab; a vX.Y.Z tag adds a GitHub Release with both.
 - **File chooser:** any file (`*/*`): .pgn files often have no MIME type
   Android knows, and the page checks the text anyway.
 

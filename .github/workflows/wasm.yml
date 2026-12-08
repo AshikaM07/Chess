@@ -179,6 +179,8 @@ jobs:
   # bridge (exactly 289924), the protocol checks, and the app itself.
   android:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write  # the GitHub Release, on a vX.Y.Z tag
     steps:
       # The NDK build leaves too little disk for the emulator's data
       # partition (run 47874080883: 6.0 GB free, 7.4 GB needed): remove
@@ -189,6 +191,15 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost "$AGENT_TOOLSDIRECTORY/CodeQL"
           df -h / | tail -1
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the commit count is the versionCode
+      # versionCode = commits on this branch, versionName "0.3.0 (abc1234)"
+      # (DESIGN.md), for every Gradle run below (the env reaches Gradle as
+      # project properties).
+      - name: Version
+        run: |
+          echo "ORG_GRADLE_PROJECT_plyVersionCode=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_plyVersionName=$(node -p "require('./web/package.json').version") ($(git rev-parse --short HEAD))" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -246,6 +257,51 @@ jobs:
           name: ply-android-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: ignore
+      # The release APK (testers) and AAB (the Play Store, later), signed with
+      # the key in GitHub secrets (DESIGN.md). The key is written to the
+      # runner's temporary folder for this step only and never printed.
+      # Without the secrets (a fork, a pull request) they are built unsigned.
+      - name: Release APK and AAB
+        working-directory: android
+        env:
+          PLY_KEYSTORE_B64: ${{ secrets.PLY_KEYSTORE_B64 }}
+          PLY_KEYSTORE_PASSWORD: ${{ secrets.PLY_KEYSTORE_PASSWORD }}
+          PLY_KEY_ALIAS: ${{ secrets.PLY_KEY_ALIAS }}
+        run: |
+          if [ -n "$PLY_KEYSTORE_B64" ]; then
+            export PLY_KEYSTORE_FILE="$RUNNER_TEMP/ply-release.p12"
+            printf '%s' "$PLY_KEYSTORE_B64" | base64 -d > "$PLY_KEYSTORE_FILE"
+          else
+            echo "::warning::No signing key in secrets: the release APK and AAB are unsigned."
+          fi
+          ./gradlew --no-daemon assembleRelease bundleRelease
+          rm -f "$RUNNER_TEMP/ply-release.p12"
+          mkdir -p ../release
+          name="Ply-$(node -p "require('../web/package.json').version")-$ORG_GRADLE_PROJECT_plyVersionCode"
+          apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          cp "$apk" "../release/$name.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "../release/$name.aab"
+          ls -la ../release
+          # The signing certificate's SHA-256 (public: it is in every APK).
+          "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME"/build-tools | sort -V | tail -1)/apksigner verify --print-certs "../release/$name.apk" | grep -E "SHA-256|DN" || echo "release APK: not signed"
+          {
+            echo "### Release"
+            echo '```'
+            ls -la ../release | tail -n +2
+            echo "versionName $ORG_GRADLE_PROJECT_plyVersionName, versionCode $ORG_GRADLE_PROJECT_plyVersionCode"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ply-android-release
+          path: release/
+      # A vX.Y.Z tag: a GitHub Release with the APK and AAB.
+      - name: GitHub Release
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* --title "Ply $GITHUB_REF_NAME" --notes "Ply for Android, $ORG_GRADLE_PROJECT_plyVersionName. Install the .apk; the .aab is for the Play Store."
 
   # Vercel serves the export built and tested above (DESIGN.md Weeks 12-13;
   # Vercel can't build the engine): production from main, a preview for each

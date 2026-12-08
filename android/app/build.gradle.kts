@@ -76,7 +76,29 @@ android {
         }
     }
 
+    // The release key (DESIGN.md, "Build, signing, releases"): only in CI,
+    // from GitHub secrets, written to a temporary file for the build. Without
+    // it (a fork, a pull request, a local build) the release is unsigned.
+    val keystore = System.getenv("PLY_KEYSTORE_FILE")?.takeIf { file(it).isFile }
+    if (keystore != null) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(keystore)
+                storeType = "pkcs12"
+                storePassword = System.getenv("PLY_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("PLY_KEY_ALIAS")
+                keyPassword = System.getenv("PLY_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release")
+        }
         getByName("debug") {
             // The stack probe (engine/CMakeLists.txt): tests only, never in
             // the release APK.

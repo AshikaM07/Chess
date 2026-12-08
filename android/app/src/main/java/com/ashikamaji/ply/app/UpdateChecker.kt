@@ -10,19 +10,22 @@ import java.net.URL
  * itself. The answer is kept, so the note shows on later launches without a
  * new request, and disappears once this app is as new as the site.
  */
-class UpdateChecker(context: Context, private val versionCode: Int) {
+class UpdateChecker(context: Context, private val versionCode: Int, private val release: Boolean) {
+    /** Release builds with a commit count only: debug builds (tests, the emulator) never ask. */
+    private val enabled = release && VersionCheck.enabled(versionCode)
+
     private val prefs = context.getSharedPreferences("version-check", Context.MODE_PRIVATE)
 
     /** The newer version's name if the last answer said there is one. */
     fun known(): String? {
         val commits = prefs.getInt("commits", 0)
         val name = prefs.getString("name", null)
-        return name?.takeIf { VersionCheck.enabled(versionCode) && commits > versionCode }
+        return name?.takeIf { enabled && commits > versionCode }
     }
 
     /** Checks if a day has passed; [onNewer] (on the checking thread) when the site is newer. */
     fun checkIfDue(nowMs: Long = System.currentTimeMillis(), onNewer: (String) -> Unit) {
-        if (!VersionCheck.enabled(versionCode)) return
+        if (!enabled) return
         if (!VersionCheck.due(prefs.getLong("last", 0), nowMs)) return
         Thread({
             val site = fetch()?.let(VersionCheck::parse) ?: return@Thread  // offline, or not the site's file: try next launch
