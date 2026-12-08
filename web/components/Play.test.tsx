@@ -11,6 +11,7 @@ import { PlyEngine, type WorkerLike } from "@/lib/ply-engine";
 import { deleteGame, listGames, resetStoreForTests } from "@/lib/store";
 import { loadCurrent, requestNewGame, type NewGameRequest } from "@/lib/session";
 import { DEFAULT_SETTINGS } from "@/lib/strength";
+import { resetNativeForTests, type NativePort } from "@/lib/native";
 
 // Play navigates with Next's router (New -> Home); record where it goes.
 const pushed: string[] = [];
@@ -169,7 +170,8 @@ describe("Play", () => {
     it("a new game as Black (Home's request): Ply moves first, the board turns round", async () => {
         const { worker, sq, container } = setup(script(), { side: "black", settings: DEFAULT_SETTINGS });
         await settle();
-        expect(container.querySelector("[data-orientation]")?.getAttribute("data-orientation")).toBe("black");
+        // Home's request comes from IndexedDB: wait for it rather than one settle() (a flake under load).
+        await waitFor(() => expect(container.querySelector("[data-orientation]")?.getAttribute("data-orientation")).toBe("black"));
         await waitFor(() => expect(lastGo(worker.sent)).toBe("go depth 5 movetime 1500"), { timeout: 3000 });
         await act(async () => worker.release());
         await settle();
@@ -560,6 +562,72 @@ describe("Play", () => {
         await settle();
         await userEvent.click(screen.getByRole("button", { name: "Resign" }));
         expect(screen.getByRole("status").textContent).toBe("Ply wins by resignation (0-1).");
+    });
+
+    it("the Android app in the background: the cut-short search's move is thrown away, Ply searches again on return", async () => {
+        // The app's side, as lib/native.ts sees it: "pause" comes before the
+        // stopped search's bestmove (the app posts it first, then sends stop).
+        resetNativeForTests();
+        vi.stubEnv("NEXT_PUBLIC_PLY_TARGET", "android");
+        const listeners: ((e: { data: unknown }) => void)[] = [];
+        const port: NativePort = { postMessage: () => {}, addEventListener: (_t, fn) => listeners.push(fn) };
+        (window as unknown as { PlyNative?: NativePort }).PlyNative = port;
+        const app = (data: string) => act(async () => listeners.forEach((fn) => fn({ data })));
+        try {
+            const { worker, sq } = setup();
+            await settle();
+            await userEvent.click(sq("e2"));
+            await userEvent.click(sq("e4"));
+            await settle();
+            expect(lastGo(worker.sent)).toBe("go depth 5 movetime 1500");
+            const goes = () => worker.sent.filter((l) => l.startsWith("go ")).length;
+            await app("pause");
+            await act(async () => worker.release());  // the bestmove of the search the app stopped
+            await settle();
+            expect(sq("e5").querySelector("[data-piece]")).toBeNull();
+            expect(goes()).toBe(1);  // nothing searches while away
+            await app("resume");
+            await settle();
+            expect(goes()).toBe(2);
+            expect(lastGo(worker.sent)).toBe("go depth 5 movetime 1500");
+            await act(async () => worker.release());
+            await settle();
+            expect(sq("e5").querySelector('[data-piece^="b"]')).not.toBeNull();
+            expect(screen.getByRole("status").textContent).toBe("Your move.");
+        } finally {
+            delete (window as unknown as { PlyNative?: NativePort }).PlyNative;
+            vi.unstubAllEnvs();
+            resetNativeForTests();
+        }
+    });
+
+    it("the Android app in the background: a clock game's clocks stop, and start again on return", async () => {
+        resetNativeForTests();
+        vi.stubEnv("NEXT_PUBLIC_PLY_TARGET", "android");
+        const listeners: ((e: { data: unknown }) => void)[] = [];
+        const port: NativePort = { postMessage: () => {}, addEventListener: (_t, fn) => listeners.push(fn) };
+        (window as unknown as { PlyNative?: NativePort }).PlyNative = port;
+        const app = (data: string) => act(async () => listeners.forEach((fn) => fn({ data })));
+        let now = 1000;
+        const clockSpy = vi.spyOn(performance, "now").mockImplementation(() => now);
+        try {
+            setup(script(), { side: "white", settings: { strength: "max", moveTimeMs: 1500, clock: "3+2" } });
+            await settle();
+            now += 10_000;  // White's clock runs: 10 s
+            await app("pause");
+            await settle();
+            now += 60_000;  // a minute in the background costs nothing
+            await app("resume");
+            await settle();
+            now += 5_000;
+            await act(async () => new Promise((r) => setTimeout(r, 300)));
+            expect(screen.getByTestId("clock-white").textContent).toBe("2:45");
+        } finally {
+            clockSpy.mockRestore();
+            delete (window as unknown as { PlyNative?: NativePort }).PlyNative;
+            vi.unstubAllEnvs();
+            resetNativeForTests();
+        }
     });
 
     it("says so when the page isn't cross-origin isolated", async () => {

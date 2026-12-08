@@ -15,6 +15,11 @@ export const nativeSave: typeof Native.nativeSave = async () => "failed";
 export const subscribeUpdate: typeof Native.subscribeUpdate = () => () => {};
 export const getUpdate: typeof Native.getUpdate = () => null;
 export const getServerUpdate: typeof Native.getServerUpdate = () => null;
+export const connectNative: typeof Native.connectNative = () => {};
+export const subscribeAway: typeof Native.subscribeAway = () => () => {};
+export const getAway: typeof Native.getAway = () => false;
+export const getServerAway: typeof Native.getServerAway = () => false;
+export const pauseCount: typeof Native.pauseCount = () => 0;
 export type NativePort = Native.NativePort;
 export const NativeWorker: typeof Native.NativeWorker = class {
     constructor() {

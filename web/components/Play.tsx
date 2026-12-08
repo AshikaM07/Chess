@@ -29,7 +29,7 @@ import { loadCurrent, saveCurrent, takeNewGameRequest, type NewGameRequest } fro
 import { loadPrefs } from "@/lib/prefs";
 import AppShell, { NAV_ITEMS } from "./AppShell";
 import { createPlyEngine, type PlyEngine } from "@/lib/ply-engine";
-import { isAndroid } from "@/lib/native";
+import { getAway, getServerAway, isAndroid, pauseCount, subscribeAway } from "@/lib/native";
 import { TIME_CONTROLS, clockGoParams, flagged, newClock, press, startClock, stopClock, type Clock } from "@/lib/clock";
 import { DEFAULT_SETTINGS, depthCap, goParams, settingsText, strengthLabel, type GameSettings } from "@/lib/strength";
 import { addInfo, createThrottle, emptySearch, numberLine, scoreText, speedText, type SearchView } from "@/lib/thinking";
@@ -185,6 +185,10 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     }, [updateClock]);
     const isolated = useSyncExternalStore(noSubscribe, () => isAndroid() || self.crossOriginIsolated, () => null);
     const showThinking = useSyncExternalStore(subscribeShow, readShow, () => true);
+    // The Android app in the background (lib/native.ts): no search, clocks stopped.
+    const away = useSyncExternalStore(subscribeAway, getAway, getServerAway);
+    // Bumped when a search cut short by the background is thrown away, so Ply searches again.
+    const [retry, setRetry] = useState(0);
     const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia?.(WIDE).matches ?? false, () => false);
     // /play/?timing: the hidden legal-moves timing check (TimingCheck).
     const timingMode = useSyncExternalStore(noSubscribe, () => new URLSearchParams(window.location.search).has("timing"), () => false);
@@ -286,10 +290,11 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     // bestmove: its SAN is asked for before the position changes.
     const searched = useRef("");
     useEffect(() => {
-        if (!engine || !engineToMove(game)) return;
+        if (!engine || !engineToMove(game) || away) return;
         const key = `${game.epoch}:${game.moves.length}`;
         if (searched.current === key) return;
         searched.current = key;
+        const round = pauseCount();
         const { epoch } = game;
         const ply = game.moves.length;
         const fen = displayFen(game);
@@ -313,6 +318,15 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                 },
             })
             .then((bm) => {
+                if (pauseCount() !== round) {
+                    // The app went to the background and stopped this search:
+                    // its move is thrown away and Ply searches again on return.
+                    if (live.current?.key === key) live.current.done = true;
+                    throttle.current?.poke();
+                    searched.current = "";
+                    setRetry((n) => n + 1);
+                    return;
+                }
                 if (live.current?.key === key) {
                     live.current.done = true;
                     const nps = live.current.view.nps;
@@ -340,7 +354,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
             .catch((e: Error) => {
                 if (engine.error) setError(e.message);  // else closed on unmount
             });
-    }, [engine, game, settings, pressClock]);
+    }, [engine, game, settings, pressClock, away, retry]);
 
     // The latest game and engine, for the flag watcher's timer.
     const gameRef = useRef(game);
@@ -357,6 +371,21 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         setUndoneEpoch(g.epoch + 1);
         dispatch({ type: "undo" });
     };
+
+    // The Android app in the background: the clocks stop, and start again on return.
+    const pausedClock = useRef<Side | null>(null);
+    useEffect(() => {
+        if (away) {
+            const c = clockRef.current;
+            if (!c?.running) return;
+            pausedClock.current = c.running;
+            updateClock((x) => x && stopClock(x, performance.now()));
+        } else if (pausedClock.current) {
+            const side = pausedClock.current;
+            pausedClock.current = null;
+            if (!outcome(gameRef.current)) updateClock((x) => x && startClock(x, side, performance.now()));
+        }
+    }, [away, updateClock]);
 
     // Watch for a flag while a clock runs; stop the clocks when the game ends.
     useEffect(() => {

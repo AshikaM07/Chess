@@ -7,7 +7,7 @@ import { copyText, downloadText } from "@/lib/share";
 import { other, type Side } from "@/lib/game";
 import { PgnError, parsePgn, readMoves, tag, writePgn, type PgnGame } from "@/lib/pgn";
 import { createPlyEngine, type PlyEngine } from "@/lib/ply-engine";
-import { isAndroid } from "@/lib/native";
+import { getAway, getServerAway, isAndroid, subscribeAway } from "@/lib/native";
 import { getGame, listGames, type SavedGame } from "@/lib/store";
 import { addInfo, createThrottle, emptySearch, numberLine, scoreText, type SearchView } from "@/lib/thinking";
 import { moveLabel, prepareGame, yourSide, type ViewGame } from "@/lib/viewer";
@@ -41,6 +41,7 @@ const RESULT: Record<string, string> = { "1-0": "1–0", "0-1": "0–1", "1/2-1/
 export default function Analysis({ createEngine = createPlyEngine }: { createEngine?: () => PlyEngine }) {
     const wide = useWide();
     const isolated = useSyncExternalStore(noSubscribe, () => isAndroid() || self.crossOriginIsolated, () => null);
+    const away = useSyncExternalStore(subscribeAway, getAway, getServerAway);
     const [engine, setEngine] = useState<PlyEngine | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [game, setGame] = useState<ViewGame | null>(null);
@@ -193,7 +194,9 @@ export default function Analysis({ createEngine = createPlyEngine }: { createEng
         };
     }, [engine]);
     useEffect(() => {
-        if (!engine || !game || mode !== "view") return;
+        // In the Android app's background nothing is analysed (the app stopped
+        // the search); on return the position shown is analysed again.
+        if (!engine || !game || mode !== "view" || away) return;
         const fen = game.fens[ply];
         if (!fen) return;
         const key = `${gameId}:${ply}`;
@@ -215,7 +218,7 @@ export default function Analysis({ createEngine = createPlyEngine }: { createEng
                 throttle.current?.poke();
             })
             .catch(() => {});
-    }, [engine, game, gameId, ply, mode]);
+    }, [engine, game, gameId, ply, mode, away]);
 
     // Keys: ← → Home End step through the game (not in the PGN text box).
     const total = game?.uci.length ?? 0;

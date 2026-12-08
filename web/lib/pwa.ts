@@ -2,7 +2,7 @@
 // worker (public/sw.js) and keeps the state the canvas's install, offline and
 // update UI shows. One store for the whole page; components read it with
 // usePwa() (components/Pwa.tsx).
-import { isAndroid } from "@/lib/native";
+import { connectNative, isAndroid } from "@/lib/native";
 
 export interface PwaState {
     /** The browser says it's online (navigator.onLine; "offline" is reliable, "online" only means "maybe"). */
@@ -106,8 +106,9 @@ export function startPwa(): void {
     if (started || typeof window === "undefined") return;
     started = true;
     // The Android app: no service worker, install, offline or update UI (the
-    // app is offline from its first launch, and updates come as a new APK).
-    if (isAndroid()) return;
+    // app is offline from its first launch, and updates come as a new APK);
+    // only the connection to the app, so the system bars follow the theme.
+    if (isAndroid()) return connectNative();
     set({ online: navigator.onLine, installed: isStandalone(), ios: isIos() });
     window.addEventListener("online", () => set({ online: true }));
     window.addEventListener("offline", () => set({ online: false }));

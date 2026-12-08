@@ -1,19 +1,33 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PlyEngine } from "./ply-engine";
-import { getUpdate, isAndroid, nativeSave, NativeWorker, onNative, resetNativeForTests, subscribeUpdate, type NativePort } from "./native";
+import {
+    connectNative,
+    getAway,
+    getUpdate,
+    isAndroid,
+    nativeSave,
+    NativeWorker,
+    onNative,
+    pauseCount,
+    resetNativeForTests,
+    subscribeAway,
+    subscribeUpdate,
+    type NativePort,
+} from "./native";
 import { downloadText } from "./share";
 
-/** The object the Android app injects, with what the page sent and a way to answer. */
+/** The object the Android app injects, with what the page sent (theme reports apart) and a way to answer. */
 function fakePort() {
     const sent: string[] = [];
+    const themes: string[] = [];
     const listeners: ((e: { data: unknown }) => void)[] = [];
     const port: NativePort = {
-        postMessage: (m) => sent.push(m),
+        postMessage: (m) => (m.startsWith("theme ") ? themes : sent).push(m),
         addEventListener: (_type, fn) => listeners.push(fn),
     };
     (window as unknown as { PlyNative?: NativePort }).PlyNative = port;
-    return { sent, reply: (data: string) => listeners.forEach((fn) => fn({ data })) };
+    return { sent, themes, reply: (data: string) => listeners.forEach((fn) => fn({ data })) };
 }
 
 beforeEach(() => {
@@ -22,6 +36,7 @@ beforeEach(() => {
 });
 afterEach(() => {
     delete (window as unknown as { PlyNative?: NativePort }).PlyNative;
+    delete document.documentElement.dataset.theme;
     vi.unstubAllEnvs();
 });
 
@@ -127,5 +142,34 @@ describe("the Android bridge (lib/native.ts)", () => {
         app.reply("update 0.3.1 (abc1234)");
         expect(getUpdate()).toBe("0.3.1 (abc1234)");
         expect(calls).toBe(1);
+    });
+
+    it("reports the theme shown after hello, and each change of it (the system bars follow it)", async () => {
+        const app = fakePort();
+        document.documentElement.dataset.theme = "light";
+        connectNative();
+        expect(app.sent).toEqual(["hello"]);
+        expect(app.themes).toEqual(["theme light"]);
+        document.documentElement.dataset.theme = "dark";
+        await new Promise((r) => setTimeout(r, 0));  // MutationObserver
+        document.documentElement.dataset.theme = "dark";
+        await new Promise((r) => setTimeout(r, 0));
+        // "system" with no light preference (jsdom has no matchMedia) is dark: no new report.
+        document.documentElement.dataset.theme = "system";
+        await new Promise((r) => setTimeout(r, 0));
+        expect(app.themes).toEqual(["theme light", "theme dark"]);
+    });
+
+    it("pause and resume: the away state, and a count of pauses read when a bestmove arrives", () => {
+        const app = fakePort();
+        let calls = 0;
+        subscribeAway(() => calls++);
+        expect([getAway(), pauseCount()]).toEqual([false, 0]);
+        app.reply("pause");
+        expect([getAway(), pauseCount()]).toEqual([true, 1]);
+        app.reply("resume");
+        app.reply("pause");
+        expect([getAway(), pauseCount()]).toEqual([true, 2]);
+        expect(calls).toBe(3);
     });
 });

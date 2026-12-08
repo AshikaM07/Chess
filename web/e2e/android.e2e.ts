@@ -125,10 +125,17 @@ test("a full game through the bridge, then it's in Saved, and Export goes to Sav
     expect(bridge.saves[0]!.text).toContain('[White "You"]');
 });
 
-test("Settings: the uninstall note; no install section", async ({ page }) => {
+test("Settings: the uninstall note; no install section; the theme reaches the app (its system bars)", async ({ page, bridge }) => {
     await page.goto("/settings/");
     await expect(page.getByText(/Saved games are stored in the app\. Export them before uninstalling\./)).toBeVisible();
     await expect(page.getByRole("heading", { name: "App", exact: true })).toHaveCount(0);
+    // The system's theme first (Playwright's is light), then each change.
+    const themes = () => bridge.sent.filter((m) => m.startsWith("theme "));
+    await expect.poll(themes).toEqual(["theme light"]);
+    await page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name: "Dark" }).click();
+    await expect.poll(themes).toEqual(["theme light", "theme dark"]);
+    await page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name: "Light" }).click();
+    await expect.poll(themes).toEqual(["theme light", "theme dark", "theme light"]);
 });
 
 test("the update note when the app's version check finds a newer Ply", async ({ page, bridge }) => {
