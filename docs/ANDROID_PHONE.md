@@ -46,7 +46,9 @@ Write down anything that looks wrong, with a screenshot if you can.
 
 1. **Offline from the first launch:** airplane mode on, then open Ply.
    Home appears; Start game; "Your move." Play a few moves; Ply answers.
-   Airplane mode off again.
+   Airplane mode off again. Watch for one thing: a tap on your piece
+   right after Ply moves that selects nothing (the emulator test saw this
+   once; say whether it happens to you).
 2. **Background:** make a move, and while Ply is thinking press Home. Wait
    a few seconds, come back: Ply thinks again and then moves. In a clock
    game the clocks didn't run while you were away.
