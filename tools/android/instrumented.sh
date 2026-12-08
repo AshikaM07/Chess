@@ -19,10 +19,12 @@ cd ..
 bash tools/android/stack_frames.sh | tee stack-frames.txt
 cd android
 adb logcat -d -s PlyEngineTest:I PlyAppTest:I | sed -E 's/^.*Ply(Engine|App)Test: //' | tee ../engine-test.txt
+echo "--- the app's page (debug build: navigations, loads, console warnings)"
+adb logcat -d -s PlyPage:I Ply:* | tail -80
 {
     echo "### Native engine and the app on the emulator"
     echo '```'
-    grep -E "PLYBENCH|PLYAPPBENCH|PLYSTACK|PROTOCOL OK|APP OK|SLOW|^ok " ../engine-test.txt
+    grep -E "PLYBENCH|PLYAPPBENCH|PLYSTACK|PROTOCOL OK|APP OK|SLOW|FAIL|^ok " ../engine-test.txt
     echo '```'
     echo "### Frame sizes (bytes, -fstack-usage)"
     echo '```'

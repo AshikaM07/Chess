@@ -3145,8 +3145,9 @@ About shows it. A tag vX.Y.Z creates a GitHub Release with the APK and AAB.
 Signing key: made once on the laptop (2026-12-08, with Android Studio's
 keytool: RSA 2048, 30 years, to 2056, PKCS12, alias "ply", certificate name
 "CN=Ply" with no personal details, one long random password for keystore
-and key), sent to GitHub secrets (PLY_KEYSTORE_B64, PLY_KEYSTORE_PASSWORD,
-PLY_KEY_ALIAS) without being printed. Its certificate's SHA-256 (public: it
+and key), sent to GitHub secrets (PLY_KEYSTORE_B64, PLY_KEYSTORE_PASSWORD) without
+being printed. The alias is in build.gradle.kts, not a secret: GitHub masks
+a secret's value everywhere in the logs, and "ply" was in every other line. Its certificate's SHA-256 (public: it
 is in every APK):
 `9D:21:EB:13:36:26:B5:53:1D:7D:86:CD:89:B9:54:02:7D:21:C3:E3:AE:24:4E:A8:46:19:0F:0A:DB:BF:13:EE`.
 

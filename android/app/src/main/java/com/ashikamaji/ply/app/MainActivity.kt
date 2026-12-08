@@ -123,8 +123,33 @@ class MainActivity : ComponentActivity() {
                 openOutside(url)
                 return true
             }
+
+            // Debug builds: every navigation (pushState too) in Logcat, tag PlyPage.
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                if (BuildConfig.DEBUG) Log.i("PlyPage", "at $url${if (isReload) " (reload)" else ""}")
+            }
+
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                if (BuildConfig.DEBUG) Log.i("PlyPage", "load $url")
+            }
+
+            // The page's renderer died (out of memory, or a crash): start
+            // again rather than let the whole app crash; the page comes
+            // back at the same address with the game from IndexedDB.
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                Log.e(TAG, "the page's renderer is gone (crashed: ${detail.didCrash()})")
+                recreate()
+                return true
+            }
         }
         webView.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(message: android.webkit.ConsoleMessage): Boolean {
+                if (BuildConfig.DEBUG && message.messageLevel() != android.webkit.ConsoleMessage.MessageLevel.LOG) {
+                    Log.i("PlyPage", "console ${message.messageLevel()}: ${message.message().take(300)} (${message.sourceId().substringAfterLast('/')}:${message.lineNumber()})")
+                }
+                return false
+            }
+
             override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                 fileCallback?.onReceiveValue(null)
                 fileCallback = callback
@@ -167,8 +192,20 @@ class MainActivity : ComponentActivity() {
 
         // After process death the page comes back at the same address; the
         // game itself comes back from IndexedDB, as on the web.
-        val start = savedInstanceState?.getString("url")?.takeIf { it.startsWith("$ORIGIN/") } ?: "$ORIGIN/"
+        val start = savedInstanceState?.getString("url")?.takeIf { it.startsWith("$ORIGIN/") } ?: ownPage(intent) ?: "$ORIGIN/"
         webView.loadUrl(start)
+    }
+
+    /**
+     * A page of the app's own, from the launching intent's data (adb's
+     * `am start -d https://appassets.androidplatform.net/bench/`: the hidden
+     * /bench/ page has no link). Anything at another origin is ignored.
+     */
+    private fun ownPage(intent: Intent?): String? = intent?.dataString?.takeIf { it.startsWith("$ORIGIN/") }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        ownPage(intent)?.let { webView.loadUrl(it) }
     }
 
     private fun onPage(text: String, reply: JavaScriptReplyProxy) {

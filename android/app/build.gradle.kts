@@ -86,7 +86,8 @@ android {
                 storeFile = file(keystore)
                 storeType = "pkcs12"
                 storePassword = System.getenv("PLY_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("PLY_KEY_ALIAS")
+                // Not a secret: as a GitHub secret, every "ply" in the logs was masked.
+                keyAlias = "ply"
                 keyPassword = System.getenv("PLY_KEYSTORE_PASSWORD")
             }
         }

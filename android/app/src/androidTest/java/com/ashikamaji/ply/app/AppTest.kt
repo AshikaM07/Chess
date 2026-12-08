@@ -113,6 +113,17 @@ class AppTest {
 
         // 3. A game: the engine answers through the bridge.
         tapButton("Start game")
+        // Run 48056300947: after this tap the page stayed on Home. If it
+        // doesn't reach Play in 15 s, say where it is and open Play
+        // directly, so the rest still runs (the failure is reported at the end).
+        var startFailed: String? = null
+        try {
+            waitUntil("Start game opens Play", 15_000, "location.pathname === '/play/'")
+        } catch (e: AssertionError) {
+            startFailed = e.message
+            log("FAIL Start game: ${e.message}")
+            js("location.href = '/play/'")
+        }
         waitUntil("Play: Your move.", 60_000, "location.pathname === '/play/' && ${status()}.startsWith('Your move')")
         tap("[data-square=e2]")
         tap("[data-square=e4]")
@@ -158,6 +169,7 @@ class AppTest {
         waitUntil("bench 289924 every run", 300_000, "(document.querySelector('[data-testid=bench-result]')||{}).textContent?.includes('nodes 289924 every run')")
         log("PLYAPPBENCH ${js("document.querySelector('[data-testid=bench-result]').textContent")}")
 
+        startFailed?.let { fail("Start game didn't open Play: $it") }
         log("APP OK")
         scenario.close()
     }

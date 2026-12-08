@@ -270,7 +270,6 @@ jobs:
         env:
           PLY_KEYSTORE_B64: ${{ secrets.PLY_KEYSTORE_B64 }}
           PLY_KEYSTORE_PASSWORD: ${{ secrets.PLY_KEYSTORE_PASSWORD }}
-          PLY_KEY_ALIAS: ${{ secrets.PLY_KEY_ALIAS }}
         run: |
           if [ -n "$PLY_KEYSTORE_B64" ]; then
             export PLY_KEYSTORE_FILE="$RUNNER_TEMP/ply-release.p12"
