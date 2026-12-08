@@ -5819,3 +5819,21 @@ Tests: MoveList unit tests, and a browser check on a 360×800 phone:
 Analysis of a 24-move game shows the latest move, the first is reached by
 scrolling the list, and tapping it shows its position. The full-game
 browser test no longer needs to unfold anything.
+
+## 2026-12-08 — Native vs WASM on the user's phone: 1.80x
+
+Galaxy A05s (SM-A057F, Android 13, 8 cores), Ply 0.3.0 (243), on USB
+power at 46%, battery 40-41 °C; the app first, then Chrome after a
+minute's rest. /bench/, 5 runs each (the buttons tapped over adb):
+
+| | Runs (nodes/s) | Median |
+|---|---|---|
+| App, native engine | 282577, 287338, 287053, 287338, 284798 | **287053** |
+| Chrome, WASM engine | 152511, 159386, 159738, 159826, 159650 | **159650** |
+
+Nodes 289924 every run on both. **Native 1.80x WASM**; predicted
+1.5-2.5x: right. Both are steady (the app's runs within 2%; WASM's first
+run 5% slower than the rest, as Chrome's compiler warms up). The phone
+searches at about a sixth of the laptop's speed (1.86 M nodes/s native
+on the laptop in the build of 2026-12-08), which is what About's
+"phones are slower" refers to.
