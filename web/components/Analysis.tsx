@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
 import { sideToMoveOf } from "@/lib/board";
 import { copyText, downloadText } from "@/lib/share";
 import { other, type Side } from "@/lib/game";
@@ -19,6 +19,7 @@ import EvalBar from "./EvalBar";
 import Icon from "./Icon";
 import MiniBoard from "./MiniBoard";
 import MoveList, { MoveNav } from "./MoveList";
+import MovesSheet, { AllMovesButton } from "./MovesSheet";
 import ThinkingPanel from "./ThinkingPanel";
 import { holdRegistration } from "@/lib/pwa";
 import styles from "./Analysis.module.css";
@@ -48,6 +49,9 @@ export default function Analysis({ createEngine = createPlyEngine }: { createEng
     const [game, setGame] = useState<ViewGame | null>(null);
     const [gameId, setGameId] = useState(0);
     const [ply, setPly] = useState(0);
+    // Phones: the whole game in a sheet over the bottom half.
+    const [sheet, setSheet] = useState(false);
+    const closeSheet = useCallback(() => setSheet(false), []);
     const [mode, setMode] = useState<"import" | "view">("import");
     const [orientation, setOrientation] = useState<Side>("white");
 
@@ -507,8 +511,20 @@ export default function Analysis({ createEngine = createPlyEngine }: { createEng
                     {board}
                     <div className={styles.navRow}>{nav(moveLabel(game, ply))}</div>
                     <div className={styles.panelBox}>{panelEl(true)}</div>
-                    <div className={styles.movesPhone}>{moves}</div>
+                    <div className={styles.movesPhone} onClick={(e) => !(e.target as Element).closest("button") && game.san.length > 0 && setSheet(true)}>
+                        {moves}
+                        <AllMovesButton onOpen={() => setSheet(true)} disabled={!game.san.length} />
+                    </div>
                     {actions}
+                    <MovesSheet open={sheet} onClose={closeSheet} current={ply - 1}>
+                        <MoveList
+                            moves={game.san}
+                            current={ply - 1}
+                            firstMoveNo={Number(game.startFen.split(" ")[5] ?? 1)}
+                            blackFirst={game.startFen.split(" ")[1] === "b"}
+                            onSelect={(i) => setPly(i + 1)}
+                        />
+                    </MovesSheet>
                 </main>
             )}
         </AppShell>

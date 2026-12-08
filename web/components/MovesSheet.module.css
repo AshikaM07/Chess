@@ -1,0 +1,30 @@
+/* The phone's "All moves" sheet: the bottom half, over a light scrim, the board still in view. */
+.backdrop { position: fixed; inset: 0; z-index: 25; background: rgba(5, 8, 7, 0.35); display: flex; align-items: flex-end; }
+.sheet {
+    width: 100%;
+    height: 50dvh;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface-1);
+    border: 1px solid var(--line);
+    border-bottom: 0;
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -16px 40px rgba(0, 0, 0, 0.35);
+    padding-bottom: env(safe-area-inset-bottom);
+    animation: up 180ms ease-out;
+    transition: transform 150ms ease-out;
+}
+@keyframes up { from { transform: translateY(100%); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sheet { animation: none; transition: none; } }
+.handleRow { height: 24px; display: flex; align-items: center; justify-content: center; touch-action: none; cursor: grab; }
+.handle { width: 40px; height: 4px; border-radius: 2px; background: var(--line); }
+.head { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 6px 18px; }
+.title { margin: 0; font: 600 15px/20px var(--font-ui); }
+.close { width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; color: var(--text-2); display: flex; align-items: center; justify-content: center; }
+.body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 12px; position: relative; }
+
+/* The opener, above the compact list. */
+.open { align-self: flex-end; min-height: 32px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); color: var(--text-2); font: 600 12px var(--font-ui); display: inline-flex; align-items: center; gap: 4px; position: relative; }
+.open::before { content: ""; position: absolute; inset: -6px 0; }
+.open:disabled { opacity: 0.4; }
+.up { display: inline-flex; transform: rotate(-90deg); }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PlyEngine, type WorkerLike } from "@/lib/ply-engine";
@@ -134,6 +134,24 @@ describe("Analysis", () => {
         // Stepping stops the old analysis and starts one on the new position.
         expect(worker.sent.slice(before)).toEqual(["stop", expect.stringMatching(/^position fen /), `go movetime ${ANALYSIS_MS}`]);
         expect(screen.queryByTestId("best-move-arrow")).toBeNull();
+    });
+
+    it("phone: All moves opens the whole game in a sheet; a move there shows its position and the sheet stays", async () => {
+        setup();
+        await settle();
+        fireEvent.change(screen.getByLabelText("PGN text"), { target: { value: PGN } });
+        await settle();
+        await userEvent.click(screen.getByRole("button", { name: /Analyse game/ }));
+        await settle();
+        await userEvent.click(screen.getByRole("button", { name: "All moves" }));
+        const sheet = screen.getByRole("dialog", { name: "All moves" });
+        const first = within(sheet).getByRole("button", { name: /^Move 1 for White: / });
+        await userEvent.click(first);
+        await settle();
+        expect(first.getAttribute("aria-current")).toBe("step");
+        expect(screen.getByRole("dialog", { name: "All moves" })).toBeTruthy();
+        await userEvent.click(within(sheet).getByRole("button", { name: "Close moves" }));
+        expect(screen.queryByRole("dialog", { name: "All moves" })).toBeNull();
     });
 
     it("opens a saved game from #game=<id>", async () => {

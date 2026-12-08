@@ -146,3 +146,4 @@
 /* Touch area of at least 44 px without changing the look (globals.css --hit-out). */
 .tabs button, .exportRow button, .backLink { position: relative; }
 .tabs button::before,.exportRow button::before,.backLink::before { content: ""; position: absolute; top: var(--hit-out); bottom: var(--hit-out); left: var(--hit-out); right: var(--hit-out); }
+.allMovesRow { display: flex; justify-content: flex-end; margin-bottom: 4px; }

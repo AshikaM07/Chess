@@ -110,5 +110,21 @@ test.describe("phone 360×800: the move list scrolls", () => {
         await expect(first).toBeInViewport();
         await first.click();
         await expect(page.getByText("1. e4", { exact: true })).toBeVisible();
+
+        // All moves: the whole game in a sheet over the bottom half (the user's
+        // choice); a move there shows its position and the sheet stays open.
+        await page.getByRole("button", { name: "All moves" }).click();
+        const sheet = page.getByRole("dialog", { name: "All moves" });
+        await expect(sheet).toBeVisible();
+        const s = (await sheet.boundingBox())!;
+        expect(Math.round(s.y + s.height)).toBe(800); // at the bottom
+        expect(Math.abs(s.height - 400)).toBeLessThan(4); // half the screen
+        const lastInSheet = sheet.getByRole("button", { name: "Move 12 for Black: axb5" });
+        await lastInSheet.scrollIntoViewIfNeeded();
+        await lastInSheet.click();
+        await expect(page.getByText("12… axb5", { exact: true }).first()).toBeVisible();
+        await expect(sheet).toBeVisible();
+        await sheet.getByRole("button", { name: "Close moves" }).click();
+        await expect(sheet).toBeHidden();
     });
 });

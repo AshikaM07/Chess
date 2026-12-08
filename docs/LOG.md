@@ -5865,3 +5865,24 @@ timeout" on Play). Debug builds now log when the engine answers and when
 it reaches the page; the first try logged everything and the bench's
 output pushed the start out of the log, so it now logs only the replies
 the page waits for.
+
+## 2026-12-08 — All moves: a half-screen sheet (the user's phone check)
+
+**The user, on the phone:** everything fine, but the moves should scroll
+as a whole and "open in half". Of three layouts I sketched (a sheet
+opened by a tap, a list dragged up to half, the list always half the
+screen), the user chose the sheet, for Analysis and Play.
+
+**What I built:** an "All moves" button beside the compact list (in Play,
+above it on the Moves tab; a tap on the list's empty space opens it too)
+opens a sheet over the bottom half: the whole game, scrolling, opened on
+the current move. Tapping a move shows its position, and the sheet stays
+open so the board above can be seen. ✕, a tap above the sheet, Escape, or
+a swipe down on its handle (over 60 px) closes it, and focus returns to
+the button. DESIGN.md records it under the move list.
+
+**Tests:** MovesSheet unit tests (opening, a move inside, ✕, the tap
+above, Escape, a short and a long swipe), an Analysis test on the phone
+layout, and the 360×800 browser check extended: the sheet is 400 px tall
+at the bottom, the last move in it shows that position, ✕ closes it.
+224 Vitest pass locally; the browser checks run in CI.

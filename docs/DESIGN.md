@@ -2427,6 +2427,16 @@ header menu on a phone and the canvas's nav rail on a desktop.
 - **Keys:** ← → step through moves, and Home / End jump to the start and
   the end. The board uses the arrow keys for its own square focus, so
   these keys step moves only when focus isn't on the board.
+- **The list on a phone (changed 2026-12-08, after the user's phone
+  check):** the canvas folded older rows away behind "N earlier moves";
+  that didn't look tappable and couldn't be scrolled. Now:
+  - the compact list (2 rows in Analysis, 3 in Play's Moves tab, 7 on a
+    wide screen) holds every move and scrolls, kept on the current move;
+  - **All moves** (the user's choice of three layouts) opens the whole
+    game in a sheet over the bottom half, the board still in view above.
+    A move tapped there shows its position and the sheet stays open; ✕,
+    a tap above it, Escape or a swipe down on its handle closes it. In
+    both Analysis and Play.
 
 **PGN: our own parser and writer** (`web/lib/pgn.ts`, no library).
 - **Tokens:**

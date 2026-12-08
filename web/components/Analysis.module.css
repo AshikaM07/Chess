@@ -8,7 +8,7 @@
 .evalScore { width: 52px; text-align: right; font: 600 13px/1 var(--font-mono); }
 .navRow { padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .panelBox { padding: 12px 12px 10px; border-bottom: 1px solid var(--line); }
-.movesPhone { flex: 1; padding: 6px 12px 0; min-height: 70px; }
+.movesPhone { flex: 1; padding: 6px 12px 0; min-height: 70px; display: grid; grid-template-columns: 1fr auto; align-items: start; gap: 8px; }
 .actions { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
 .actions button { flex: 1; height: 44px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); color: var(--text); font: 600 14px var(--font-ui); display: flex; align-items: center; justify-content: center; gap: 8px; }
 .actions button[aria-label] { flex: 0 0 48px; }

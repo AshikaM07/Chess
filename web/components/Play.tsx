@@ -37,6 +37,7 @@ import { addInfo, createThrottle, emptySearch, numberLine, scoreText, speedText,
 import Board from "./Board";
 import ClockText from "./ClockText";
 import MoveList, { MoveNav } from "./MoveList";
+import MovesSheet, { AllMovesButton } from "./MovesSheet";
 import EngineStatus from "./EngineStatus";
 import EvalBar from "./EvalBar";
 import Icon from "./Icon";
@@ -146,6 +147,9 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
     const router = useRouter();
     const [flipped, setFlipped] = useState(false);
     const [tab, setTab] = useState<"thinking" | "moves">("thinking");
+    // Phones: the whole game in a sheet over the bottom half.
+    const [sheet, setSheet] = useState(false);
+    const closeSheet = useCallback(() => setSheet(false), []);
     // A past position being looked at (plies from the start), tied to the
     // game epoch it was chosen in; null shows the live game. Viewing reads
     // only stored FENs and check flags: nothing is sent to the engine.
@@ -787,11 +791,26 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
                             </button>
                         </div>
                         <div className={styles.sheetBody} role="tabpanel" aria-label={tab === "thinking" ? "Thinking" : "Moves"} tabIndex={0}>
-                            {tab === "thinking" ? (showThinking ? thinkingPanel(true) : <p className={styles.empty}>Ply&apos;s thinking is hidden.</p>) : moveList(3)}
+                            {tab === "thinking" ? (showThinking ? thinkingPanel(true) : <p className={styles.empty}>Ply&apos;s thinking is hidden.</p>) : (
+                                <>
+                                    <div className={styles.allMovesRow}>
+                                        <AllMovesButton onOpen={() => setSheet(true)} disabled={!game.moves.length} />
+                                    </div>
+                                    {moveList(3)}
+                                </>
+                            )}
                         </div>
                         {controlBar}
                         <Timing timing={timing} />
                     </section>
+                    <MovesSheet open={sheet} onClose={closeSheet} current={shownPly - 1}>
+                        <MoveList
+                            moves={game.moves.map((m, i) => game.san[i] ?? m)}
+                            current={shownPly - 1}
+                            pending={thinkingNow && viewPly === null}
+                            onSelect={(i) => goTo(i + 1)}
+                        />
+                    </MovesSheet>
                 </>
             )}
 
