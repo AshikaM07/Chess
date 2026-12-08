@@ -1,6 +1,6 @@
 # Developing Ply
 
-Notes for working on the engine: toolchain, build flags, tests, the bisection tools and strength testing. The website and the Android app are built in CI; see the README's "Build and run".
+Notes for working on Ply: the engine (toolchain, build flags, tests, bisection tools, strength testing), the website, the Android app, CI, and publishing a release.
 
 ## Toolchain
 
@@ -100,9 +100,37 @@ tools/sprt.sh build/engine/uci_engine ../base-worktree/build/engine/uci_engine
 
 Log the result in [LOG.md](LOG.md), accepted or not, with the bench node count.
 
+## The website
+
+The website is in `web/` (Next.js, static export). It needs `ply.js` and `ply.wasm` in `web/public/engine/`, taken from the `ply-wasm` artifact of a green CI run (WebAssembly is built in CI only):
+
+```sh
+cd web
+npm ci
+npm run dev      # or: npm run build (static export in web/out)
+```
+
+`npm run test` (Vitest), `npm run lint` and `npm run typecheck` run locally; Playwright, axe and Lighthouse run in CI.
+
+## The Android app
+
+The app is in `android/`: the website's Android build in a WebView, with the engine compiled by the NDK and reached through a JNI bridge. It is built and signed in CI only; each green run on `main` has a `ply-android-release` artifact with the APK. [ANDROID_PHONE.md](ANDROID_PHONE.md) explains how to install it on a phone and check it.
+
 ## CI
 
 | Workflow | What it does |
 |---|---|
 | [ci.yml](../.github/workflows/ci.yml) | Builds `Debug` and `Release` on Ubuntu and runs the fast test tier, on every push and pull request. |
 | [wasm.yml](../.github/workflows/wasm.yml) | Builds the engine to WebAssembly and checks its bench; builds and tests the website (Vitest, Playwright in Chromium and WebKit, axe, Lighthouse budgets); builds the Android app and tests it on an Android 14 emulator; deploys the website and checks the live site. |
+
+## Publishing a release
+
+The public page is a separate repo, [AshikaM07/Ply-Chess-Engine](https://github.com/AshikaM07/Ply-Chess-Engine): README, licence, screenshots and APK releases, no code and no CI. It changes only through this step, **each time with the owner's approval**:
+
+1. Pick a green CI run on `main` and download its `ply-android-release` artifact.
+2. Check the APK's signature (`apksigner verify --print-certs`): it must be the release key's certificate.
+3. Copy into the public repo: `docs/public/README.md` → `README.md`, `docs/public/images/` → `images/`, and the root `LICENSE`. [docs/public/README.md](public/README.md) is the only copy of the public README; edit it here, never in the public repo.
+4. Commit there as one commit by the owner with the GitHub noreply address, with no co-author line, and push.
+5. Create a release (`vX.Y.Z`) with the APK attached, short install notes and the APK's SHA-256.
+
+The public repo has no secrets: signing and deploying happen only here.

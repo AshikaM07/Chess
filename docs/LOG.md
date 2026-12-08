@@ -5983,3 +5983,25 @@ no source code.
   "report it on GitHub" goes to that repo's Issues. Tests updated.
 - **Expected cost:** a private repo has limited free Actions minutes again;
   every push runs the WASM, web, Android-emulator and deploy jobs.
+
+## 2026-12-09 — One working repo: the public README lives here
+
+**The user's decision:** all work happens in this repo (private). The public
+repo, AshikaM07/Ply-Chess-Engine, has no code, no CI and no secrets; it
+changes only through the publish step in DEVELOPING.md, with the user's
+approval each time.
+
+- `docs/public/README.md` is the only copy of the public README, with its
+  screenshots in `docs/public/images/` (moved from `docs/images/`). On the
+  next publish the public repo's images move from `docs/images/` to
+  `images/` to match.
+- `README.md` here is now a short developer page pointing to
+  DEVELOPING.md, DESIGN.md, LOG.md and ANDROID_PHONE.md.
+- DEVELOPING.md gained the website and Android build notes (from the old
+  README) and the publish steps.
+- Before the public repo was set up, the whole history here was scanned
+  (entry above: nothing found); the public repo's single commit was scanned
+  too (gitleaks: nothing). gitleaks now also runs in the local pre-commit
+  hook of both repos, and the public repo has GitHub secret scanning and
+  push protection on.
+
