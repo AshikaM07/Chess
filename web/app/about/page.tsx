@@ -91,11 +91,11 @@ export default function About() {
                 <InstallRow />
             </section>
 
-            <a className={`${styles.card} ${styles.source}`} href="https://github.com/AshikaM07/Chess">
+            <a className={`${styles.card} ${styles.source}`} href="https://github.com/AshikaM07/ply-chess-engine">
                 <Icon name="code" size={20} />
                 <span className={styles.sourceText}>
-                    <span className={styles.sourceTitle}>Source on GitHub</span>
-                    <span className={styles.mono}>github.com/AshikaM07/Chess</span>
+                    <span className={styles.sourceTitle}>Ply on GitHub</span>
+                    <span className={styles.mono}>github.com/AshikaM07/ply-chess-engine</span>
                 </span>
                 <Icon name="chevR" size={20} />
             </a>

@@ -5965,3 +5965,21 @@ Disabled-by-fieldset controls report `.disabled` false, so the tests check
 `main[data-ready="true"]`) instead of waiting for network idle; the Android
 test's wait is the same signal instead of React's internals. 235 Vitest
 pass, 1 skipped; lint and types clean.
+
+## 2026-12-09 — A public showcase repo; the source goes private
+
+**The user's decision:** the source repo (AshikaM07/Chess) becomes private
+(the user switches it), and a new public repo, AshikaM07/ply-chess-engine,
+holds the README, the screenshots and the APK (as a GitHub Release), with
+no source code.
+
+- **Before the switch, a secrets scan of the whole history:** gitleaks
+  8.30.1 over all 267 commits on every branch, plus targeted searches
+  (Lichess API tokens by their prefix, Vercel tokens, literal passwords, private key
+  blocks, GitHub tokens, keystore/.env/password file names): nothing found.
+- **The app's GitHub links** pointed at the source repo, a 404 for anyone
+  else once it is private. About's card is now "Ply on GitHub"
+  (github.com/AshikaM07/ply-chess-engine) and the engine error screen's
+  "report it on GitHub" goes to that repo's Issues. Tests updated.
+- **Expected cost:** a private repo has limited free Actions minutes again;
+  every push runs the WASM, web, Android-emulator and deploy jobs.

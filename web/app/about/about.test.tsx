@@ -27,6 +27,6 @@ describe("About", () => {
         expect(credits).toContain("The name “Ply” and the Ply logo are not licensed for reuse.");
         expect(credits).toContain("React, Next.jsMIT License");
         expect(screen.getByRole("link", { name: /Back to the game/ }).getAttribute("href")).toBe("/");
-        expect(screen.getByRole("link", { name: /Source on GitHub/ }).getAttribute("href")).toBe("https://github.com/AshikaM07/Chess");
+        expect(screen.getByRole("link", { name: /Ply on GitHub/ }).getAttribute("href")).toBe("https://github.com/AshikaM07/ply-chess-engine");
     });
 });

@@ -20,6 +20,6 @@ describe("EngineStatus", () => {
         expect(screen.getByRole("alert").textContent).toContain("ENGINE_INIT_FAILED\nWebAssembly.instantiate: timed out");
         expect(screen.getByRole("button", { name: /Reload/ })).toBeTruthy();
         expect(screen.getByRole("button", { name: /Copy details/ })).toBeTruthy();
-        expect(screen.getByRole("link", { name: "report it on GitHub" }).getAttribute("href")).toBe("https://github.com/AshikaM07/Chess");
+        expect(screen.getByRole("link", { name: "report it on GitHub" }).getAttribute("href")).toBe("https://github.com/AshikaM07/ply-chess-engine/issues");
     });
 });

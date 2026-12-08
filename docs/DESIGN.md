@@ -2387,7 +2387,9 @@ grows past about 2 days).
   ticks.
 
 **About** (the canvas's About screen): engine and app version, the
-privacy points, "Source on GitHub", and credits: Ply Flat pieces
+privacy points, "Ply on GitHub" (the public showcase repo,
+github.com/AshikaM07/ply-chess-engine: README, screenshots and the APK;
+the source repo is private, the user's decision of 2026-12-09), and credits: Ply Flat pieces
 (original), and Inter and JetBrains Mono (SIL OFL 1.1). The engine's own
 licence is shown as the placeholder the canvas uses ("[LICENCE]") until
 the user decides it.
