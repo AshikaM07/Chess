@@ -57,7 +57,7 @@ sealed class PageMessage {
 
         /** A file name for Save as: no folders, no control characters, never empty. */
         fun safeName(name: String): String {
-            val cleaned = name.substringAfterLast('/').substringAfterLast('\').filter { it >= ' ' }.trim()
+            val cleaned = name.substringAfterLast('/').substringAfterLast('\\').filter { it >= ' ' }.trim()
             return cleaned.ifEmpty { "ply.pgn" }.take(120)
         }
     }
