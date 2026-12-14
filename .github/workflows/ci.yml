@@ -38,3 +38,12 @@ jobs:
         # Excludes perft_full (the depth 6/5 acceptance run, ~1 min): fast
         # enough to want on every push, slow enough to run separately.
         run: ctest --output-on-failure -LE slow
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: NNUE data tools (the Python reader against the C++ writer)
+        run: |
+          pip install -r tools/nnue/requirements.txt
+          python -m pytest tools/nnue -q
