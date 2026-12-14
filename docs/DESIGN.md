@@ -2387,9 +2387,9 @@ grows past about 2 days).
   ticks.
 
 **About** (the canvas's About screen): engine and app version, the
-privacy points, "Ply on GitHub" (the public showcase repo,
-github.com/AshikaM07/ply-chess-engine: README, screenshots and the APK;
-the source repo is private, the user's decision of 2026-12-09), and credits: Ply Flat pieces
+privacy points, "Source on GitHub" (github.com/AshikaM07/Chess: the
+source, releases with the APK, and Issues for bug reports; one public repo
+since 2026-12-14), and credits: Ply Flat pieces
 (original), and Inter and JetBrains Mono (SIL OFL 1.1). The engine's own
 licence is shown as the placeholder the canvas uses ("[LICENCE]") until
 the user decides it.
@@ -2869,9 +2869,10 @@ A failure marks the run red. Rolling back is manual (Vercel, or a revert
 push).
 
 **Testers** (the college chess club):
-- **"Report a bug"** in About and on the engine error screen. It opens the
-  user's Google Form in a new tab, prefilled with the app version (the
-  commit, also shown in About) and the device and browser.
+- **Bug reports go to GitHub Issues** (the user's decision, 2026-12-14; the
+  Google Form plan is dropped). About's GitHub card and the engine error
+  screen's "report it on GitHub" link lead there; a report should give the
+  app version and build shown in About.
 - **Why a link:** a link doesn't affect COEP, and an embedded form would.
 - **No strength claims:** no Elo or strength claims for the levels, in the
   app or in the club message ("Start on Easy or Medium and move up").
@@ -2995,7 +2996,7 @@ with one UI. Nothing chess-specific is written in Kotlin.
 6. **Android behaviour**: Back goes back in the app and exits from Home.
    PGN export: Android's "Save as" (Storage Access Framework); import: the
    file chooser (onShowFileChooser); the clipboard through the web API.
-   Links leaving the app (the bug-report form included) open in the
+   Links leaving the app (GitHub and its Issues included) open in the
    browser. Saved games stay in the WebView's IndexedDB; Saved and
    Settings say "Saved games are stored in the app. Export them before
    uninstalling." **allowBackup="false"**: Android's automatic backup would

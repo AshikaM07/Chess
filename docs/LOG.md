@@ -5531,6 +5531,72 @@ The phone is the user's (Android 10, Chrome 158, 8 cores).
   under "Later ideas", to decide together with "Why?" in Phase 7. The
   "Undone…" text stays.
 
+## 2026-12-07 — Phase 3, Weeks 12–13: installable, offline, deployed (written 2026-12-14)
+
+Written a week late, from the commits and CI logs of 2026-12-07 (the work
+went straight on to the Android app). The plan and predictions are
+DESIGN.md's Weeks 12–13 section (c7dc892).
+
+**Built, in order:**
+- **An engine bug, found by the full-game browser tests (4bae379):** the
+  search thread wrote each `info` and `bestmove` line in pieces, so a `san`
+  or `legalmoves` reply written meanwhile could land inside it; the web app
+  then lost both (a stalled game, or every later move's SAN shifted by one,
+  so the game wasn't saved). About 1 game in 10. Each line is now written
+  whole; the WASM protocol check fires 300 `san`/`legalmoves` into 10
+  searches and requires every line whole (it failed 4 times in 5 on the old
+  WASM). Output only: bench unchanged.
+- **The installable, offline app (b4f4ad5):** manifest with any and maskable
+  icons; a hand-written service worker that caches every file of the export
+  (**85 files, 731 KB as sent**) under a versioned cache and serves them
+  with the server's headers, so COOP/COEP hold offline and the engine
+  starts; the canvas's offline chips, Install card, "You're offline" card
+  and "Update available" toast. "Install Ply as an app" in Settings and
+  About followed (3064a82).
+- **WebKit in CI (915d322):** Safari's engine at iPhone size (390×844,
+  touch): the smoke tests and a full game. Its first run played 1. e4 d5
+  and then counted 0 moves on the hidden list: the full-game helper now
+  opens the Moves tab on phones (5badb89).
+- **Vercel deploys from GitHub Actions (eeb6707):** Vercel can't build the
+  engine, so it serves the export built and tested in CI (vercel.json:
+  COOP/COEP on every response, immutable `/_next/static`, revalidated
+  `sw.js`, manifest and engine, trailing slashes).
+- **Checks after every deploy, on the live site (e8224d1, b989df7, 42ba516):**
+  headers, the smoke tests, installability and offline at both sizes with a
+  whole offline game, and Lighthouse's budgets on production. The first
+  live run passed 20 of 21; the one failure was the test helper's engine
+  missing from the deploy job, not the site.
+- **A saved-games bug (ee74708):** a finished game reopened by Play was
+  saved again (a deleted game came back, a kept one got a copy). Fixed,
+  with tests.
+- **The test server behaves like Vercel (6174053):** HTTP/1.1, ETags and
+  304s, the same cache headers; as HTTP/1.0 it stored nothing, so every
+  request was a full download.
+- **The service worker waits for a quiet page (761f446):** it registers
+  after load, when idle and after the engine is ready (20 s at most), and
+  its precache revalidates instead of downloading again: on a first visit
+  ply.wasm comes down once, then a 304 (a new test counts the requests).
+  Engine ready at 4× CPU slowdown, medians of 5: 804 ms with the worker,
+  768–793 ms with it blocked.
+
+**Results against the predictions:**
+
+| What | Prediction | Result |
+|---|---|---|
+| Installability | No errors after 1–2 fixes | **Met:** Chrome reports no installability errors (a CI test, local and live). How many fixes it took wasn't logged |
+| Offline precache | 650–750 KB gzipped | **Met:** 85 files, 731 KB as sent |
+| COOP/COEP offline | One header-related bug first; 60% | **Not as predicted:** offline worked with the headers on the first try; the bug found was a different one (Next's prefetch asks each page with HEAD, which the worker now answers from the cache) |
+| WebKit CI | Smoke tests pass; engine starts 70%; full game 60% | **Met, after a test fix:** the engine starts and the full game passes; the first failure was the test reading a hidden list, not WebKit |
+| Live Lighthouse | Within budgets; LCP ~0.9 s (Saved 2.6–2.8 s); transfer 5–10% smaller | **Better than predicted** (production, 2026-12-08, median of 3): Home, Play, Analysis 100 with LCP 0.92 s; Saved 99 with LCP 2.12 s. Transfer wasn't compared with the same build locally, so that prediction is untested |
+| Live headers | Right first time except one cache rule; 50% | **Met, better:** every header check passed on the first live run (ply.wasm served as `application/wasm`, Brotli) |
+| Engine ready, live, phone | < 1.5 s first visit; < 0.5 s cached | **Not measured** on the phone |
+| Club | ≥ 3 members finish a game in week 1; 2–6 bug reports | **Not started:** the club message hasn't gone out |
+| Bench | Unchanged at 289,924 | **Met** |
+
+**Phase 3's "done when":** installability, offline in airplane mode, WASM
+bench = native bench and a Playwright full game in CI all pass. Still open:
+**a stranger finishes a game on a phone via the live link** (the club).
+
 ## 2026-12-07 — Android: the WebView threads spike
 
 **What I built:** a throwaway app (com.ashikamaji.ply.spike, removed after
@@ -6004,4 +6070,60 @@ approval each time.
   too (gitleaks: nothing). gitleaks now also runs in the local pre-commit
   hook of both repos, and the public repo has GitHub secret scanning and
   push protection on.
+
+## 2026-12-14 — Chess is public again: safety checks, cheaper CI, one repo
+
+**The user made AshikaM07/Chess public again.** GitHub Actions is free for
+public repos, so **CI minutes are no longer a constraint** (the 90% of the
+free allowance reached on 2026-12-08 no longer matters). The sensible
+savings stay: docs-only changes skip CI, and experiment branches get the
+engine tests only.
+
+**Public-repo safety, checked and changed:**
+- Fork pull requests never got secrets, and no workflow uses
+  `pull_request_target`. But APK signing ran on every push to any branch
+  and on in-repo pull requests, and the Vercel deploy made previews for
+  in-repo pull requests. Now: signing only on pushes to `main` or `v*`
+  tags (elsewhere the APK is built unsigned), the deploy only on pushes to
+  `main`. Both workflows default to read-only permissions.
+- Workflows from outside contributors need approval (was: first-time
+  contributors only). Secret scanning and push protection are on.
+  `main` is protected: no force pushes, no deletion, admins included.
+- **Secrets scan of the whole history, again:** gitleaks over 269 commits
+  on every branch, plus the targeted searches (Lichess token prefix,
+  Vercel and GitHub tokens, literal passwords, private keys, key and
+  password file names): **nothing found**.
+
+**CI triggers:** `ci.yml` (engine) on every branch and pull request;
+`wasm.yml` (WASM, web, Android, deploy) only on `main`, `v*` tags, pull
+requests and by hand. Both skip changes that touch only Markdown, `docs/`
+or `LICENSE`.
+
+**The accessibility flake (run 48131826026):** axe reported a colour-contrast
+failure on Home in the light theme, at both sizes, on a README-only commit;
+the next run passed. The cause: once a page is ready its controls fade from
+50% to full opacity over 150 ms, and axe could measure mid-fade. The
+accessibility tests now run with reduced motion emulated, and under reduced
+motion the app has no fades: the "not ready" dimming (page controls, Play's
+board) and the Settings switch had no reduced-motion rule and now do. A new
+test checks that nothing on Home and Play still fades under reduced motion.
+No waits added.
+
+**Bug reports go to GitHub Issues;** the Google Form plan is dropped
+(DESIGN.md updated).
+
+**One repo (my recommendation, the user's request for one place):** with
+Chess public, the separate showcase (AshikaM07/Ply-Chess-Engine) adds
+nothing. The README here is the public one again, with links to the
+source; About's "Source on GitHub" and the error screen's report link
+point here (and to Issues). `docs/public/` is gone (screenshots back in
+`docs/images/`). Releases will be made here (DEVELOPING.md, "Making a
+release"; a `v*` tag makes CI sign the APK and create the release), each
+with the user's approval. Until the first release here, the README's APK
+links still point to the showcase's v0.3.0. Archiving the showcase waits
+for the user's OK; nothing is deleted.
+
+**Also:** the local branch `feature/draw-detection-14c2` was deleted (the
+same commit is on GitHub as `experiment/draw-detection-14c2`), and the
+Weeks 12–13 entry, missing until now, is written above.
 

@@ -1,8 +1,21 @@
 name: CI
 
+# Every branch (experiment branches included) and every pull request.
+# Docs-only changes skip it. The repo is public: no secrets are used here.
 on:
   push:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - LICENSE
   pull_request:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - LICENSE
+
+permissions:
+  contents: read
 
 jobs:
   build-and-test:

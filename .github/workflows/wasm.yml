@@ -6,9 +6,29 @@ name: WASM and web
 # go/stop deadlock spike) must pass. Uploads ply.js and ply.wasm.
 # This replaces the local WSL build (DESIGN.md, Phase 3 Weeks 1-2).
 
+# The full checks run on main, on vX.Y.Z tags (the release), on pull
+# requests, and by hand (workflow_dispatch, for a branch). Experiment
+# branches get only ci.yml's engine tests. Docs-only changes skip it.
+# The repo is public: secrets (signing, Vercel) are used only on pushes to
+# main or a tag in this repo, never for pull requests, and pull requests
+# from outside contributors need the owner's approval to run at all.
 on:
   push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - LICENSE
   pull_request:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - LICENSE
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   wasm:
@@ -269,12 +289,14 @@ jobs:
       # The release APK (testers) and AAB (the Play Store, later), signed with
       # the key in GitHub secrets (DESIGN.md). The key is written to the
       # runner's temporary folder for this step only and never printed.
-      # Without the secrets (a fork, a pull request) they are built unsigned.
+      # Signed only on a push to main or a vX.Y.Z tag in this repo; anywhere
+      # else (a pull request, a run by hand) the secrets are not passed and
+      # they are built unsigned.
       - name: Release APK and AAB
         working-directory: android
         env:
-          PLY_KEYSTORE_B64: ${{ secrets.PLY_KEYSTORE_B64 }}
-          PLY_KEYSTORE_PASSWORD: ${{ secrets.PLY_KEYSTORE_PASSWORD }}
+          PLY_KEYSTORE_B64: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.PLY_KEYSTORE_B64 || '' }}
+          PLY_KEYSTORE_PASSWORD: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.PLY_KEYSTORE_PASSWORD || '' }}
         run: |
           if [ -n "$PLY_KEYSTORE_B64" ]; then
             export PLY_KEYSTORE_FILE="$RUNNER_TEMP/ply-release.p12"
@@ -312,13 +334,13 @@ jobs:
           gh release create "$GITHUB_REF_NAME" release/* --title "Ply $GITHUB_REF_NAME" --notes "Ply for Android, $ORG_GRADLE_PROJECT_plyVersionName. Install the .apk; the .aab is for the Play Store."
 
   # Vercel serves the export built and tested above (DESIGN.md Weeks 12-13;
-  # Vercel can't build the engine): production from main, a preview for each
-  # pull request from this repository. Previews sit behind Vercel
-  # Authentication: only the owner can open them. Skipped, with a warning,
-  # until the VERCEL_TOKEN secret exists.
+  # Vercel can't build the engine): production, on pushes to main only (no
+  # previews for pull requests: the repo is public, and secrets stay out of
+  # pull requests). Skipped, with a warning, until the VERCEL_TOKEN secret
+  # exists.
   deploy:
     needs: wasm
-    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     concurrency:
       group: deploy-${{ github.event_name == 'push' && 'production' || github.head_ref }}

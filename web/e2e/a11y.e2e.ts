@@ -28,6 +28,23 @@ async function scan(page: Page, what: string) {
     expect.soft(bad, `${what}: serious or critical axe findings`).toEqual([]);
 }
 
+// Reduced motion emulated (run 48131826026: axe measured Home's buttons
+// mid-fade, as they came alive, and reported a contrast failure). Under
+// reduced motion the app has no fades, so axe sees the page as it rests.
+test.use({ reducedMotion: "reduce" });
+
+test("reduced motion: the not-ready dimming has no fade", async ({ page }) => {
+    for (const path of ["/", "/play/"]) {
+        await openPage(page, path);
+        const fades = await page.evaluate(() =>
+            [...document.querySelectorAll("main button, main input, main select, main textarea, [aria-label^='Chess board']")]
+                .map((el) => getComputedStyle(el).transitionDuration)
+                .filter((d) => d.split(",").some((x) => parseFloat(x) > 0)),
+        );
+        expect(fades, `${path}: elements still fading under reduced motion`).toEqual([]);
+    }
+});
+
 for (const theme of ["dark", "light"] as const) {
     test.describe(`${theme} theme`, () => {
         test.beforeEach(async ({ page }) => {

@@ -55,3 +55,5 @@
 .pageControls { display: contents; border: 0; margin: 0; padding: 0; min-width: 0; }
 .pageControls:disabled :is(button, input, select, textarea) { opacity: 0.5; }
 .pageControls :is(button, input, select, textarea) { transition: opacity 150ms ease-out; }
+/* Reduced motion: the controls come alive at once, no fade. */
+@media (prefers-reduced-motion: reduce) { .pageControls :is(button, input, select, textarea) { transition: none; } }
