@@ -39,11 +39,48 @@ jobs:
         # enough to want on every push, slow enough to run separately.
         run: ctest --output-on-failure -LE slow
 
+      - name: NNUE AVX2 path = scalar (the test must run, not skip)
+        if: matrix.build_type == 'Release'
+        run: |
+          ./build/engine/unit_tests --gtest_filter=Nnue.SimdEqualsScalar | tee nnue.log
+          grep -q "OK \] Nnue.SimdEqualsScalar" nnue.log
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
 
       - name: NNUE data tools (the Python reader against the C++ writer)
+        run: |
+          pip install -r tools/nnue/requirements.txt
+          python -m pytest tools/nnue -q
+
+  # NEON (DESIGN.md, "Four inference paths"): the phones' path, on GitHub's
+  # arm64 runner. Everything the x86 job runs, plus the SIMD check.
+  arm64-neon:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Test
+        working-directory: build
+        run: ctest --output-on-failure -LE slow
+
+      - name: NNUE NEON path = scalar (the test must run, not skip)
+        run: |
+          ./build/engine/unit_tests --gtest_filter=Nnue.SimdEqualsScalar | tee nnue.log
+          grep -q "OK \] Nnue.SimdEqualsScalar" nnue.log
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: NNUE data tools
         run: |
           pip install -r tools/nnue/requirements.txt
           python -m pytest tools/nnue -q

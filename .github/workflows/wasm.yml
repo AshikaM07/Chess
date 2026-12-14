@@ -73,6 +73,13 @@ jobs:
           source "$GITHUB_WORKSPACE/emsdk/emsdk_env.sh"
           node unit_tests.js --gtest_brief=1
 
+      - name: NNUE WASM SIMD path = scalar (the test must run, not skip)
+        working-directory: ${{ runner.temp }}/ply-build/engine
+        run: |
+          source "$GITHUB_WORKSPACE/emsdk/emsdk_env.sh"
+          node unit_tests.js --gtest_filter=Nnue.SimdEqualsScalar | tee nnue.log
+          grep -q "OK \] Nnue.SimdEqualsScalar" nnue.log
+
       - name: WASM bench must equal native bench
         run: |
           source emsdk/emsdk_env.sh

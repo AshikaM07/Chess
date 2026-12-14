@@ -1,0 +1,77 @@
+#pragma once
+// NNUE evaluation (DESIGN.md, Phase 4): 768 -> 256 (shared, two
+// perspectives) -> 512 -> clipped ReLU -> 1, integer inference.
+//
+// Net file (written by tools/nnue/export.py; all little-endian):
+//   bytes 0-7    "PLYNNUE1"
+//   6 x uint32   version (1), inputs (768), hidden (256), QA (255), QB (64),
+//                output scale (400)
+//   int16        W1[768][256]   feature-major: row f is feature f's column
+//                               of the accumulator, at scale QA
+//   int16        b1[256]        at QA
+//   int16        w2[512]        side to move's half first, at QB
+//   int32        b2             at QA * QB
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "bitboard.h"
+
+namespace NNUE {
+
+constexpr int kInputs = 768;
+constexpr int kHidden = 256;
+constexpr int QA = 255;
+constexpr int QB = 64;
+constexpr int kScale = 400;
+constexpr int kFileBytes = 8 + 6 * 4 + (kInputs * kHidden + kHidden + 2 * kHidden) * 2 + 4;
+
+struct Network {
+    alignas(64) std::array<int16_t, kInputs * kHidden> w1;
+    alignas(64) std::array<int16_t, kHidden> b1;
+    alignas(64) std::array<int16_t, 2 * kHidden> w2;
+    int32_t b2 = 0;
+};
+
+// Parses a net file's bytes; returns nullptr and sets `error` if invalid.
+std::unique_ptr<Network> load(const std::vector<uint8_t> &bytes, std::string &error);
+std::unique_ptr<Network> loadFile(const std::string &path, std::string &error);
+
+// Feature index of `piece` on `square` seen from `perspective`: "our"
+// pieces first, the board mirrored (square ^ 56) for Black.
+inline int featureIndex(Color perspective, Piece piece, int square) {
+    const int colour = piece / 6, type = piece % 6;
+    const int rel = (colour == static_cast<int>(perspective)) ? 0 : 1;
+    const int sq = perspective == WHITE ? square : square ^ 56;
+    return (rel * 6 + type) * 64 + sq;
+}
+
+struct Accumulator {
+    // [perspective][neuron]: WHITE's, then BLACK's.
+    alignas(64) std::array<std::array<int16_t, kHidden>, 2> v;
+};
+
+// From scratch: b1 plus every active feature's row, both perspectives.
+void refresh(const Network &net, const BitBoard &board, Accumulator &acc);
+// Incremental: one piece added to / removed from `square`, both perspectives.
+void addPiece(const Network &net, Accumulator &acc, Piece piece, int square);
+void removePiece(const Network &net, Accumulator &acc, Piece piece, int square);
+
+// The output layer on an accumulator: the raw int32 at scale QA * QB, from
+// the side to move's point of view. forwardScalar is the reference;
+// forward uses the build's SIMD path (simdPath() names it) when there is one.
+int32_t forwardScalar(const Network &net, const Accumulator &acc, Color stm);
+int32_t forward(const Network &net, const Accumulator &acc, Color stm);
+const char *simdPath();
+
+// Raw output -> centipawns (truncated toward zero, as the Python reference).
+inline int toCentipawns(int32_t raw) {
+    return static_cast<int>(static_cast<int64_t>(raw) * kScale / (QA * QB));
+}
+
+// From scratch: refresh + forward, in centipawns, side to move's view.
+int evaluate(const Network &net, const BitBoard &board);
+
+}  // namespace NNUE

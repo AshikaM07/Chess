@@ -41,6 +41,7 @@ add_library(engine_core
     src/uci.cpp
     src/bench.cpp
     src/packed.cpp
+    src/nnue.cpp
 )
 target_include_directories(engine_core PUBLIC src)
 target_link_libraries(engine_core PUBLIC Threads::Threads)
@@ -149,8 +150,15 @@ add_executable(unit_tests
     tests/san_test.cpp
     tests/fromsan_test.cpp
     tests/packed_test.cpp
+    tests/nnue_test.cpp
 )
 target_link_libraries(unit_tests PRIVATE engine_core GTest::gtest_main)
+if(EMSCRIPTEN)
+    # The NNUE test compares the WASM SIMD path with scalar. Only this file
+    # gets SIMD: ply.wasm stays SIMD-free until the site can tell an old
+    # browser so (DESIGN.md, "SIMD only on the website").
+    set_source_files_properties(tests/nnue_test.cpp PROPERTIES COMPILE_OPTIONS -msimd128)
+endif()
 
 include(GoogleTest)
 if(EMSCRIPTEN)
@@ -185,3 +193,8 @@ target_link_libraries(texel_extract PRIVATE engine_core)
 # records (src/packed.h), run by tools/nnue/datagen.py.
 add_executable(datagen tools/datagen.cpp)
 target_link_libraries(datagen PRIVATE engine_core)
+
+# Evaluates records with a net file, for the Python comparisons
+# (tools/nnue/test_export.py, compare.py).
+add_executable(nnue_eval tools/nnue_eval.cpp)
+target_link_libraries(nnue_eval PRIVATE engine_core)
