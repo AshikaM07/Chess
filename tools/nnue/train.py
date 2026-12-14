@@ -1,0 +1,212 @@
+"""Train a net on a datagen run, then export it (DESIGN.md, Phase 4,
+"Training"). Only when the owner says so, laptop plugged in.
+
+    python tools/nnue/train.py --data pilot --name pilot-tiny --epochs 20
+
+Writes chess-data/nnue/nets/<name>/ (refuses an existing name):
+  model.pt          float weights
+  ply-<sha8>.nnue   the quantized net (export.py)
+  settings.json     arguments, data shards and counts, seeds, git commit,
+                    torch and GPU, timings, the final losses
+  loss.csv          per epoch: train and validation loss, learning rate
+  gpu.csv           every 30 s: GPU temperature, power, load
+  val.bin           up to 10,000 validation records, for compare.py
+
+Target: lam * result + (1 - lam) * sigmoid(score / 400), side to move's
+view; loss: MSE between sigmoid(output) and it. Adam with cosine decay,
+bf16 autocast, every weight clipped to +-1.98 after each step so the
+export always fits (export.py checks anyway). Stops if the GPU reaches
+GPU_LIMIT_C.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+import psutil
+import torch
+from torch import nn
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import dataset  # noqa: E402
+import export  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+CHESS_DATA = Path(os.environ.get("PLY_DATA", ROOT.parent / "chess-data"))
+CLIP = 1.98
+GPU_LIMIT_C = 87
+
+
+class Net(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.ft = nn.EmbeddingBag(export.INPUTS + 1, export.HIDDEN, mode="sum", padding_idx=dataset.PAD)
+        self.ft_bias = nn.Parameter(torch.zeros(export.HIDDEN))
+        self.out = nn.Linear(2 * export.HIDDEN, 1)
+        with torch.no_grad():
+            self.ft.weight.normal_(0.0, 0.05)
+            self.ft.weight[dataset.PAD].zero_()
+            self.ft_bias.fill_(0.1)
+
+    def forward(self, stm, nstm):
+        us = self.ft(stm) + self.ft_bias
+        them = self.ft(nstm) + self.ft_bias
+        return self.out(torch.clamp(torch.cat([us, them], dim=1), 0.0, 1.0)).squeeze(1)
+
+    def clamp_weights(self):
+        with torch.no_grad():
+            self.ft.weight.clamp_(-CLIP, CLIP)
+            self.ft_bias.clamp_(-CLIP, CLIP)
+            self.out.weight.clamp_(-CLIP, CLIP)
+
+    def float_weights(self):
+        """(W1 (768, 256), b1, w2 (512,), b2) as numpy, for export.quantize."""
+        return (self.ft.weight[:export.INPUTS].detach().cpu().double().numpy(),
+                self.ft_bias.detach().cpu().double().numpy(),
+                self.out.weight[0].detach().cpu().double().numpy(),
+                float(self.out.bias.detach()[0]))
+
+
+def target(score, result, lam):
+    return lam * result + (1.0 - lam) * torch.sigmoid(score / export.SCALE)
+
+
+class GpuLog(threading.Thread):
+    def __init__(self, path: Path):
+        super().__init__(daemon=True)
+        self.path, self.stop, self.too_hot, self.max_temp = path, threading.Event(), False, None
+
+    def run(self):
+        with open(self.path, "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["time", "temp_c", "power_w", "load_pct"])
+            while not self.stop.is_set():
+                try:
+                    out = subprocess.run(
+                        ["nvidia-smi", "--query-gpu=temperature.gpu,power.draw,utilization.gpu",
+                         "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=20).stdout
+                    t, p, u = [x.strip() for x in out.splitlines()[0].split(",")]
+                    w.writerow([time.strftime("%H:%M:%S"), t, p, u])
+                    f.flush()
+                    temp = float(t)
+                    self.max_temp = max(self.max_temp or temp, temp)
+                    if temp >= GPU_LIMIT_C:
+                        self.too_hot = True
+                except Exception:
+                    pass
+                self.stop.wait(30)
+
+
+def to_gpu(split: dataset.Split, dev):
+    return (torch.from_numpy(split.stm).to(dev), torch.from_numpy(split.nstm).to(dev),
+            torch.from_numpy(split.score).to(dev), torch.from_numpy(split.result).to(dev))
+
+
+def evaluate_loss(model, data, lam, batch):
+    stm, nstm, score, result = data
+    total, n = 0.0, len(score)
+    with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16, enabled=stm.is_cuda):
+        for i in range(0, n, batch):
+            y = model(stm[i:i + batch].int(), nstm[i:i + batch].int()).float()
+            t = target(score[i:i + batch], result[i:i + batch], lam)
+            total += float(((torch.sigmoid(y) - t) ** 2).sum())
+    return total / max(n, 1)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", required=True, help="run name in chess-data/nnue/data")
+    ap.add_argument("--name", required=True)
+    ap.add_argument("--epochs", type=int, default=20)
+    ap.add_argument("--lam", type=float, default=0.1)
+    ap.add_argument("--batch", type=int, default=16384)
+    ap.add_argument("--lr", type=float, default=1e-3)
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--val-every", type=int, default=20)
+    a = ap.parse_args()
+
+    b = psutil.sensors_battery()
+    if b is not None and not b.power_plugged:
+        sys.exit("on battery: training runs only plugged in")
+    if not torch.cuda.is_available():
+        sys.exit("no CUDA GPU")
+    out = CHESS_DATA / "nnue" / "nets" / a.name
+    if out.exists():
+        sys.exit(f"{out} exists: choose another --name")
+    out.mkdir(parents=True)
+    psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 10)
+    torch.set_num_threads(1)
+    torch.manual_seed(a.seed)
+    dev = torch.device("cuda")
+
+    t0 = time.time()
+    tr, va, info = dataset.load_run(str(CHESS_DATA / "nnue" / "data" / a.data), a.val_every)
+    print(f"data: {info['train_kept']:,} train / {info['val_kept']:,} validation positions "
+          f"({info['train_records']:,} / {info['val_records']:,} before duplicates), {time.time() - t0:.1f} s")
+    np.asarray(va.records[:10000]).tofile(out / "val.bin")
+    train_t, val_t = to_gpu(tr, dev), to_gpu(va, dev)
+
+    model = Net().to(dev)
+    opt = torch.optim.Adam(model.parameters(), lr=a.lr)
+    steps_per_epoch = (len(tr.score) + a.batch - 1) // a.batch
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=a.epochs * steps_per_epoch, eta_min=a.lr * 0.05)
+    gen = torch.Generator(device=dev).manual_seed(a.seed)
+
+    gpu = GpuLog(out / "gpu.csv")
+    gpu.start()
+    stopped = None
+    with open(out / "loss.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["epoch", "train_loss", "val_loss", "lr", "seconds"])
+        t_train = time.time()
+        for epoch in range(1, a.epochs + 1):
+            if gpu.too_hot:
+                stopped = f"GPU reached {GPU_LIMIT_C} C"
+                break
+            perm = torch.randperm(len(tr.score), device=dev, generator=gen)
+            stm, nstm, score, result = train_t
+            total = 0.0
+            model.train()
+            for i in range(0, len(perm), a.batch):
+                idx = perm[i:i + a.batch]
+                with torch.autocast("cuda", dtype=torch.bfloat16):
+                    y = model(stm[idx].int(), nstm[idx].int()).float()
+                loss = ((torch.sigmoid(y) - target(score[idx], result[idx], a.lam)) ** 2).mean()
+                opt.zero_grad(set_to_none=True)
+                loss.backward()
+                opt.step()
+                sched.step()
+                model.clamp_weights()
+                total += float(loss) * len(idx)
+            model.eval()
+            tl, vl = total / len(perm), evaluate_loss(model, val_t, a.lam, a.batch)
+            w.writerow([epoch, f"{tl:.6f}", f"{vl:.6f}", f"{sched.get_last_lr()[0]:.3g}", f"{time.time() - t_train:.1f}"])
+            f.flush()
+            print(f"epoch {epoch:3d}  train {tl:.6f}  val {vl:.6f}  {time.time() - t_train:.0f} s")
+    gpu.stop.set()
+    gpu.join(5)
+
+    torch.save(model.state_dict(), out / "model.pt")
+    q = export.quantize(*model.float_weights())
+    data = export.to_bytes(q)
+    net_name = f"ply-{export.sha8(data)}.nnue"
+    (out / net_name).write_bytes(data)
+    commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    settings = {**vars(a), "net": net_name, "git_commit": commit, "data": info,
+                "torch": torch.__version__, "gpu": torch.cuda.get_device_name(0),
+                "train_seconds": round(time.time() - t0, 1), "max_gpu_temp_c": gpu.max_temp,
+                "stopped_early": stopped, "finished": time.strftime("%Y-%m-%d %H:%M:%S")}
+    (out / "settings.json").write_text(json.dumps(settings, indent=2) + "\n")
+    print(f"saved {out / net_name}" + (f" (stopped early: {stopped})" if stopped else ""))
+
+
+if __name__ == "__main__":
+    main()

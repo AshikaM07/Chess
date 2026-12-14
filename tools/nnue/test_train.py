@@ -1,0 +1,79 @@
+"""The PyTorch model against the export (random weights, CPU, no data: not a
+training run). Skipped without torch (CI doesn't install it)."""
+import numpy as np
+import pytest
+
+torch = pytest.importorskip("torch")
+
+import dataset  # noqa: E402
+import export  # noqa: E402
+from train import CLIP, Net  # noqa: E402
+
+
+def random_features(n, seed):
+    r = np.random.default_rng(seed)
+    stm = np.full((n, 32), dataset.PAD, np.int16)
+    nstm = np.full((n, 32), dataset.PAD, np.int16)
+    for i in range(n):
+        k = r.integers(2, 33)
+        stm[i, :k] = r.choice(768, k, replace=False)
+        nstm[i, :k] = r.choice(768, k, replace=False)
+    return stm, nstm
+
+
+def test_padding_adds_nothing():
+    torch.manual_seed(0)
+    m = Net()
+    stm, nstm = random_features(50, 1)
+    with torch.no_grad():
+        acc = m.ft(torch.from_numpy(stm).int()) + m.ft_bias
+        w = m.ft.weight
+        manual = torch.stack([w[[f for f in row if f != dataset.PAD]].sum(0) for row in stm.tolist()]) + m.ft_bias
+    assert torch.allclose(acc, manual, atol=1e-5)
+
+
+def dequantized_cp(q, stm, nstm):
+    """The float forward pass with the quantized weights scaled back."""
+    w1 = np.vstack([q.w1 / export.QA, np.zeros((1, export.HIDDEN))])
+    b1, w2 = q.b1 / export.QA, q.w2 / export.QB
+    us = np.clip(b1 + w1[stm.astype(int)].sum(1), 0, 1)
+    them = np.clip(b1 + w1[nstm.astype(int)].sum(1), 0, 1)
+    return (us @ w2[:export.HIDDEN] + them @ w2[export.HIDDEN:] + q.b2 / (export.QA * export.QB)) * export.SCALE
+
+
+def test_float_model_matches_the_quantized_reference():
+    torch.manual_seed(1)
+    m = Net()
+    with torch.no_grad():
+        m.ft.weight.uniform_(-0.3, 0.3)
+        m.ft.weight[dataset.PAD].zero_()
+        m.ft_bias.uniform_(-0.2, 0.8)
+        m.out.weight.uniform_(-1.5, 1.5)
+    stm, nstm = random_features(2000, 2)
+    with torch.no_grad():
+        float_cp = m(torch.from_numpy(stm).int(), torch.from_numpy(nstm).int()).double().numpy() * export.SCALE
+    q = export.quantize(*m.float_weights())
+    raw = export.reference_raw(q, stm, nstm)
+    # The integers are exactly the float pass with the rounded weights: the
+    # only difference from PyTorch is the rounding itself. (With this dense
+    # random net that rounding costs about 23 cp on average, 15 of them
+    # from w2's 1/64 steps; the trained net's figure is compare.py's.)
+    exact = raw / (export.QA * export.QB) * export.SCALE
+    assert np.abs(exact - dequantized_cp(q, stm, nstm)).max() < 1e-6
+    assert np.abs(export.to_centipawns(raw) - exact).max() < 1  # truncation only
+    # And the rounding is small against the values: the same net, not another.
+    assert np.corrcoef(float_cp, exact)[0, 1] > 0.99
+    # The two halves of w2 aren't swapped: swapping the inputs changes the output.
+    cp_swapped = export.to_centipawns(export.reference_raw(q, nstm, stm))
+    assert (cp_swapped != export.to_centipawns(raw)).mean() > 0.5
+
+
+def test_clamp_keeps_the_net_exportable():
+    m = Net()
+    with torch.no_grad():
+        m.ft.weight.fill_(5.0)
+        m.out.weight.fill_(-9.0)
+    m.clamp_weights()
+    assert float(m.ft.weight.detach().abs().max()) <= CLIP + 1e-6  # float32 rounding of 1.98
+    assert float(m.out.weight.detach().abs().max()) <= CLIP + 1e-6
+    export.quantize(*m.float_weights())  # doesn't raise

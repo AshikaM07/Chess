@@ -6245,3 +6245,27 @@ shards start before the rules run). Neither changed the data.
 
 **Next:** the owner's decision on the full run's size.
 
+## 2026-12-14 — 8M data run started; the NNUE pipeline, before any training
+
+**Decision (the owner):** option B, staged: 8M positions with the pilot's
+settings, then train; the same run is extended toward 15M only if the
+first net needs more data. No looser filters. The run (`main`, seed 2 so
+no game repeats the pilot's) was started tonight, plugged in; the owner
+starts and stops it with the runner from now on. With the runner fixed,
+status shows the rate: about 354,000 positions an hour, 22 h for 8M.
+
+**Built while it runs** (DESIGN.md, "As built"): C++ inference with the
+three SIMD paths, the evaluation tool, the dataset step (split by game,
+duplicates removed with the owner's en passant rule), training, export
+and comparison scripts. **AVX2 = scalar on the first try** (prediction:
+70%); WASM SIMD and NEON are first checked by this push's CI.
+
+**Test bugs, not code bugs:** the bad-header test zeroed the low byte of
+256 (already 0); the clip test compared float32's 1.98 with Python's.
+**A finding:** a random dense net loses 23 cp on average to rounding, so
+the design's "C++ vs PyTorch mean ≤ 3 cp" may not hold; the integer path
+is exactly the float pass with rounded weights, so it's rounding, not a
+bug. The trained pilot net will measure it.
+
+**Not run:** any training. The tiny pilot net waits for the owner's OK.
+

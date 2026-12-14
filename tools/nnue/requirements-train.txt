@@ -1,0 +1,4 @@
+# Training only (train.py, compare.py, test_train.py); CI uses requirements.txt.
+# torch with CUDA 12.8: pip install -r tools/nnue/requirements-train.txt --index-url https://download.pytorch.org/whl/cu128 --extra-index-url https://pypi.org/simple
+-r requirements.txt
+torch==2.11.0

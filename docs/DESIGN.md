@@ -3483,6 +3483,35 @@ in**, with the GPU's temperature, power and load logged every 30 s
   - bench: a new number for NNUE, the same on native, WASM and Android;
     289924 for classic, unchanged.
 
+*As built (pipeline, before any trained net):*
+- `engine/src/nnue.h/.cpp` (load, refresh, add/remove a piece, the output
+  layer), `nnue_simd.h` (AVX2, WASM SIMD128, NEON), `tools/nnue_eval`.
+  Not in the search yet: the accumulator stack and `Eval classic|nnue`
+  come with the integration.
+- **File:** "PLYNNUE1", six uint32 (version 1, 768, 256, QA, QB, 400),
+  W1 feature-major, b1, w2 (side to move's half first), b2: 394,788 bytes.
+  The sha8 is the name's (`ply-<sha8>.nnue`), not inside the file, which
+  can't contain its own hash.
+- **WASM SIMD in CI before the website uses it:** only the NNUE test file
+  gets `-msimd128`; `ply.wasm` stays SIMD-free until the site has its
+  "browser too old" message. NEON runs on `ubuntu-24.04-arm`; each SIMD
+  job fails if the SIMD test was skipped instead of run.
+- **Tests:** SIMD = scalar on 12,000 positions with random nets whose
+  accumulators go below 0 and above QA; incremental = refresh over 60
+  random games; colour symmetry; the loader; the exported file through
+  `nnue_eval` = the numpy integer reference, exactly; the integer output =
+  the float pass with the rounded weights (to 1e-6).
+- **Split by game = by shard** (a game never spans shards): validation is
+  every 20th shard. Duplicates are removed within each side and across
+  (validation loses positions also in training); the key ignores the move
+  counters and the en passant file when no pawn of the side to move stands
+  beside the double-pushed pawn.
+- **Quantization error, a warning for the prediction:** on a random dense
+  net (67% of lanes active) the rounding alone costs 23 cp on average, 15
+  of them from w2's 1/64 steps (one step on a fully active lane is
+  400/64 = 6.25 cp). The "mean ≤ 3 cp" prediction is tested on the trained
+  pilot net, not changed.
+
 ## Measuring (Week 8)
 
 - **SPRT:** NNUE vs classic, 10+0.1, bounds [0, 5], **cap 3,000 games:

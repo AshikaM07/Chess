@@ -1,0 +1,150 @@
+"""Export, dataset and the C++ inference against the numpy reference, with
+random nets (no torch, no trained net: runs in CI).
+
+Needs build/engine/datagen and nnue_eval (or PLY_BUILD_DIR); skipped
+without them.
+"""
+import os
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import dataset
+import export
+import packed
+
+ROOT = Path(__file__).resolve().parents[2]
+BUILD = Path(os.environ.get("PLY_BUILD_DIR", ROOT / "build" / "engine"))
+
+
+def exe(name):
+    for n in (name + ".exe", name):
+        if (BUILD / n).exists():
+            return BUILD / n
+    return None
+
+
+DATAGEN, NNUE_EVAL = exe("datagen"), exe("nnue_eval")
+needs_build = pytest.mark.skipif(DATAGEN is None or NNUE_EVAL is None, reason="engine tools not built")
+
+
+def random_float_net(seed, scale=1.98):
+    r = np.random.default_rng(seed)
+    return (r.uniform(-scale, scale, (768, 256)), r.uniform(-0.5, 1.5, 256),
+            r.uniform(-scale, scale, 512), r.uniform(-1, 1))
+
+
+def run(*args):
+    return subprocess.run([str(a) for a in args], check=True, capture_output=True, text=True).stdout
+
+
+@pytest.fixture(scope="module")
+def shard(tmp_path_factory):
+    out = tmp_path_factory.mktemp("shard") / "s.bin"
+    run(DATAGEN, "gen", "--out", out, "--seed", 5, "--games", 4, "--nodes", 300)
+    return out
+
+
+@needs_build
+@pytest.mark.parametrize("seed", [1, 2])
+def test_cpp_equals_reference_exactly(tmp_path, shard, seed):
+    q = export.quantize(*random_float_net(seed))
+    net = tmp_path / "net.nnue"
+    net.write_bytes(export.to_bytes(q))
+    recs = np.asarray(packed.read(shard))
+    stm, nstm = dataset.features(recs)
+    want = export.reference_raw(q, stm, nstm)
+    lines = run(NNUE_EVAL, net, shard).split()
+    got_raw = np.array(lines[0::2], np.int64)
+    got_cp = np.array(lines[1::2], np.int64)
+    assert len(got_raw) == len(recs) > 100
+    assert np.array_equal(got_raw, want)
+    assert np.array_equal(got_cp, export.to_centipawns(want))
+    # The random net really uses both sides of the clamp.
+    assert (want != want[0]).any()
+
+
+def test_file_round_trip():
+    q = export.quantize(*random_float_net(3))
+    data = export.to_bytes(q)
+    assert len(data) == export.FILE_BYTES == 394_788
+    back = export.read(data)
+    assert np.array_equal(back.w1, q.w1) and np.array_equal(back.b1, q.b1)
+    assert np.array_equal(back.w2, q.w2) and back.b2 == q.b2
+    assert len(export.sha8(data)) == 8
+
+
+def test_refuses_overflow():
+    w1, b1, w2, b2 = random_float_net(4)
+    with pytest.raises(ValueError, match="accumulator"):
+        export.quantize(np.full_like(w1, 4.0), b1, w2, b2)
+    with pytest.raises(ValueError, match="w2"):
+        export.quantize(w1, b1, np.full_like(w2, 600.0), b2)
+
+
+def test_centipawns_truncate_toward_zero():
+    assert export.to_centipawns(np.array([16319, -16319, 16320, -16320])).tolist() == [399, -399, 400, -400]
+
+
+def records_from_fens(tmp_path, fens):
+    src, out = tmp_path / "f.txt", tmp_path / "f.bin"
+    src.write_text("".join(f"{f} | 0 | d\n" for f in fens))
+    run(DATAGEN, "encode", src, out)
+    return np.asarray(packed.read(out))
+
+
+@needs_build
+def test_dedup_ignores_impossible_en_passant(tmp_path):
+    recs = records_from_fens(tmp_path, [
+        # After e2-e4 with no black pawn on d4/f4: e3 can't be taken.
+        "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+        "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        # A black pawn on d4 can take on e3: a different position.
+        "rnbqkbnr/ppp1pppp/8/8/3pP3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 3",
+        "rnbqkbnr/ppp1pppp/8/8/3pP3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 3",
+        # White to move: a white pawn on e5 can take d6 (d7-d5 just played).
+        "rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3",
+        "rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq - 0 3",
+        # The same, but no white pawn beside d5 (an h-file edge case too).
+        "rnbqkbnr/ppppppp1/8/7p/8/8/PPPPPPPP/RNBQKBNR w KQkq h6 0 2",
+        "rnbqkbnr/ppppppp1/8/7p/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 2",
+    ])
+    k = dataset.dedup_keys(recs)
+    assert k[0] == k[1]
+    assert k[2] != k[3]
+    assert k[4] != k[5]
+    assert k[6] == k[7]
+    # Move counters never count: same position, other clocks.
+    more = records_from_fens(tmp_path, ["8/8/4k3/8/8/4K3/8/8 w - - 0 1", "8/8/4k3/8/8/4K3/8/8 w - - 12 40"])
+    k2 = dataset.dedup_keys(more)
+    assert k2[0] == k2[1]
+
+
+@needs_build
+def test_features_of_the_start_position(tmp_path):
+    recs = records_from_fens(tmp_path, ["rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                                        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1"])
+    stm, nstm = dataset.features(recs)
+    # Symmetric position: each side sees the same set of features.
+    assert sorted(stm[0]) == sorted(nstm[0]) == sorted(stm[1])
+    assert 0 * 64 + 12 in stm[0]          # our pawn on e2
+    assert 11 * 64 + 60 in stm[0]         # their king on e8
+    assert (stm[0] != dataset.PAD).sum() == 32
+
+
+@needs_build
+def test_split_by_shard_and_dedup_across(tmp_path):
+    d = tmp_path / "run"
+    d.mkdir()
+    for i in range(4):
+        out = d / f"shard_{i:05d}.bin"
+        # Shard 3 repeats shard 0's games: every validation position is
+        # also in training and must go.
+        run(DATAGEN, "gen", "--out", out, "--seed", 100 + (0 if i == 3 else i), "--games", 2, "--nodes", 200)
+    tr, va, info = dataset.load_run(str(d), val_every=20)
+    assert info["val_shards"] == ["shard_00003.bin"]
+    assert len(va.records) == 0 and info["val_records"] > 0
+    tr_keys = set(dataset.dedup_keys(tr.records).tolist())
+    assert len(tr_keys) == len(tr.records)  # no duplicates left in training
