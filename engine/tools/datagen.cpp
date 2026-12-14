@@ -76,7 +76,7 @@ std::string trim(const std::string &s) {
 
 struct Counts {
     uint64_t games = 0, plies = 0, kept = 0;
-    uint64_t skipEarly = 0, skipCheck = 0, skipNotQuiet = 0, skipScore = 0;
+    uint64_t skipEarly = 0, skipCheck = 0, skipNotQuiet = 0, skipMate = 0, skipScore = 0;
     uint64_t whiteWins = 0, draws = 0, blackWins = 0;
     uint64_t adjudicatedWin = 0, adjudicatedDraw = 0, openingRetries = 0;
     uint64_t nodes = 0;
@@ -155,7 +155,8 @@ void playGame(Rng &rng, const Settings &set, Search::TranspositionTable &tt, Sea
         if (ply < keepFrom) c.skipEarly++;
         else if (inCheck) c.skipCheck++;
         else if (r.bestMove.isCapture() || r.bestMove.isPromotion()) c.skipNotQuiet++;
-        else if (std::abs(r.score) > kMaxScore || isMateScore(r.score)) c.skipScore++;
+        else if (isMateScore(r.score)) c.skipMate++;
+        else if (std::abs(r.score) > kMaxScore) c.skipScore++;
         else kept.push_back(Packed::encode(board, white, Packed::DRAW));
 
         // Adjudication, from White's point of view.
@@ -255,7 +256,7 @@ int cmdGen(int argc, char **argv) {
          << ", \"book\": " << (set.book.empty() ? "false" : "true") << ", \"plies\": " << c.plies
          << ", \"positions\": " << c.kept << ", \"skipped_early\": " << c.skipEarly
          << ", \"skipped_check\": " << c.skipCheck << ", \"skipped_not_quiet\": " << c.skipNotQuiet
-         << ", \"skipped_score\": " << c.skipScore << ", \"white_wins\": " << c.whiteWins
+         << ", \"skipped_mate\": " << c.skipMate << ", \"skipped_score\": " << c.skipScore << ", \"white_wins\": " << c.whiteWins
          << ", \"draws\": " << c.draws << ", \"black_wins\": " << c.blackWins
          << ", \"adjudicated_wins\": " << c.adjudicatedWin << ", \"adjudicated_draws\": " << c.adjudicatedDraw
          << ", \"opening_retries\": " << c.openingRetries << ", \"nodes\": " << c.nodes << "}";

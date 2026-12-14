@@ -117,7 +117,16 @@ class Progress:
         return done
 
     def in_progress(self) -> int:
-        return sum(p.stat().st_size // RECORD_BYTES for p in self.d.glob("shard_*.bin.tmp"))
+        # The size through an open handle: Windows' directory entry (what
+        # stat() reads) lags while datagen still has the file open.
+        n = 0
+        for p in self.d.glob("shard_*.bin.tmp"):
+            try:
+                with open(p, "rb") as f:
+                    n += os.fstat(f.fileno()).st_size // RECORD_BYTES
+            except OSError:
+                pass  # renamed or removed meanwhile
+        return n
 
 
 class Monitor:
@@ -312,25 +321,9 @@ def supervise(d: Path) -> None:
                 state = "done"
                 break
 
-            if now - perf_at >= PERF_EVERY_S:
-                perf, perf_at = processor_performance(), now
-            total = psutil.cpu_percent(None)
-            other = max(0.0, total - ours_cpu())
-            reason = monitor.step(now, on_battery(), other, positions,
-                                  perf if workers and not paused_for else None,
-                                  full=len(workers) == threads)
-
-            if reason and not paused_for:
-                for p in workers.values():
-                    p.suspend()
-                say(f"paused: {reason}")
-            elif not reason and paused_for:
-                for p in workers.values():
-                    p.resume()
-                say("resumed")
-            paused_for = reason
-
-            # New shards while there is room and the target isn't covered.
+            # New shards while there is room and the target isn't covered
+            # (before the rules, so a shard ending isn't seen as a worker
+            # short: that reset the rate every few minutes in the pilot).
             per_shard = (sum(done.values()) / len(done)) if done else cfg["games_per_shard"] * 60
             if not paused_for:
                 i = 0
@@ -343,6 +336,24 @@ def supervise(d: Path) -> None:
                     workers[i] = start_worker(d, cfg, i)
                     workers[i].cpu_percent(None)
                     say(f"shard {i} started (seed {cfg['seed'] * 1_000_000 + i})")
+
+            if now - perf_at >= PERF_EVERY_S:
+                perf, perf_at = processor_performance(), now
+            total = psutil.cpu_percent(None)
+            other = max(0.0, total - ours_cpu())
+            reason = monitor.step(now, on_battery(), other, positions,
+                                  perf if workers and not paused_for else None,
+                                  full=len(workers) == threads)
+
+            if reason and not paused_for:  # new workers included
+                for p in workers.values():
+                    p.suspend()
+                say(f"paused: {reason}")
+            elif not reason and paused_for:
+                for p in workers.values():
+                    p.resume()
+                say("resumed")
+            paused_for = reason
 
             run_now = bool(workers) and not paused_for
             if run_now != awake:
