@@ -40,6 +40,7 @@ add_library(engine_core
     src/see.cpp
     src/uci.cpp
     src/bench.cpp
+    src/packed.cpp
 )
 target_include_directories(engine_core PUBLIC src)
 target_link_libraries(engine_core PUBLIC Threads::Threads)
@@ -147,6 +148,7 @@ add_executable(unit_tests
     tests/legalmoves_test.cpp
     tests/san_test.cpp
     tests/fromsan_test.cpp
+    tests/packed_test.cpp
 )
 target_link_libraries(unit_tests PRIVATE engine_core GTest::gtest_main)
 
@@ -178,3 +180,8 @@ gtest_discover_tests(perft_slow_tests PROPERTIES LABELS "slow" TIMEOUT 300)
 # once, so the tuner (tools/texel/) never calls the engine again.
 add_executable(texel_extract tools/texel_extract.cpp)
 target_link_libraries(texel_extract PRIVATE engine_core)
+
+# NNUE training data (Phase 4, DESIGN.md): self-play shards of 32-byte
+# records (src/packed.h), run by tools/nnue/datagen.py.
+add_executable(datagen tools/datagen.cpp)
+target_link_libraries(datagen PRIVATE engine_core)
