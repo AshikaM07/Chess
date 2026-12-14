@@ -259,6 +259,9 @@ struct SearchContext {
     std::atomic<bool> *stop = nullptr;
     Clock::time_point start;
     int budgetMs = 0;
+    // Abort once this many nodes are searched (checked every 1024 nodes,
+    // with the time); 0 = no limit. Only searchNodes() sets it (datagen).
+    uint64_t nodeLimit = 0;
     TranspositionTable *tt = nullptr;  // nullptr: search without one
     // Off only in tests that need the old leaf behavior (static eval).
     bool quiescence = true;
@@ -389,7 +392,8 @@ void orderMoves(const BitBoard &board, const SearchContext &ctx, int ply,
 // No TT here at all -- DESIGN.md explains why.
 int quiescence(BitBoard &board, int ply, int alpha, int beta, SearchContext &ctx) {
     if ((++g_nodeCount & 0x3FF) == 0 &&
-        (ctx.stop->load(std::memory_order_relaxed) || timeUp(ctx.start, ctx.budgetMs))) {
+        (ctx.stop->load(std::memory_order_relaxed) || timeUp(ctx.start, ctx.budgetMs) ||
+         (ctx.nodeLimit && g_nodeCount >= ctx.nodeLimit))) {
         ctx.stop->store(true, std::memory_order_relaxed);
         return 0;
     }
@@ -490,7 +494,8 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
     if (depth == 0 && ctx.quiescence) return quiescence(board, ply, alpha, beta, ctx);
 
     if ((++g_nodeCount & 0x3FF) == 0 &&
-        (ctx.stop->load(std::memory_order_relaxed) || timeUp(ctx.start, ctx.budgetMs))) {
+        (ctx.stop->load(std::memory_order_relaxed) || timeUp(ctx.start, ctx.budgetMs) ||
+         (ctx.nodeLimit && g_nodeCount >= ctx.nodeLimit))) {
         ctx.stop->store(true, std::memory_order_relaxed);
         return 0;
     }
@@ -1011,6 +1016,43 @@ SearchResult iterativeDeepening(BitBoard board, int depth, TranspositionTable *t
     result.qnodes = ctx.qnodes;
     result.stats = ctx.stats;
     result.ttStats = ttStatsSince(tt, ttBefore);
+    result.hasMove = !bestPv.empty();
+    if (result.hasMove) result.bestMove = bestPv.front();
+    return result;
+}
+
+SearchResult searchNodes(BitBoard board, uint64_t softNodes, uint64_t hardNodes,
+                         TranspositionTable &tt, History &history) {
+    g_nodeCount = 0;
+    std::atomic<bool> stop{false};
+    SearchContext ctx;
+    ctx.stop = &stop;
+    ctx.start = Clock::now();
+    ctx.nodeLimit = hardNodes;
+    ctx.tt = &tt;
+    history.age();  // as think() does before each move
+    ctx.history = &history;
+
+    SearchResult result;
+    std::vector<Move> bestPv;
+    int bestScore = 0;
+    for (int depth = 1; depth <= 64; depth++) {
+        std::vector<Move> pv;
+        ctx.prevPv = bestPv;
+        const int score = searchRoot(board, depth, bestScore, pv, ctx);
+        if (stop.load(std::memory_order_relaxed)) break;  // hard limit: keep the last full depth
+        bestPv = pv;
+        bestScore = score;
+        if (bestPv.empty() || g_nodeCount >= softNodes) break;
+    }
+    if (bestPv.empty()) {  // only if even depth 1 didn't finish, or no legal move
+        const std::vector<Move> moves = board.generateLegalMoves();
+        if (!moves.empty()) bestPv.push_back(moves.front());
+    }
+    result.score = bestScore;
+    result.nodes = g_nodeCount;
+    result.qnodes = ctx.qnodes;
+    result.stats = ctx.stats;
     result.hasMove = !bestPv.empty();
     if (result.hasMove) result.bestMove = bestPv.front();
     return result;

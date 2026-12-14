@@ -279,6 +279,15 @@ SearchResult alphaBeta(BitBoard board, int depth, const Move *rootOrdering = nul
                        TranspositionTable *tt = nullptr, bool quiescence = true,
                        bool seePruning = true, const Features &features = {});
 
+// A node-limited search (training data, tools/datagen.cpp): iterative
+// deepening that starts no new depth once softNodes are searched, and
+// aborts a depth at hardNodes (keeping the last complete depth). Uses and
+// keeps the caller's TT and history, as consecutive moves of a game do.
+// Single-threaded and deterministic: the same position, table and history
+// give the same result.
+SearchResult searchNodes(BitBoard board, uint64_t softNodes, uint64_t hardNodes,
+                         TranspositionTable &tt, History &history);
+
 // Iterative deepening from depth 1 to `depth` with no clock -- the same
 // search think() plays with (including move ordering carried from one
 // iteration to the next), minus time management. What `bench` measures,
