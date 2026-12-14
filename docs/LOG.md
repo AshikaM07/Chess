@@ -6127,3 +6127,37 @@ for the user's OK; nothing is deleted.
 same commit is on GitHub as `experiment/draw-detection-14c2`), and the
 Weeks 12–13 entry, missing until now, is written above.
 
+## 2026-12-14 — Phase 4 (NNUE) approved; design written first; two standing rules
+
+**Rules from the user:**
+- **No AI attribution anywhere:** no co-author or "generated with" lines in
+  commits, pull requests, tags, release notes or docs; every commit is the
+  owner's. Commits up to b502aab carry a co-author line; from here on none
+  do, and a local commit-msg hook refuses one. (`main` is protected against
+  force pushes, so the old messages stay unless the owner decides
+  otherwise.)
+- **AshikaM07/Ply-Chess-Engine is left exactly as it is:** no changes, no
+  archiving, no releases. This corrects the previous entry's plan to
+  archive it and to publish there. Releases for Ply are made in this repo
+  only, after the owner's OK, and the README's APK links now point to this
+  repo's releases (there is none yet, so the link has nothing to show until
+  the first one).
+
+**Phase 4 plan approved** with the user's decisions: data on the laptop only
+(Idle, 2 threads at most, plugged in, resumable shards, pauses on battery,
+on other apps' load and on throttling; started by the user), training on
+the RTX 4050 when the user says, a SIMD-only WASM build with a "browser too
+old" message, shipped nets in the repo, SPRT at 10+0.1 [0, 5] with a
+3,000-game cap, a 1+0.01 phone-speed check after it, and the hand-written
+eval kept behind `Eval classic|nnue` with 289924 still checked.
+
+**What Windows exposes without administrator rights** (checked today):
+AC/battery, total CPU load, "% Processor Performance" (falls when the CPU
+throttles), our own speed, and the GPU's temperature (nvidia-smi). Not the
+CPU's temperature (MSAcpi_ThermalZoneTemperature: access denied), so the
+data run treats throttling as the heat signal.
+
+**DESIGN.md's Phase 4 section is written, with all predictions, before any
+code.** Next: Week 1's code skeleton is the data format and `datagen`
+(Weeks 2-3 tooling); the 100,000-position pilot waits for the user's OK.
+

@@ -130,7 +130,7 @@ Releases live in this repo's [Releases](https://github.com/AshikaM07/Chess/relea
 1. Check `main` is green and the bench is 289924 (or the new number, logged).
 2. Tag the commit and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 3. CI ([wasm.yml](../.github/workflows/wasm.yml)) builds everything for the tag, signs the APK and AAB with the key in the repo's secrets (only on `main` and `v*` tags, never for pull requests), and creates the GitHub Release with both attached.
-4. Check the release's APK: `apksigner verify --print-certs` must show the release key's certificate. Then point the README's download links at `releases/latest` if they don't already.
+4. Check the release's APK: `apksigner verify --print-certs` must show the release key's certificate. The README's download links point at `releases/latest`, so they pick it up.
 
 The screenshots in the README are in `docs/images/`.
 

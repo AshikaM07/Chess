@@ -3244,3 +3244,264 @@ Not planned yet; each needs the user's decision before any design work.
     - full strength or the strength you're playing;
     - clock games;
     - an opt-in switch, or a separate Hint button.
+
+# Phase 4: NNUE evaluation
+
+Written before any code (2026-12-14), from the plan the user approved with
+these decisions: data generated on the laptop only (Idle, at most 2
+threads, plugged in, resumable, started by the user); training on the
+laptop's RTX 4050 only when the user says; a WASM build that requires SIMD,
+with a clear "browser too old" message; shipped nets in the repo; the
+hand-written eval kept behind an option. **Every SPRT or match, the full
+data run, every training run and every release waits for the user's OK.**
+
+## The network
+
+- **Inputs: 768 features** = 12 piece types × 64 squares, one per piece on
+  the board (at most 32 active). They are seen from **two perspectives**:
+  White's as the board stands, Black's with the board mirrored top to
+  bottom (square ^ 56) and the colours swapped, so each side sees itself
+  as "us" moving up the board.
+- **768 → 256, shared:** one weight matrix W1 (768 × 256) and bias b1 for
+  both perspectives. Its output for a perspective is that side's
+  **accumulator** A = b1 + Σ W1[f] over the active features f.
+- **Concatenate:** the side to move's accumulator, then the other side's:
+  512 values. **Clipped ReLU:** clamp each to [0, 1]. **Output:** one
+  value, w2 · (512) + b2, the score from the side to move's point of view.
+- **Size:** 768·256 + 256 + 512 + 1 = **197,377 parameters**.
+
+**Incremental updates: why it is fast enough for alpha-beta.** A is a sum
+of columns, so a move only adds and subtracts the columns of the features
+it changes, in both perspectives:
+
+| Move | Features changed (each perspective) |
+|---|---|
+| e2-e4 | 2: remove (White pawn, e2), add (White pawn, e4). From Black's mirrored view: remove (their pawn, "e7"), add (their pawn, "e5") |
+| exd5 | 3: remove (pawn, e4), add (pawn, d5), remove (Black pawn, d5) |
+| O-O | 4: king e1 → g1, rook h1 → f1 |
+| e.p.; promotion; promotion with capture | 3; 2; 3 |
+
+A tiny example with 4-wide columns: A = [10, -3, 7, 0]; e2-e4 removes
+W1[P,e2] = [1, 2, 0, -1] and adds W1[P,e4] = [3, 0, 1, 1]: A becomes
+[12, -5, 8, 2] with 8 additions instead of summing all ~30 columns again.
+At width 256 a quiet move costs 2 × 256 additions per perspective (about
+1,000 in all, 64 AVX2 instructions) against about 15,000 from scratch, and
+the output is 512 multiply-adds. Unmake restores the parent's accumulator
+from a stack (one per ply), it doesn't subtract.
+
+**King moves need no refresh with these inputs:** a king move is an
+ordinary 2-feature change. A full refresh is needed only when the inputs
+depend on the king's square (experiment 3, king buckets); that path is
+built then and tested against the incremental one.
+
+## Quantization (integer inference)
+
+| Tensor | Type | Scale |
+|---|---|---|
+| W1, b1, accumulator | int16 | QA = 255 |
+| Clipped ReLU output | int16 in [0, 255] | QA |
+| w2 | int16 | QB = 64 |
+| Output sum | int32, plus b2 at scale QA·QB | QA·QB |
+
+Centipawns = output × 400 / (QA·QB); 400 is the K of the training target
+(sigmoid(score / 400)), so the net's units are the search's. The export
+script checks the worst case of every accumulator lane (the 32 largest
+|W1| in each column plus |b1|, at scale) stays inside int16, and that
+512 · 255 · max|w2| stays inside int32; otherwise it refuses the net.
+
+## Four inference paths, identical results
+
+Scalar C++ is the reference; AVX2 (the laptop), WASM SIMD128 (the website)
+and NEON (Android) must give **exactly** the same integers. All four use
+integer arithmetic only and nothing can overflow (checked at export), so
+the order of additions can't change a result; the one rule is to use the
+same clamp and never a saturating add in one path and a wrapping add in
+another. Pair products go through `_mm256_madd_epi16`,
+`i32x4.dot_i16x8_s` and `vmlal_s16`: int16 × int16 summed in int32.
+
+**Tested in CI on every push:** each path against scalar, bit for bit, on
+the same 10,000 positions and at every node of a fixed search: AVX2 on
+`ubuntu-latest`, WASM SIMD in Node in the wasm job, NEON on GitHub's arm64
+Linux runner (`ubuntu-24.04-arm`, free for public repos). The Android
+emulator is x86_64 without AVX2 guaranteed, so Android x86_64 uses the
+scalar path (also checked there); phones use NEON.
+
+## The hand-written eval stays
+
+`setoption name Eval value classic|nnue`. Until NNUE passes its SPRT the
+default stays **classic** and the bench stays **289924**; when it passes,
+the default flips and the bench gets a new number, logged. From then on CI
+checks **both** numbers on native, WASM and Android (`bench 5` for the
+default, `bench 5 classic` for 289924).
+
+## The net in the builds
+
+- **Size: 197,377 values, about 386 KiB** (W1 and b1 int16, w2 int16).
+- **Shipped nets** are in the repo as `nets/ply-<sha8>.nnue` (sha8: the
+  first 8 hex digits of the file's SHA-256), embedded into every build by
+  CMake; experiment nets stay in `chess-data`. The engine's `id name` and
+  About show the net's sha8. Native builds also take `setoption name
+  EvalFile` to try a net without rebuilding.
+- **Website:** `ply.wasm` grows by the net. The service worker's versioned
+  cache already revalidates the engine, so offline and updates need no
+  change. Budgets: Play and Analysis transfer budgets raised by the
+  measured amount, nothing else.
+- **SIMD only on the website:** WASM SIMD needs Chrome 91+, Firefox 89+,
+  Safari 16.4+ (the site already needs SharedArrayBuffer, Safari 15.2+).
+  Before loading the engine the page checks `WebAssembly.validate` on a
+  tiny SIMD module; if it fails, Play and Analysis show "Your browser is
+  too old for Ply" with the versions above, instead of a broken page.
+  Tested with a forced failure.
+- **APK: assets considered, not chosen (for now).** The net once in
+  `assets/` saves one copy (about 0.39 MB in the universal APK; nothing in
+  the Play Store's per-device split), but adds a second load path (Kotlin
+  reads the asset, hands the bytes to the engine before its first eval)
+  that the other builds don't have, and the bench on the emulator would
+  test a different path from the native one. Embedded in each ABI's
+  library instead (native libraries are stored uncompressed: about +0.79
+  MB for two ABIs). Revisited in Week 6 with the measured APK size.
+
+## Training data (Weeks 2-3)
+
+**`datagen`** (C++, in the engine's tools): self-play, one game per thread,
+**5,000 nodes per move** (deterministic: a node-limited single-threaded
+search gives the same game from the same seed), TT cleared per game.
+- **Openings:** 8 random legal plies from the start, kept only if a short
+  search scores the result within ±200 cp; or the 500-position book.
+- **Recorded:** every position of the game with the search's score and,
+  at the end, the game's result.
+- **Filtered:** the first 16 plies, positions in check, positions whose
+  best move is a capture or a promotion (not quiet), |score| > 2000 and
+  mate scores. **Adjudication:** a win when |score| > 2500 for 4 moves in a
+  row; a draw after move 80 when |score| < 10 for 10 moves; otherwise the
+  game's own rules (mate, stalemate, repetition, fifty moves, material).
+
+**Format: 32 bytes a position.**
+
+| Bytes | Field |
+|---|---|
+| 8 | occupancy bitboard |
+| 16 | 4-bit piece codes, in square order of the occupied squares |
+| 1 | side to move (bit 0), castling rights (bits 1-4) |
+| 1 | en passant file + 1, or 0 |
+| 2 | score, int16, centipawns, **from White's point of view** |
+| 1 | result, **from White's point of view**: 2 White won, 1 draw, 0 Black won |
+| 1 | halfmove clock |
+| 2 | fullmove number |
+
+**Point of view: White, for both the score and the result,** converted
+from the search's side-to-move score when written. The trainer converts
+both to the side to move. Tests: a round trip (position → record → FEN,
+on 10,000 positions) and a **sign test**: positions where one side is a
+queen up, with White to move and with Black to move, must give a large
+positive score and a White win when White is the side ahead, and negative
+and a Black win when Black is, in the file and after the trainer's
+conversion.
+
+**Readers** in C++ and Python (numpy), each tested on the same files.
+
+**Running it on the laptop** (`tools/datagen.py start | stop | status`):
+- **Idle priority, at most 2 threads, never more.**
+- **Shards:** each shard is a fixed seed range (for example 2,000 games),
+  written to a temporary file and renamed when complete, so stopping at
+  any moment loses at most the shards in progress, and `start` continues
+  from the first missing one.
+- **Starts only when the user runs it.** It pauses (stops its threads
+  after the current game) and resumes by itself when:
+  - the laptop goes **on battery** (Win32_Battery);
+  - **other apps** use more than 30% of the CPU for a minute (total load
+    minus our own processes);
+  - the CPU **throttles:** our own positions per second fall below 80% of
+    the run's own sustained level for 3 minutes, or Windows' "% Processor
+    Performance" falls below 50%;
+  - the CPU **temperature** can't be read without administrator rights
+    (MSAcpi_ThermalZoneTemperature: access denied, checked 2026-12-14), so
+    throttling stands in for it. Reading the real temperature would need
+    LibreHardwareMonitor (administrator, a driver): only if the user wants
+    it.
+- **Status:** positions done of the target, positions per hour over the
+  last 10 minutes, ETA, state (running, paused and why, stopped), shards
+  done.
+- **Pilot first: 100,000 positions** (about 10 minutes at 2 threads) to
+  check the pipeline, the filters, the format and the speed.
+- **Then 15M positions in nightly chunks.**
+
+**Validation split by game,** and identical positions (by hash) removed
+across the split. (The Texel tuning had to split by opening because its
+games reused a 500-opening book; random openings make games distinct.)
+
+## Training (Weeks 4-5)
+
+PyTorch on the RTX 4050 (6 GB), **only when the user says, laptop plugged
+in**, with the GPU's temperature, power and load logged every 30 s
+(nvidia-smi).
+- **Loader:** the binary format decoded once into sparse feature indices,
+  kept on the GPU (15M positions: about 1-2 GB); one CPU core.
+- **Target:** λ · result + (1 − λ) · sigmoid(score / 400), from the side to
+  move's point of view; **λ ∈ {0, 0.1, 0.25, 0.5}.**
+- **Loss:** MSE between sigmoid(output) and the target. Adam, learning-rate
+  decay, bf16 mixed precision, weights clipped to the quantizable range.
+- **Reproducible:** pinned `requirements.txt` (torch, numpy), recorded
+  seeds, and every net saved in `chess-data` with its settings, data
+  shards, loss curves and git commit.
+- **Choosing λ:** by a short fixed-node match between nets, not by loss
+  (the losses of different λ aren't comparable); asked first, like every
+  match.
+
+## Inference in C++ (Weeks 6-7)
+
+- **Export:** float → int16 as above, the scales in the file's header with
+  a version and the sha8.
+- **Accumulator stack** on make/unmake; null moves copy.
+- **Tests:**
+  - C++ = PyTorch within the quantization error on 10,000 positions
+    (prediction below);
+  - every SIMD path = scalar exactly (above);
+  - incremental = from scratch at every node of a fixed search;
+  - bench: a new number for NNUE, the same on native, WASM and Android;
+    289924 for classic, unchanged.
+
+## Measuring (Week 8)
+
+- **SPRT:** NNUE vs classic, 10+0.1, bounds [0, 5], **cap 3,000 games:
+  undecided means not merged.** On the laptop with sprt.sh's guards.
+  Asked first.
+- **Speed:** nodes per second, both evals, on the laptop (native), the
+  website (Chrome) and the user's phone (the app and Chrome), on /bench/.
+- **Phone-speed check (not a merge gate):** after the SPRT, about 1,000
+  games at 1+0.01, to see whether NNUE still helps at speeds like a
+  phone's. Logged. Asked first.
+
+## Experiments (Weeks 9-10)
+
+One change each, each SPRT-tested at the same settings and logged whatever
+the result: (1) hidden size 128 / 256 / 512; (2) data generated by the
+NNUE engine itself; (3) king-bucketed inputs (refresh on a bucket change).
+
+## Predictions
+
+| What | Prediction |
+|---|---|
+| Pilot | 100,000 positions in 8-15 min at 2 threads; 55-70% of recorded positions kept by the filters |
+| Full data | 15M positions = about 230,000 games ≈ 30 thread-hours (25-40); at 2 threads, Idle, sustained speed: **18-22 h of running ≈ 3 nights of 6-7 h** (4 if the laptop is in use or throttles) |
+| Data size | 15M × 32 B = 480 MB |
+| Training | 25-40 min a run (about 100 epochs); the λ sweep ≈ 2 h; GPU under 80 °C |
+| Best λ | 0.1-0.25 |
+| C++ vs PyTorch | mean |difference| ≤ 3 cp, max ≤ 15 cp on 10,000 positions |
+| SIMD = scalar | exact on the first try on AVX2 and NEON: 70%; WASM 70% (the likeliest bug: lane order in the dot product) |
+| Speed, laptop (today 1.74-1.86M nodes/s) | scalar −45 to −60%; AVX2 −15 to −35% |
+| Speed, website and phone | −25 to −45% |
+| Net file | 386 KiB raw; 250-320 KB with Brotli; hidden 512 ≈ 770 KiB |
+| Website | ply.wasm +250-320 KB on the wire; engine ready at 4× slowdown +100-250 ms (the 2.0 s budget holds) |
+| APK | +0.79 MB (two ABIs), about 3.75 MB |
+| First net vs classic, 10+0.1 | H1 within the 3,000-game cap: 70%; median +100 Elo (−50 to +250) |
+| Phone-speed check, 1+0.01 | NNUE still ahead: 65%; smaller margin than at 10+0.1 |
+| Experiments | hidden 512 ≥ 256: 55% at 10+0.1 (slower); NNUE-generated data helps: 65%; king buckets help: 50% (more data needed) |
+
+## Phase 4 is done when
+
+- NNUE beats the hand-written eval by a confirmed margin (SPRT H1);
+- C++ = PyTorch on 10,000 positions (within the stated error);
+- all three SIMD paths = scalar exactly;
+- the three experiments are logged, failures included;
+- the user can explain incremental updates and quantization from memory.

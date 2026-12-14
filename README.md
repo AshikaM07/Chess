@@ -4,7 +4,7 @@
 
 **Play it:** [ply-chess-engine.vercel.app](https://ply-chess-engine.vercel.app). It works offline once installed, and nothing leaves your device.
 
-**Android:** [download the APK](https://github.com/AshikaM07/ply-chess-engine/releases/latest) from the latest release.
+**Android:** [download the APK](https://github.com/AshikaM07/Chess/releases/latest) from the latest release.
 
 <p>
   <img src="docs/images/desktop-play.png" alt="Ply on a desktop: the board, Ply's view (score, best line, depth graph) and the move list" width="640">
@@ -92,7 +92,7 @@ Each technique has a "why" entry in [docs/DESIGN.md](docs/DESIGN.md) and its mea
 | | |
 |---|---|
 | **Website** | [ply-chess-engine.vercel.app](https://ply-chess-engine.vercel.app): plays in a modern browser on a phone or computer; install it from the browser's menu to play offline. |
-| **Android** | [The APK from the latest release](https://github.com/AshikaM07/ply-chess-engine/releases/latest), for Android 8.0 or newer. |
+| **Android** | [The APK from the latest release](https://github.com/AshikaM07/Chess/releases/latest), for Android 8.0 or newer. |
 
 **Installing the APK:** open it on the phone, and allow your browser or file manager to install apps when Android asks. Play Protect may not recognise the app, as it isn't from the Play Store yet: choose **More details → Install anyway**. A new version installs over the old one and keeps your saved games.
 
