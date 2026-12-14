@@ -66,7 +66,7 @@ export default function EngineStatus({ state, detail }: { state: "loading" | "er
                     </button>
                 </div>
                 <p className={styles.help}>
-                    Still stuck? Update your browser, or <a href="https://github.com/AshikaM07/ply-chess-engine/issues">report it on GitHub</a>.
+                    Still stuck? Update your browser, or <a href="https://github.com/AshikaM07/Chess/issues">report it on GitHub</a>.
                 </p>
             </div>
         </div>

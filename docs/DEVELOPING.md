@@ -123,14 +123,20 @@ The app is in `android/`: the website's Android build in a WebView, with the eng
 | [ci.yml](../.github/workflows/ci.yml) | Builds `Debug` and `Release` on Ubuntu and runs the fast test tier, on every push and pull request. |
 | [wasm.yml](../.github/workflows/wasm.yml) | Builds the engine to WebAssembly and checks its bench; builds and tests the website (Vitest, Playwright in Chromium and WebKit, axe, Lighthouse budgets); builds the Android app and tests it on an Android 14 emulator; deploys the website and checks the live site. |
 
-## Publishing a release
+## Making a release
 
-The public page is a separate repo, [AshikaM07/Ply-Chess-Engine](https://github.com/AshikaM07/Ply-Chess-Engine): README, licence, screenshots and APK releases, no code and no CI. It changes only through this step, **each time with the owner's approval**:
+Releases live in this repo's [Releases](https://github.com/AshikaM07/Chess/releases), **each one only with the owner's approval**:
 
-1. Pick a green CI run on `main` and download its `ply-android-release` artifact.
-2. Check the APK's signature (`apksigner verify --print-certs`): it must be the release key's certificate.
-3. Copy into the public repo: `docs/public/README.md` → `README.md`, `docs/public/images/` → `images/`, and the root `LICENSE`. [docs/public/README.md](public/README.md) is the only copy of the public README; edit it here, never in the public repo.
-4. Commit there as one commit by the owner with the GitHub noreply address, with no co-author line, and push.
-5. Create a release (`vX.Y.Z`) with the APK attached, short install notes and the APK's SHA-256.
+1. Check `main` is green and the bench is 289924 (or the new number, logged).
+2. Tag the commit and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. CI ([wasm.yml](../.github/workflows/wasm.yml)) builds everything for the tag, signs the APK and AAB with the key in the repo's secrets (only on `main` and `v*` tags, never for pull requests), and creates the GitHub Release with both attached.
+4. Check the release's APK: `apksigner verify --print-certs` must show the release key's certificate. Then point the README's download links at `releases/latest` if they don't already.
 
-The public repo has no secrets: signing and deploying happen only here.
+The screenshots in the README are in `docs/images/`.
+
+## Repository safety (the repo is public)
+
+- Pull requests from outside contributors need the owner's approval before any workflow runs, and get no secrets: signing and the Vercel deploy run only on pushes to `main` (and `v*` tags for signing).
+- No workflow uses `pull_request_target`; workflows default to read-only permissions.
+- GitHub secret scanning and push protection are on; `main` can't be force-pushed or deleted (admins included).
+- The local pre-commit hook refuses the bot's config, signing keys, password files and Lichess tokens, and runs gitleaks over every commit's staged changes.
