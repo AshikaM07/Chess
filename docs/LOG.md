@@ -6161,3 +6161,47 @@ data run treats throttling as the heat signal.
 code.** Next: Week 1's code skeleton is the data format and `datagen`
 (Weeks 2-3 tooling); the 100,000-position pilot waits for the user's OK.
 
+## 2026-12-14 — Phase 4 data tooling: the record, readers, `datagen` and the runner
+
+**Built:** the 32-byte record (`engine/src/packed.h/.cpp`, score and result
+from White's point of view), its numpy reader (`tools/nnue/packed.py`),
+`Search::searchNodes` (a node-limited search; the time search is
+unchanged, bench still 289924), the `datagen` tool (self-play shards, plus
+`encode`, `decode` and `label` for the tests) and the runner
+(`tools/nnue/datagen.py start | stop | status`).
+
+**Tests:** 7 C++ (round trip of 10,000 random-playout positions and special
+FENs, point of view, the sign test with real searches, the node limit) and
+18 Python (C++-written records read identically, a real shard decoded the
+same by both languages, determinism, the sign test after
+`to_side_to_move`, and the pause rules on made-up samples). The Python
+tests run in CI after the engine's.
+
+**Two test expectations were wrong, not the code:** the encoder clamps the
+score to ±32767 and the fullmove number to 65535; the tests expected
+-32768 and a wrap-around. Fixed in the tests; the clamps are now in the
+header's comment. **One real bug** in the runner's pause rules, caught by
+its tests: `since or now` treated a start time of 0 as unset (harmless with
+wall-clock time, wrong all the same).
+
+**The speed prediction was wrong.** Smoke shards (2-4 games, one thread,
+Idle, about 10 s each): with the hard node limit at 8 × 5,000 a move took
+about 14,900 nodes (the iteration after the 5,000 mark costs 3-5 × the
+last) and gave 14 kept positions/s; at 2 × about 23/s; at 1 ×, now the
+default, about 38/s. Even so, the design's 30 thread-hours for 15M assumed
+139/s per thread: 3.6 × too fast, never checked against Ply's real speed.
+At about 77/s on 2 threads the pilot is about 22 minutes and 15M is about
+55 hours, 8-9 nights of 6-7 h instead of 3. **The owner decides** whether
+to keep 15M, lower the nodes or take fewer positions; the pilot gives the
+real number first.
+
+**Runner smoke test** (scratch directory, 300 nodes a move, 2-4 games a
+shard): start → status → done; start → stop mid-run → start again, which
+kept the complete shards and continued from the first missing one; 3,076
+records read back, results 1207 / 890 / 979 (White / draw / Black). Pausing
+on battery and on load is tested only through the rules (the pilot will
+show it for real).
+
+**Not run:** the 100,000-position pilot; it waits for the owner's OK, with
+the laptop plugged in.
+

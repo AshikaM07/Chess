@@ -3400,7 +3400,23 @@ conversion.
 
 **Readers** in C++ and Python (numpy), each tested on the same files.
 
-**Running it on the laptop** (`tools/datagen.py start | stop | status`):
+*As built:* `engine/src/packed.h` and `tools/nnue/packed.py`. The score is
+clamped to ±32767 (not -32768), so negating it can't overflow; the halfmove
+clock is capped at 255 and the fullmove number at 65535. Tests:
+`engine/tests/packed_test.cpp` (10,000 random-playout positions and special
+FENs round-trip; the sign test on searched positions) and
+`tools/nnue/test_packed.py` (records written by C++ read identically in
+Python, a real shard decoded the same by both, `datagen gen` deterministic,
+the sign test through `to_side_to_move`), run in CI.
+
+*Node limit, as built:* `Search::searchNodes` stops at the end of the first
+iteration past 5,000 nodes, or mid-iteration at the hard limit. With a hard
+limit of 8 × 5,000 a move averaged about 14,900 nodes (the next iteration
+costs 3-5 × the last); with 2 × about 8,800; with the hard limit **at
+5,000 (the default)** about 5,100, which is what "5,000 nodes per move"
+means. The score is always the last complete iteration's.
+
+**Running it on the laptop** (`tools/nnue/datagen.py start | stop | status`):
 - **Idle priority, at most 2 threads, never more.**
 - **Shards:** each shard is a fixed seed range (for example 2,000 games),
   written to a temporary file and renamed when complete, so stopping at
@@ -3424,6 +3440,12 @@ conversion.
   done.
 - **Pilot first: 100,000 positions** (about 10 minutes at 2 threads) to
   check the pipeline, the filters, the format and the speed.
+- *As built:* shards of 250 games (about 20,000 positions); a pause
+  suspends the worker processes (no CPU used, the game in progress is
+  kept) instead of waiting for the game to end; the run directory holds a
+  copy of the `datagen` binary with its sha256 and the engine commit, and
+  `start` refuses to continue a run whose binary changed; the laptop is
+  kept from sleeping only while workers run.
 - **Then 15M positions in nightly chunks.**
 
 **Validation split by game,** and identical positions (by hash) removed
@@ -3483,6 +3505,7 @@ NNUE engine itself; (3) king-bucketed inputs (refresh on a bucket change).
 | What | Prediction |
 |---|---|
 | Pilot | 100,000 positions in 8-15 min at 2 threads; 55-70% of recorded positions kept by the filters |
+| *Measured before the pilot (2026-12-14, 4-game shards, one thread, Idle)* | *about 38 kept positions/s per thread at 5,000 nodes (about 300k nodes/s), 56-65% kept: the pilot ≈ 22 min at 2 threads, the 15M ≈ 55 h ≈ 8-9 nights of 6-7 h. The 30 thread-hours assumed about 139 positions/s per thread, 3.6 × too fast: the estimate wasn't checked against Ply's real speed (bench: 256k nodes/s). Wrong; the pilot measures it properly.* |
 | Full data | 15M positions = about 230,000 games ≈ 30 thread-hours (25-40); at 2 threads, Idle, sustained speed: **18-22 h of running ≈ 3 nights of 6-7 h** (4 if the laptop is in use or throttles) |
 | Data size | 15M × 32 B = 480 MB |
 | Training | 25-40 min a run (about 100 epochs); the λ sweep ≈ 2 h; GPU under 80 °C |
