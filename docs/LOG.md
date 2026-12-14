@@ -6205,3 +6205,43 @@ show it for real).
 **Not run:** the 100,000-position pilot; it waits for the owner's OK, with
 the laptop plugged in.
 
+## 2026-12-14 — The 100,000-position pilot
+
+Started with the owner's OK, laptop plugged in: `datagen.py start --run
+pilot --positions 100000` (2 workers, Idle, 5,000 nodes a move, engine
+c62eec7). **Done in 16 minutes:** 103,415 positions in 5 shards of 250
+games, no pauses (other apps 10-26% of the CPU, "% Processor Performance"
+70-151%, never below the 50% floor).
+
+**Speed:** 63 kept positions/s per thread on average, from 51/s (the first
+two shards) to 79/s (the last, alone); 414k-634k nodes/s per worker. The
+smoke shards' 38/s (measured after the node-limit fix, on 4 games) was too
+low. Likely cause of the spread, not checked: Windows puts Idle work on the
+CPU's efficiency cores some of the time.
+
+**Kept:** 63.8% of the 162,080 searched positions (prediction: 55-70%).
+Dropped: opening plies 6.2%, in check 10.3%, capture or promotion best
+move 16.7%, |score| > 2000 or mate 3.0% (counted together in the pilot;
+separate from now on). Games: 129 plies after the 8 random ones (69 moves
+in all), 83 kept positions a game; results 468 / 355 / 427 (White / draw /
+Black), 266 adjudicated wins, 4 adjudicated draws; 259 random openings
+rejected by the ±200 window.
+
+**Sanity:** scores average +11 for White (std 520), every |score| ≤ 1999;
+the results follow the scores (above +500: 80% White wins, 0.2% Black
+wins; within ±50: 24 / 52 / 25); 49.8% Black to move; 3% duplicate
+positions. Decoded samples look like real positions. One detail: the en
+passant square is recorded after every double push, capture possible or
+not (as the engine's FEN does); harmless for the net, but duplicate
+removal should ignore that byte.
+
+**Two runner bugs, found from the pilot's minute-by-minute status, fixed:**
+the live count read the in-progress files' sizes from the directory,
+which Windows updates late while the file is open (fixed: the size through
+an open handle), and a finishing shard made the rules see one worker for
+a moment, which reset the rate every few minutes. So the 10-minute rate
+and ETA never showed, and the throttling rule never armed (fixed: new
+shards start before the rules run). Neither changed the data.
+
+**Next:** the owner's decision on the full run's size.
+

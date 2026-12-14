@@ -3506,6 +3506,7 @@ NNUE engine itself; (3) king-bucketed inputs (refresh on a bucket change).
 |---|---|
 | Pilot | 100,000 positions in 8-15 min at 2 threads; 55-70% of recorded positions kept by the filters |
 | *Measured before the pilot (2026-12-14, 4-game shards, one thread, Idle)* | *about 38 kept positions/s per thread at 5,000 nodes (about 300k nodes/s), 56-65% kept: the pilot ≈ 22 min at 2 threads, the 15M ≈ 55 h ≈ 8-9 nights of 6-7 h. The 30 thread-hours assumed about 139 positions/s per thread, 3.6 × too fast: the estimate wasn't checked against Ply's real speed (bench: 256k nodes/s). Wrong; the pilot measures it properly.* |
+| *Pilot, measured (2026-12-14): 103,415 positions, 1,250 games, 16 min* | *63 kept positions/s per thread on average (51-79 by shard; the smoke shards' 38/s was a 4-game sample at a lower node rate), 5,113 nodes a move, 63.8% of searched positions kept; no pauses. The 15M ≈ 35 h at 2 threads (29-41 h), 5-6 nights of 6-7 h.* |
 | Full data | 15M positions = about 230,000 games ≈ 30 thread-hours (25-40); at 2 threads, Idle, sustained speed: **18-22 h of running ≈ 3 nights of 6-7 h** (4 if the laptop is in use or throttles) |
 | Data size | 15M × 32 B = 480 MB |
 | Training | 25-40 min a run (about 100 epochs); the λ sweep ≈ 2 h; GPU under 80 °C |
