@@ -3489,9 +3489,29 @@ in**, with the GPU's temperature, power and load logged every 30 s
 - **Reproducible:** pinned `requirements.txt` (torch, numpy), recorded
   seeds, and every net saved in `chess-data` with its settings, data
   shards, loss curves and git commit.
-- **Choosing λ:** by a short fixed-node match between nets, not by loss
-  (the losses of different λ aren't comparable); asked first, like every
-  match.
+- **Choosing λ:** ~~by a short fixed-node match between nets, not by
+  loss~~. **Replaced 2026-12-17 by the owner's rule, fixed before any
+  result of the 8M sweep (λ = 0, 0.1, 0.25, 0.5, same seed and split):**
+  1. **Primary:** the lowest validation loss on the **game-result target**
+     (each net's MSE between sigmoid(output) and the result from the side
+     to move's view, i.e. λ = 1 scoring), on the same validation positions
+     for every net. (Each net's own-λ loss isn't comparable across λ: each
+     is measured against a different target.)
+  2. **Noise:** a paired bootstrap over **games** (2,000 resamples of the
+     validation games, the same resample for both nets): if the 95%
+     interval of (loss of the second − loss of the first) contains 0, the
+     top two are within noise, and the one with **λ closer to 0.25** is
+     chosen. If both are equally far from 0.25 (0 and 0.5), the primary
+     order stands.
+  3. **Games:** records carry no game number, but a shard holds whole
+     games in order, so a new game starts where the fullmove number goes
+     down or the number of pieces goes up. The detected count is checked
+     against each validation shard's recorded number of games and
+     reported. A missed boundary only merges two games into one cluster,
+     which makes the interval wider, not narrower.
+  4. The table reports all three common targets anyway (λ = 0, 0.5, 1),
+     with each net's own loss, and the chosen net is proposed for the
+     SPRT, which starts only with the owner's OK.
 
 ## Inference in C++ (Weeks 6-7)
 
