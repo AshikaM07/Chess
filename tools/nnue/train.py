@@ -185,7 +185,7 @@ def main():
                 opt.step()
                 sched.step()
                 model.clamp_weights()
-                total += float(loss) * len(idx)
+                total += loss.item() * len(idx)
             model.eval()
             tl, vl = total / len(perm), evaluate_loss(model, val_t, a.lam, a.batch)
             w.writerow([epoch, f"{tl:.6f}", f"{vl:.6f}", f"{sched.get_last_lr()[0]:.3g}", f"{time.time() - t_train:.1f}"])

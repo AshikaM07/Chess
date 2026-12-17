@@ -6269,3 +6269,27 @@ bug. The trained pilot net will measure it.
 
 **Not run:** any training. The tiny pilot net waits for the owner's OK.
 
+## 2026-12-17 — The pilot net: the pipeline works end to end; C++ vs PyTorch misses its prediction
+
+With the owner's OK, plugged in: `train.py --data pilot --name pilot-tiny
+--epochs 20 --lam 0.1`. Data: 80,725 training / 19,584 validation
+positions after duplicates (83,023 / 20,392 before), validation = shard 4
+of 5. **2 seconds of training**, GPU 50 °C. Net `ply-9d54b347.nnue`, kept
+in chess-data only. Validation loss 0.0424 → 0.0149 (training 0.0114:
+over-fitting, expected from 80k positions). No match, no SPRT.
+
+**Checks on 10,000 validation positions** (`compare.py`):
+- C++ (AVX2) = the numpy integer reference, **exactly**.
+- **C++ vs PyTorch: mean 5.2 cp, p99 17.7, max 26.4. The prediction (mean ≤ 3,
+  max ≤ 15) failed.** The cause: rounding w2 at QB = 64 accounts for 4.8 cp of
+  the mean (W1 and b1 1.2, b2 nothing). The net's output weights are small
+  (|w2| ≤ 0.09), so each one is an integer between about −6 and 6. More
+  training won't shrink this: the error depends on how many lanes are
+  active (76% here), not on the size of w2. The same net at other QB:
+  128 → mean 4.6, max 16.9; **256 → mean 2.3, max 11.9**; 512 → 1.4, 7.8.
+  The worst-case output at 256 is 6.6e7, far inside int32. Proposed to the
+  owner: QB = 256. Not changed.
+- Sanity: the net's eval correlates 0.84 with the search scores; the start
+  position is +39; a missing queen is worth only about 200 cp (a weak net,
+  as expected from 80k positions); colour symmetry holds (199 = 199).
+
