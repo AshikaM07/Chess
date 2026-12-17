@@ -346,12 +346,10 @@ def supervise(d: Path) -> None:
                                   full=len(workers) == threads)
 
             if reason and not paused_for:  # new workers included
-                for p in workers.values():
-                    p.suspend()
+                signal_workers(workers, "suspend")
                 say(f"paused: {reason}")
             elif not reason and paused_for:
-                for p in workers.values():
-                    p.resume()
+                signal_workers(workers, "resume")
                 say("resumed")
             paused_for = reason
 
@@ -380,6 +378,10 @@ def supervise(d: Path) -> None:
             time.sleep(POLL_S)
     except SystemExit:
         pass
+    except BaseException as e:  # anything else: say so in the log and status
+        state = "crashed"
+        say(f"crashed: {e!r} (traceback in supervisor.err)")
+        raise
     finally:
         for p in workers.values():
             try:
@@ -401,6 +403,18 @@ def supervise(d: Path) -> None:
         write_json(d / "status.json", st)
         stop_flag.unlink(missing_ok=True)
         say(f"exit: {state}, {sum(done.values())} positions in {len(done)} shards")
+
+
+def signal_workers(workers: dict, action: str) -> None:
+    """Suspends or resumes every worker. One that has just exited (its
+    shard finished between the poll and now) is skipped: the next poll
+    collects it. (Before this, that race crashed the supervisor: the 8M
+    run, 2026-12-17.)"""
+    for p in workers.values():
+        try:
+            getattr(p, action)()
+        except psutil.NoSuchProcess:
+            pass
 
 
 def start_worker(d: Path, cfg: dict, i: int) -> psutil.Popen:

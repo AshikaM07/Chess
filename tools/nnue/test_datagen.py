@@ -1,5 +1,9 @@
 """The runner's pause rules (tools/nnue/datagen.py's Monitor), driven by
 made-up samples: no engine, no CPU."""
+import sys
+
+import psutil
+
 import datagen as dg
 
 
@@ -83,3 +87,16 @@ def test_eta_and_durations():
     assert dg.fmt_duration(3000) == "50m 00s"
     assert dg.fmt_duration(3 * 3600 + 120) == "3h 02m"
     assert dg.fmt_duration(None) == "unknown"
+
+
+def test_pausing_a_worker_that_just_exited_doesnt_crash():
+    p = psutil.Popen([sys.executable, "-c", "pass"])
+    p.wait(30)
+    live = psutil.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        dg.signal_workers({0: p, 1: live}, "suspend")
+        assert live.status() == psutil.STATUS_STOPPED
+        dg.signal_workers({0: p, 1: live}, "resume")
+        assert live.status() != psutil.STATUS_STOPPED
+    finally:
+        live.kill()

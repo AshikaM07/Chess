@@ -171,3 +171,21 @@ def test_split_by_shard_and_dedup_across(tmp_path):
     assert len(va.records) == 0 and info["val_records"] > 0
     tr_keys = set(dataset.dedup_keys(tr.records).tolist())
     assert len(tr_keys) == len(tr.records)  # no duplicates left in training
+
+
+@needs_build
+def test_cached_load_equals_a_fresh_one(tmp_path):
+    d = tmp_path / "run"
+    d.mkdir()
+    for i in range(3):
+        run(DATAGEN, "gen", "--out", d / f"shard_{i:05d}.bin", "--seed", 300 + i, "--games", 2, "--nodes", 200)
+    fresh = dataset.load_run(str(d), val_every=20)
+    first = dataset.load_run_cached(str(d), str(tmp_path / "cache"), val_every=20)
+    again = dataset.load_run_cached(str(d), str(tmp_path / "cache"), val_every=20)  # from the file
+    assert len(list((tmp_path / "cache").glob("*.npz"))) == 1
+    for got in (first, again):
+        assert got[2] == fresh[2]
+        for a, b in zip(got[:2], fresh[:2]):
+            assert np.array_equal(np.asarray(a.records).view(np.uint8), np.asarray(b.records).view(np.uint8))
+            for f in ("stm", "nstm", "score", "result"):
+                assert np.array_equal(getattr(a, f), getattr(b, f))

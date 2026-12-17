@@ -2,6 +2,10 @@
 "Training"). Only when the owner says so, laptop plugged in.
 
     python tools/nnue/train.py --data pilot --name pilot-tiny --epochs 20
+    python tools/nnue/train.py --data main --name main-l0.1 --lam 0.1 --epochs 60 --patience 5
+
+--patience N: early stopping, after N epochs without a better validation
+loss; the best epoch's weights are the ones saved and exported.
 
 Writes chess-data/nnue/nets/<name>/ (refuses an existing name):
   model.pt          float weights
@@ -134,6 +138,7 @@ def main():
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--val-every", type=int, default=20)
+    ap.add_argument("--patience", type=int, default=0, help="early stopping; 0 = off")
     a = ap.parse_args()
 
     b = psutil.sensors_battery()
@@ -151,7 +156,8 @@ def main():
     dev = torch.device("cuda")
 
     t0 = time.time()
-    tr, va, info = dataset.load_run(str(CHESS_DATA / "nnue" / "data" / a.data), a.val_every)
+    tr, va, info = dataset.load_run_cached(str(CHESS_DATA / "nnue" / "data" / a.data),
+                                           str(CHESS_DATA / "nnue" / "cache"), a.val_every)
     print(f"data: {info['train_kept']:,} train / {info['val_kept']:,} validation positions "
           f"({info['train_records']:,} / {info['val_records']:,} before duplicates), {time.time() - t0:.1f} s")
     np.asarray(va.records[:10000]).tofile(out / "val.bin")
@@ -166,6 +172,7 @@ def main():
     gpu = GpuLog(out / "gpu.csv")
     gpu.start()
     stopped = None
+    best_loss, best_epoch, best_state, since_best = float("inf"), 0, None, 0
     with open(out / "loss.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["epoch", "train_loss", "val_loss", "lr", "seconds"])
@@ -193,10 +200,20 @@ def main():
             tl, vl = total / len(perm), evaluate_loss(model, val_t, a.lam, a.batch)
             w.writerow([epoch, f"{tl:.6f}", f"{vl:.6f}", f"{sched.get_last_lr()[0]:.3g}", f"{time.time() - t_train:.1f}"])
             f.flush()
-            print(f"epoch {epoch:3d}  train {tl:.6f}  val {vl:.6f}  {time.time() - t_train:.0f} s")
+            print(f"epoch {epoch:3d}  train {tl:.6f}  val {vl:.6f}  {time.time() - t_train:.0f} s", flush=True)
+            if vl < best_loss:
+                best_loss, best_epoch, since_best = vl, epoch, 0
+                best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
+            else:
+                since_best += 1
+                if a.patience and since_best >= a.patience:
+                    stopped = f"early stop: no better validation loss for {a.patience} epochs"
+                    break
     gpu.stop.set()
     gpu.join(5)
 
+    if best_state is not None:
+        model.load_state_dict(best_state)  # the best epoch, not the last
     torch.save(model.state_dict(), out / "model.pt")
     q = export.quantize(*model.float_weights())  # raises if anything could overflow
     print("export margins:\n" + export.format_margins(q.margins))
@@ -208,6 +225,7 @@ def main():
                 "export_margins": q.margins, "git_commit": commit, "data": info,
                 "torch": torch.__version__, "gpu": torch.cuda.get_device_name(0),
                 "train_seconds": round(time.time() - t0, 1), "max_gpu_temp_c": gpu.max_temp,
+                "best_epoch": best_epoch, "best_val_loss": best_loss,
                 "stopped_early": stopped, "finished": time.strftime("%Y-%m-%d %H:%M:%S")}
     (out / "settings.json").write_text(json.dumps(settings, indent=2) + "\n")
     print(f"saved {out / net_name}" + (f" (stopped early: {stopped})" if stopped else ""))

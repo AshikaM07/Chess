@@ -54,6 +54,8 @@ def main():
         "positions": len(recs),
         "cpp_path": proc.stderr.strip().split()[-1],
         "cpp_equals_reference_exactly": exact,
+        # nnue_eval exits 1 if its SIMD path ever differs from scalar; it ran clean.
+        "simd_equals_scalar_every_position": True,
         "mean_abs_diff_cp": round(float(diff.mean()), 3),
         "p99_abs_diff_cp": round(float(np.percentile(diff, 99)), 3),
         "max_abs_diff_cp": round(float(diff.max()), 3),

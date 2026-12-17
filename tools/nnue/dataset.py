@@ -17,6 +17,7 @@ records -> feature indices, duplicates removed, split by game.
 from __future__ import annotations
 
 import glob
+import json
 import os
 from dataclasses import dataclass
 
@@ -44,20 +45,30 @@ def board_arrays(recs: np.ndarray):
     nib = np.empty((n, 32), np.int8)
     nib[:, 0::2] = recs["pieces"] & 0xF
     nib[:, 1::2] = recs["pieces"] >> 4
-    rank = np.cumsum(occ, axis=1) - 1
+    rank = np.cumsum(occ, axis=1, dtype=np.int8) - 1  # int8: at most 32 pieces
     piece = np.take_along_axis(nib, np.clip(rank, 0, 31), axis=1)
     return occ, np.where(occ, piece, 12).astype(np.int8)
 
 
+CHUNK = 500_000  # records at a time: bounds the memory of the (N, 64) arrays
+
+
 def features(recs: np.ndarray):
-    """(white's view, black's view, rank of each square among the pieces)
-    -> stm and nstm (N, 32) int16 indices."""
+    """stm and nstm (N, 32) int16 feature indices, padded with PAD."""
+    stm = np.empty((len(recs), 32), np.int16)
+    nstm = np.empty((len(recs), 32), np.int16)
+    for i in range(0, len(recs), CHUNK):
+        stm[i:i + CHUNK], nstm[i:i + CHUNK] = _features(recs[i:i + CHUNK])
+    return stm, nstm
+
+
+def _features(recs: np.ndarray):
     occ, piece = board_arrays(recs)
     n = len(recs)
     rows, sqs = np.nonzero(occ)
     p = piece[rows, sqs].astype(np.int32)
     colour, ptype = p // 6, p % 6
-    slot = (np.cumsum(occ, axis=1) - 1)[rows, sqs]
+    slot = (np.cumsum(occ, axis=1, dtype=np.int8) - 1)[rows, sqs]
     white_view = np.full((n, 32), PAD, np.int16)
     black_view = np.full((n, 32), PAD, np.int16)
     white_view[rows, slot] = (colour * 6 + ptype) * 64 + sqs
@@ -68,6 +79,8 @@ def features(recs: np.ndarray):
 
 def dedup_keys(recs: np.ndarray) -> np.ndarray:
     """Bytes 0-25 with the en passant byte zeroed when no capture is possible."""
+    if len(recs) > CHUNK:
+        return np.concatenate([dedup_keys(recs[i:i + CHUNK]) for i in range(0, len(recs), CHUNK)])
     raw = np.ascontiguousarray(recs).view(np.uint8).reshape(len(recs), packed.RECORD_BYTES)[:, :26].copy()
     ep = recs["ep"].astype(np.int32)
     has = ep > 0
@@ -104,6 +117,31 @@ def make_split(recs: np.ndarray) -> Split:
     stm, nstm = features(recs)
     score, result = packed.to_side_to_move(recs)
     return Split(recs, stm, nstm, score.astype(np.float32), result.astype(np.float32))
+
+
+def load_run_cached(run_dir: str, cache_dir: str, val_every: int = 20):
+    """load_run, saved once per (complete shards, val_every) in cache_dir, so
+    a sweep decodes the data once. The cache's name has the shard count."""
+    files = shard_files(run_dir)
+    name = f"{os.path.basename(os.path.normpath(run_dir))}-{len(files)}shards-val{val_every}.npz"
+    path = os.path.join(cache_dir, name)
+    if os.path.exists(path):
+        z = np.load(path, allow_pickle=False)
+        info = json.loads(str(z["info"]))
+        sp = [Split(z[f"{k}_records"].view(packed.RECORD).ravel(), z[f"{k}_stm"], z[f"{k}_nstm"],
+                    z[f"{k}_score"], z[f"{k}_result"]) for k in ("train", "val")]
+        return sp[0], sp[1], info
+    tr, va, info = load_run(run_dir, val_every)
+    os.makedirs(cache_dir, exist_ok=True)
+    arrays = {"info": np.array(json.dumps(info))}
+    for k, sp in (("train", tr), ("val", va)):
+        arrays.update({f"{k}_records": np.ascontiguousarray(sp.records).view(np.uint8),
+                       f"{k}_stm": sp.stm, f"{k}_nstm": sp.nstm,
+                       f"{k}_score": sp.score, f"{k}_result": sp.result})
+    tmp = path + ".tmp.npz"
+    np.savez(tmp, **arrays)
+    os.replace(tmp, path)
+    return tr, va, info
 
 
 def load_run(run_dir: str, val_every: int = 20):

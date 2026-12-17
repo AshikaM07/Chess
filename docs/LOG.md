@@ -6321,3 +6321,30 @@ output 1.5M of 2.1G, every weight well inside int16. **To re-check on the
 first real (8M) net:** this net is tiny and short-trained, and a trained
 net's activations (how many lanes are on) set the error.
 
+## 2026-12-17 — The 8M run crashed at 15.7% (a runner bug); fixed and restarted; the sweep is ready
+
+**The crash:** at 18:15 the runner paused (the rules fired) just as a
+worker finished its shard; suspending the exited process raised
+`NoSuchProcess`, which nothing caught, so the supervisor died with
+1,257,622 positions in 61 shards. A second bug: its status file still said
+"running" (`status` itself saw the supervisor was gone). **Fixed:** pausing
+and resuming skip a worker that has just exited (tested with a real
+exited process), and any unexpected error now sets the state to
+"crashed" in the log and the status. No data lost: the 61 shards were
+complete; the two in progress were redone. Restarted at 18:23 with the
+same run and settings.
+
+**The λ sweep, prepared while the data finishes** (the owner approved
+training the first real net): `sweep.py` trains λ = 0, 0.1, 0.25, 0.5
+(same seed, same split, duplicates removed), each with early stopping
+(patience 5, at most 60 epochs; the best epoch's weights are kept), then
+exports with margins, compares C++ with PyTorch, and runs `sanity.py`
+(material values, colour symmetry on 1,000 mirrored positions,
+correlation with the search scores). It waits on battery and lets the
+GPU cool below 60 °C between runs. The features of 8M positions are
+built in chunks (the laptop had 3.8 GB free) and cached once for all four
+runs. **Each own-λ validation loss is measured against a different
+target,** so the table also scores every net against the same targets
+(λ = 0, 0.5 and 1) on the same positions. Dry run on a scratch copy of the
+pilot (3 epochs each): all steps and the table work.
+
