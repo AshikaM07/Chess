@@ -6348,3 +6348,20 @@ target,** so the table also scores every net against the same targets
 (λ = 0, 0.5 and 1) on the same positions. Dry run on a scratch copy of the
 pilot (3 epochs each): all steps and the table work.
 
+## 2026-12-17 — The λ rule, fixed before the sweep's results
+
+The owner's rule, written into DESIGN.md ("Choosing λ") and pushed before
+the 8M data finished: the lowest validation loss on the game-result
+target, same positions for every net; if the top two are within noise (95%
+paired bootstrap over games contains 0), the one with λ closer to 0.25.
+It replaces the design's "choose by a short match".
+
+**Games in the records:** a new game is where the fullmove number goes down
+or the piece count goes up. On the 83 complete shards so far (pilot and
+8M run) it finds exactly the recorded number of games in 74 and one fewer
+in 9 (a missed boundary, or a game with no kept position): about 99.96%.
+A miss merges two games, which only widens the interval. Built into
+`sweep.py` with tests on made-up errors (a clear winner; a tie broken
+toward 0.25; equally far from 0.25 keeps the order) and a dry run on a
+scratch copy of the pilot.
+

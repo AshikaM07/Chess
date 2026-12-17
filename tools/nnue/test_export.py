@@ -189,3 +189,19 @@ def test_cached_load_equals_a_fresh_one(tmp_path):
             assert np.array_equal(np.asarray(a.records).view(np.uint8), np.asarray(b.records).view(np.uint8))
             for f in ("stm", "nstm", "score", "result"):
                 assert np.array_equal(getattr(a, f), getattr(b, f))
+
+
+@needs_build
+def test_game_ids_find_every_game(tmp_path):
+    files = []
+    for i, games in enumerate((7, 5)):
+        out = tmp_path / f"g{i}.bin"
+        run(DATAGEN, "gen", "--out", out, "--seed", 700 + i, "--games", games, "--nodes", 200)
+        files.append(out)
+    recs = np.concatenate([np.asarray(packed.read(f)) for f in files])
+    ids = dataset.game_ids(recs)
+    assert ids.max() + 1 == 12
+    assert (np.diff(ids) >= 0).all()
+    # Removing positions (duplicates) never splits a game.
+    keep = np.sort(np.random.default_rng(1).choice(len(recs), len(recs) // 2, replace=False))
+    assert dataset.game_ids(recs[keep]).max() + 1 <= 12

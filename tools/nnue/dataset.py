@@ -108,6 +108,20 @@ def first_unique(keys: np.ndarray, exclude: np.ndarray | None = None) -> np.ndar
     return idx
 
 
+def game_ids(recs: np.ndarray) -> np.ndarray:
+    """A game number for each record, for records in the order datagen wrote
+    them (whole games, one after another; some positions may be missing).
+    A new game starts where the fullmove number goes down or the number of
+    pieces goes up: neither happens within a game. A missed boundary merges
+    two games (the bootstrap's clusters get bigger: more cautious)."""
+    if len(recs) == 0:
+        return np.zeros(0, np.int64)
+    full = recs["fullmove"].astype(np.int64)
+    pieces = np.bitwise_count(np.asarray(recs["occ"], np.uint64)).astype(np.int64)
+    new = np.r_[True, (full[1:] < full[:-1]) | (pieces[1:] > pieces[:-1])]
+    return np.cumsum(new) - 1
+
+
 def shard_files(run_dir: str) -> list[str]:
     files = sorted(glob.glob(os.path.join(run_dir, "shard_*.bin")))
     return [f for f in files if os.path.exists(f + ".json")]  # complete shards only
@@ -163,5 +177,7 @@ def load_run(run_dir: str, val_every: int = 20):
         "val_shards": [os.path.basename(f) for f in va_files],
         "train_records": len(tr), "train_kept": int(len(tr_idx)),
         "val_records": len(va), "val_kept": int(len(va_idx)),
+        "val_games_recorded": sum(json.load(open(f + ".json"))["games"] for f in va_files),
+        "val_games_detected": int(game_ids(va[va_idx]).max() + 1) if len(va_idx) else 0,
     }
     return make_split(tr[tr_idx]), make_split(va[va_idx]), info
