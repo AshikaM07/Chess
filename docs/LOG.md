@@ -6293,3 +6293,31 @@ over-fitting, expected from 80k positions). No match, no SPRT.
   position is +39; a missing queen is worth only about 200 cp (a weak net,
   as expected from 80k positions); colour symmetry holds (199 = 199).
 
+## 2026-12-17 — QB 64 → 256: the pilot net within the prediction
+
+**Why:** the entry above. At QB = 64 the pilot net missed the C++ vs
+PyTorch prediction (mean 5.2 cp, max 26.4 against ≤ 3 and ≤ 15), almost
+all of it w2's rounding. The owner chose QB = 256.
+
+**Changed:** `NNUE::QB` and the export's QB (the file header carries it,
+so the engine refuses a QB = 64 file); the export now fails on any value
+that doesn't fit its type (b2's int32 was not checked before), on NaN,
+and on the output's exact worst case (QA · Σ|w2| + |b2|; before:
+512 · QA · max|w2|), and reports the margins; training clamps W1 and b1
+to ±32767/255 and w2 to ±32767/256 (before: ±1.98 for all); the C++ SIMD
+test now also runs a random net with w2 up to ±16,000, near the largest
+that can't overflow.
+
+**Measured, same net (`model.pt`, exported again, not retrained), same
+10,000 validation positions:**
+
+| QB | Mean | p99 | Max | C++ = integer reference |
+|---|---|---|---|---|
+| 64 (`ply-9d54b347`) | 5.2 cp | 17.7 | 26.4 | exactly |
+| 256 (`ply-909a17e1`) | **2.3 cp** | **7.2** | **11.7** | exactly (AVX2; = scalar on every record) |
+
+Margins of the new file: accumulator 1,290 of 32,767 (×25 headroom), the
+output 1.5M of 2.1G, every weight well inside int16. **To re-check on the
+first real (8M) net:** this net is tiny and short-trained, and a trained
+net's activations (how many lanes are on) set the error.
+

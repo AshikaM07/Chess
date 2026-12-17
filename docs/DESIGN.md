@@ -3300,7 +3300,7 @@ built then and tested against the incremental one.
 |---|---|---|
 | W1, b1, accumulator | int16 | QA = 255 |
 | Clipped ReLU output | int16 in [0, 255] | QA |
-| w2 | int16 | QB = 64 |
+| w2 | int16 | QB = 256 (first designed as 64; changed 2026-12-17, below) |
 | Output sum | int32, plus b2 at scale QA·QB | QA·QB |
 
 Centipawns = output × 400 / (QA·QB); 400 is the K of the training target
@@ -3308,6 +3308,29 @@ Centipawns = output × 400 / (QA·QB); 400 is the K of the training target
 script checks the worst case of every accumulator lane (the 32 largest
 |W1| in each column plus |b1|, at scale) stays inside int16, and that
 512 · 255 · max|w2| stays inside int32; otherwise it refuses the net.
+
+**QB = 256, not 64 (2026-12-17, the owner's decision).** On the pilot net
+the rounding of w2 at 64 cost 4.8 of the 5.2 cp mean difference from
+PyTorch (max 26.4), missing the prediction below; the error depends on
+how many lanes are active, not on the size of the weights, so more
+training wouldn't fix it. The same net at 256: mean 2.3 cp, p99 7.2,
+max 11.7 on the same 10,000 positions. The worst-case output stays far
+inside int32; int16 weights and int32 sums are unchanged, so is the speed.
+Centipawns = output × 400 / (255 · 256).
+
+**Export safety (as built):** the export fails, never wraps or saturates,
+when a scaled weight or bias doesn't fit its type (W1, b1, w2 int16; b2
+int32), when an accumulator lane's worst case could leave int16, when the
+output's worst case (QA · Σ|w2| + |b2|, exact over all activations) could
+leave int32, or on NaN or infinite weights. Each export reports the
+margins (worst case, limit, headroom) and `settings.json` keeps them.
+
+**Training clamps (the owner's rule):** after every step, W1 and b1 to
+±32767/255 (about ±128.50) and w2 to ±32767/256 (about ±127.996), so each
+weight fits its int16 once scaled. The clamps don't bound the sums: the
+export's accumulator and output checks are what refuse a net that could
+overflow (with clamps this loose a net could train into one; then the
+fix is a tighter clamp, chosen then and logged).
 
 ## Four inference paths, identical results
 
