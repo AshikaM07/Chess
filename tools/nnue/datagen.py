@@ -72,10 +72,21 @@ def read_json(path: Path, default=None):
         return default
 
 
-def write_json(path: Path, data) -> None:
+def write_json(path: Path, data, tries: int = 20) -> None:
+    """Writes through a temporary file and a rename. On Windows the rename
+    fails while another process has the file open (a `status` call
+    reading it: that crashed the 8M run, 2026-12-17), so it retries for
+    about 2 s before giving up."""
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(data, indent=2) + "\n")
-    os.replace(tmp, path)
+    for i in range(tries):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(0.1)
 
 
 def sha256(path: Path) -> str:
@@ -359,22 +370,25 @@ def supervise(d: Path) -> None:
                 awake = run_now
 
             rate = monitor.rate(now, 600)
-            write_json(d / "status.json", {
-                "state": "paused" if paused_for else "running",
-                "reason": paused_for,
-                "positions": positions,
-                "target": target,
-                "shards_done": len(done),
-                "workers": len(workers),
-                "positions_per_hour_10min": round(rate * 3600) if rate else None,
-                "eta_s": eta_seconds(target, positions, rate),
-                "other_cpu_percent": round(other, 1),
-                "processor_performance": round(perf) if perf is not None else None,
-                "on_battery": on_battery(),
-                "pid": os.getpid(),
-                "started": started,
-                "updated": now,
-            })
+            try:
+                write_json(d / "status.json", {
+                    "state": "paused" if paused_for else "running",
+                    "reason": paused_for,
+                    "positions": positions,
+                    "target": target,
+                    "shards_done": len(done),
+                    "workers": len(workers),
+                    "positions_per_hour_10min": round(rate * 3600) if rate else None,
+                    "eta_s": eta_seconds(target, positions, rate),
+                    "other_cpu_percent": round(other, 1),
+                    "processor_performance": round(perf) if perf is not None else None,
+                    "on_battery": on_battery(),
+                    "pid": os.getpid(),
+                    "started": started,
+                    "updated": now,
+                })
+            except OSError as e:  # never stop the run for a status file
+                say(f"status not written: {e!r}")
             time.sleep(POLL_S)
     except SystemExit:
         pass
@@ -400,7 +414,10 @@ def supervise(d: Path) -> None:
         done = progress.complete()
         st.update(state=state, reason=None, workers=0, updated=time.time(),
                   positions=sum(done.values()), shards_done=len(done))
-        write_json(d / "status.json", st)
+        try:
+            write_json(d / "status.json", st)
+        except OSError as e:
+            say(f"final status not written: {e!r}")
         stop_flag.unlink(missing_ok=True)
         say(f"exit: {state}, {sum(done.values())} positions in {len(done)} shards")
 

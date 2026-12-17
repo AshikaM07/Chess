@@ -100,3 +100,22 @@ def test_pausing_a_worker_that_just_exited_doesnt_crash():
         assert live.status() != psutil.STATUS_STOPPED
     finally:
         live.kill()
+
+
+def test_status_write_waits_for_a_reader(tmp_path):
+    import os
+    import threading
+    path = tmp_path / "status.json"
+    dg.write_json(path, {"n": 1})
+    f = open(path)  # a reader holding the file: the rename can't replace it on Windows
+    threading.Timer(0.5, f.close).start()
+    dg.write_json(path, {"n": 2})
+    assert dg.read_json(path) == {"n": 2}
+    if os.name == "nt":  # held for good: it gives up with the error (the supervisor logs it)
+        with open(path):
+            try:
+                dg.write_json(path, {"n": 3}, tries=3)
+                raised = False
+            except PermissionError:
+                raised = True
+        assert raised

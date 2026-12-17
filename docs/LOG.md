@@ -6365,3 +6365,12 @@ A miss merges two games, which only widens the interval. Built into
 toward 0.25; equally far from 0.25 keeps the order) and a dry run on a
 scratch copy of the pilot.
 
+**Second crash, same evening (18:37, 20.1%, 78 shards):** writing
+status.json (a temporary file renamed over it) failed with "Access is
+denied", because another process (a `status` call or a watcher) had the
+file open at that instant: Windows doesn't let a rename replace an open
+file. The new "crashed" state recorded it. **Fixed:** the rename retries
+for about 2 s, and a status file that still can't be written is logged,
+never fatal. A test holds the file open the way a reader does. No data
+lost; restarted with the same run.
+
