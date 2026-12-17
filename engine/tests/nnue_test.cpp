@@ -30,12 +30,14 @@ struct Rng {
     int range(int lo, int hi) { return lo + static_cast<int>(next() % static_cast<uint64_t>(hi - lo + 1)); }
 };
 
-std::unique_ptr<NNUE::Network> randomNet(uint64_t seed) {
+// w2Max: up to 16,000 keeps 2 x 256 x 255 x |w2| + |b2| inside int32 (the
+// export refuses anything that could pass it).
+std::unique_ptr<NNUE::Network> randomNet(uint64_t seed, int w2Max = 127) {
     Rng r{seed};
     auto net = std::make_unique<NNUE::Network>();
     for (auto &x : net->w1) x = static_cast<int16_t>(r.range(-127, 127));
     for (auto &x : net->b1) x = static_cast<int16_t>(r.range(-200, 400));
-    for (auto &x : net->w2) x = static_cast<int16_t>(r.range(-127, 127));
+    for (auto &x : net->w2) x = static_cast<int16_t>(r.range(-w2Max, w2Max));
     net->b2 = r.range(-100000, 100000);
     return net;
 }
@@ -62,7 +64,7 @@ TEST(Nnue, SimdEqualsScalar) {
     GTEST_SKIP() << "no SIMD path in this build";
 #else
     for (uint64_t seed : {1ULL, 2ULL, 3ULL}) {
-        const auto net = randomNet(seed);
+        const auto net = randomNet(seed, seed == 3 ? 16000 : 127);
         int clampedLow = 0, clampedHigh = 0;
         for (const std::string &fen : playoutFens(seed == 1 ? 10000 : 1000, seed * 77)) {
             BitBoard b;
@@ -161,7 +163,7 @@ std::vector<uint8_t> serialize(const NNUE::Network &net) {
     std::memcpy(out.data(), "PLYNNUE1", 8);
     auto put32 = [&out](uint32_t v) { for (int i = 0; i < 4; i++) out.push_back(static_cast<uint8_t>(v >> (8 * i))); };
     auto put16 = [&out](int16_t v) { out.push_back(static_cast<uint8_t>(v)); out.push_back(static_cast<uint8_t>(static_cast<uint16_t>(v) >> 8)); };
-    for (uint32_t v : {1u, 768u, 256u, 255u, 64u, 400u}) put32(v);
+    for (int v : {1, NNUE::kInputs, NNUE::kHidden, NNUE::QA, NNUE::QB, NNUE::kScale}) put32(static_cast<uint32_t>(v));
     for (int16_t v : net.w1) put16(v);
     for (int16_t v : net.b1) put16(v);
     for (int16_t v : net.w2) put16(v);

@@ -7,7 +7,7 @@ torch = pytest.importorskip("torch")
 
 import dataset  # noqa: E402
 import export  # noqa: E402
-from train import CLIP, Net  # noqa: E402
+from train import Net  # noqa: E402
 
 
 def random_features(n, seed):
@@ -68,12 +68,16 @@ def test_float_model_matches_the_quantized_reference():
     assert (cp_swapped != export.to_centipawns(raw)).mean() > 0.5
 
 
-def test_clamp_keeps_the_net_exportable():
+def test_clamp_keeps_each_weight_inside_int16():
     m = Net()
     with torch.no_grad():
-        m.ft.weight.fill_(5.0)
-        m.out.weight.fill_(-9.0)
+        m.ft.weight.fill_(500.0)
+        m.ft_bias.fill_(-500.0)
+        m.out.weight.fill_(-500.0)
     m.clamp_weights()
-    assert float(m.ft.weight.detach().abs().max()) <= CLIP + 1e-6  # float32 rounding of 1.98
-    assert float(m.out.weight.detach().abs().max()) <= CLIP + 1e-6
-    export.quantize(*m.float_weights())  # doesn't raise
+    assert float(m.ft.weight.detach().max()) * export.QA <= 32767.5
+    assert float(m.ft_bias.detach().min()) * export.QA >= -32767.5
+    assert float(m.out.weight.detach().min()) * export.QB >= -32767.5
+    # Each weight fits, but these sums don't: the export refuses the net.
+    with pytest.raises(ValueError, match="accumulator"):
+        export.quantize(*m.float_weights())

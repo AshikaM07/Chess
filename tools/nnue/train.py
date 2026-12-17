@@ -14,9 +14,11 @@ Writes chess-data/nnue/nets/<name>/ (refuses an existing name):
 
 Target: lam * result + (1 - lam) * sigmoid(score / 400), side to move's
 view; loss: MSE between sigmoid(output) and it. Adam with cosine decay,
-bf16 autocast, every weight clipped to +-1.98 after each step so the
-export always fits (export.py checks anyway). Stops if the GPU reaches
-GPU_LIMIT_C.
+bf16 autocast. After each step the weights are clamped so each one fits
+its int16 once scaled: W1 and b1 to +-32767/QA (about 128.50), w2 to
++-32767/QB (about 127.996). The sums aren't bounded by that: the export's
+accumulator and output checks refuse a net that could overflow, with its
+margins in settings.json. Stops if the GPU reaches GPU_LIMIT_C.
 """
 from __future__ import annotations
 
@@ -41,7 +43,8 @@ import export  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 CHESS_DATA = Path(os.environ.get("PLY_DATA", ROOT.parent / "chess-data"))
-CLIP = 1.98
+W1_LIMIT = 32767 / export.QA  # W1 and b1: fits int16 at QA
+W2_LIMIT = 32767 / export.QB  # w2: fits int16 at QB
 GPU_LIMIT_C = 87
 
 
@@ -63,9 +66,9 @@ class Net(nn.Module):
 
     def clamp_weights(self):
         with torch.no_grad():
-            self.ft.weight.clamp_(-CLIP, CLIP)
-            self.ft_bias.clamp_(-CLIP, CLIP)
-            self.out.weight.clamp_(-CLIP, CLIP)
+            self.ft.weight.clamp_(-W1_LIMIT, W1_LIMIT)
+            self.ft_bias.clamp_(-W1_LIMIT, W1_LIMIT)
+            self.out.weight.clamp_(-W2_LIMIT, W2_LIMIT)
 
     def float_weights(self):
         """(W1 (768, 256), b1, w2 (512,), b2) as numpy, for export.quantize."""
@@ -195,12 +198,14 @@ def main():
     gpu.join(5)
 
     torch.save(model.state_dict(), out / "model.pt")
-    q = export.quantize(*model.float_weights())
+    q = export.quantize(*model.float_weights())  # raises if anything could overflow
+    print("export margins:\n" + export.format_margins(q.margins))
     data = export.to_bytes(q)
     net_name = f"ply-{export.sha8(data)}.nnue"
     (out / net_name).write_bytes(data)
     commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-    settings = {**vars(a), "net": net_name, "git_commit": commit, "data": info,
+    settings = {**vars(a), "net": net_name, "qa": export.QA, "qb": export.QB,
+                "export_margins": q.margins, "git_commit": commit, "data": info,
                 "torch": torch.__version__, "gpu": torch.cuda.get_device_name(0),
                 "train_seconds": round(time.time() - t0, 1), "max_gpu_temp_c": gpu.max_temp,
                 "stopped_early": stopped, "finished": time.strftime("%Y-%m-%d %H:%M:%S")}

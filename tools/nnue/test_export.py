@@ -80,12 +80,35 @@ def test_refuses_overflow():
     w1, b1, w2, b2 = random_float_net(4)
     with pytest.raises(ValueError, match="accumulator"):
         export.quantize(np.full_like(w1, 4.0), b1, w2, b2)
-    with pytest.raises(ValueError, match="w2"):
-        export.quantize(w1, b1, np.full_like(w2, 600.0), b2)
+    with pytest.raises(ValueError, match="W1 doesn't fit"):
+        export.quantize(np.full_like(w1, 129.0), b1, w2, b2)      # 129 x 255 > 32767
+    with pytest.raises(ValueError, match="b1 doesn't fit"):
+        export.quantize(w1, np.full_like(b1, -129.0), w2, b2)
+    with pytest.raises(ValueError, match="w2 doesn't fit"):
+        export.quantize(w1, b1, np.full_like(w2, 128.5), b2)      # 128.5 x 256 > 32767
+    with pytest.raises(ValueError, match="b2 doesn't fit"):
+        export.quantize(w1, b1, w2, 40000.0)                      # x 65,280 > 2^31
+    with pytest.raises(ValueError, match="output"):
+        export.quantize(w1, b1, np.full_like(w2, 127.0), b2)      # fits int16, sum doesn't fit int32
+    with pytest.raises(ValueError, match="NaN"):
+        export.quantize(w1, b1, np.where(np.arange(512) == 7, np.nan, w2), b2)
+
+
+def test_largest_safe_w2_is_accepted_and_margins_reported():
+    w1, b1, w2, b2 = random_float_net(6)
+    # The largest uniform |w2| the output check allows: QA * 512 * q <= 2^31 - 1.
+    q_max = (2**31 - 1 - abs(round(b2 * export.QA * export.QB))) // (export.QA * 512)
+    q = export.quantize(w1, b1, np.full_like(w2, q_max / export.QB), b2)
+    assert q.margins["output"]["headroom"] >= 1.0
+    assert set(q.margins) == {"W1", "b1", "w2", "b2", "accumulator", "output"}
+    assert "headroom" in export.format_margins(q.margins)
+    with pytest.raises(ValueError, match="output"):
+        export.quantize(w1, b1, np.full_like(w2, (q_max + 2) / export.QB), b2)
 
 
 def test_centipawns_truncate_toward_zero():
-    assert export.to_centipawns(np.array([16319, -16319, 16320, -16320])).tolist() == [399, -399, 400, -400]
+    one = export.QA * export.QB  # raw value of 400 cp
+    assert export.to_centipawns(np.array([one - 1, 1 - one, one, -one])).tolist() == [399, -399, 400, -400]
 
 
 def records_from_fens(tmp_path, fens):

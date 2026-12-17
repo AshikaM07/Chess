@@ -4,7 +4,7 @@
 //
 // Net file (written by tools/nnue/export.py; all little-endian):
 //   bytes 0-7    "PLYNNUE1"
-//   6 x uint32   version (1), inputs (768), hidden (256), QA (255), QB (64),
+//   6 x uint32   version (1), inputs (768), hidden (256), QA (255), QB (256),
 //                output scale (400)
 //   int16        W1[768][256]   feature-major: row f is feature f's column
 //                               of the accumulator, at scale QA
@@ -24,7 +24,9 @@ namespace NNUE {
 constexpr int kInputs = 768;
 constexpr int kHidden = 256;
 constexpr int QA = 255;
-constexpr int QB = 64;
+// 256, not the 64 first designed: at 64 the rounding of w2 cost the pilot
+// net 5.2 cp on average (DESIGN.md, "Quantization").
+constexpr int QB = 256;
 constexpr int kScale = 400;
 constexpr int kFileBytes = 8 + 6 * 4 + (kInputs * kHidden + kHidden + 2 * kHidden) * 2 + 4;
 
