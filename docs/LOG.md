@@ -6503,3 +6503,10 @@ has no SIMD yet) and the x86_64 emulator, not for phones (NEON).
 - **Outside the engine:** datagen's filters and adjudication (2,000 / 2,500
   cp) and the app's score in words read the search score; neither uses NNUE
   yet.
+
+**CI on 3964eed, all green:** Release (AVX2) and Debug with sanitizers,
+arm64 (NEON), WASM unit tests (scalar engine): both bench numbers exact.
+Android emulator (x86_64, scalar): bench 289924 in 675 ms and **NNUE 246993
+in 596 ms** through the bridge; website deployed unchanged (ply.wasm has no
+net). **Release APK 2,963,108 → 3,793,188 bytes (+0.83 MB;** predicted +0.79
+MB, about 3.75 MB): the net is embedded in both ABIs' libraries.
