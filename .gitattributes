@@ -5,3 +5,5 @@ web/test/pgn-corpus/*.pgn -text
 # Gradle wrapper: the script runs on Linux (CI); the jar is binary.
 android/gradlew text eol=lf
 *.jar binary
+# NNUE nets: binary, never line-ending converted.
+*.nnue binary

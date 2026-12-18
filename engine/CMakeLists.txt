@@ -45,6 +45,39 @@ add_library(engine_core
 )
 target_include_directories(engine_core PUBLIC src)
 target_link_libraries(engine_core PUBLIC Threads::Threads)
+
+# The net built into the engine (DESIGN.md, "NNUE in the search"): its bytes
+# become a C++ array at configure time, reconfigured when the file changes.
+# engine_net has it, engine_net_none doesn't (NNUE::embedded() is nullptr);
+# every binary links one of the two. Only the website's ply.wasm goes
+# without, so the page doesn't grow before the net is in use there.
+set(PLY_NET "${CMAKE_CURRENT_SOURCE_DIR}/nets/ply-75ffcda4.nnue" CACHE FILEPATH "The embedded NNUE net")
+file(SIZE "${PLY_NET}" PLY_NET_SIZE)
+if(NOT PLY_NET_SIZE EQUAL 394788)  # NNUE::kFileBytes
+    message(FATAL_ERROR "${PLY_NET} is ${PLY_NET_SIZE} bytes, not a 768x256 Ply net (394788)")
+endif()
+file(READ "${PLY_NET}" PLY_NET_HEX HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f])" "\\1\n" PLY_NET_HEX "${PLY_NET_HEX}")
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," PLY_NET_BYTES "${PLY_NET_HEX}")
+get_filename_component(PLY_NET_NAME "${PLY_NET}" NAME)
+configure_file(src/net_embedded.cpp.in "${CMAKE_CURRENT_BINARY_DIR}/net_embedded.cpp" @ONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PLY_NET}")
+add_library(engine_net STATIC "${CMAKE_CURRENT_BINARY_DIR}/net_embedded.cpp")
+add_library(engine_net_none STATIC src/net_none.cpp)
+if(ANDROID)
+    set_target_properties(engine_net PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()
+if(NOT EMSCRIPTEN)
+    target_link_libraries(engine_core PUBLIC engine_net)
+endif()
+
+# Measuring the scalar NNUE speed on a machine with SIMD (LOG.md): no SIMD
+# output layer and no auto-vectorized accumulator updates.
+option(PLY_NNUE_SCALAR "NNUE without SIMD (speed measurements only)" OFF)
+if(PLY_NNUE_SCALAR)
+    target_compile_definitions(engine_core PUBLIC PLY_NNUE_FORCE_SCALAR)
+    target_compile_options(engine_core PRIVATE -fno-tree-vectorize -fno-tree-slp-vectorize)
+endif()
 if(EMSCRIPTEN)
     # Hash 32 by default and at most (tt.h); bench keeps its own 64 MiB.
     target_compile_definitions(engine_core PUBLIC PLY_DEFAULT_HASH_MB=32 PLY_MAX_HASH_MB=32)
@@ -54,7 +87,7 @@ if(EMSCRIPTEN)
     # (web/engine/ply-worker.js) sends one UCI line per ply_command() call;
     # output arrives line by line through Module.print.
     add_executable(ply_wasm src/wasm_main.cpp)
-    target_link_libraries(ply_wasm PRIVATE engine_core)
+    target_link_libraries(ply_wasm PRIVATE engine_core engine_net_none)
     set_target_properties(ply_wasm PROPERTIES OUTPUT_NAME ply SUFFIX ".js")
     target_link_options(ply_wasm PRIVATE
         -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createPly
@@ -151,8 +184,12 @@ add_executable(unit_tests
     tests/fromsan_test.cpp
     tests/packed_test.cpp
     tests/nnue_test.cpp
+    tests/nnue_search_test.cpp
 )
 target_link_libraries(unit_tests PRIVATE engine_core GTest::gtest_main)
+if(EMSCRIPTEN)
+    target_link_libraries(unit_tests PRIVATE engine_net)
+endif()
 if(EMSCRIPTEN)
     # The NNUE test compares the WASM SIMD path with scalar. Only this file
     # gets SIMD: ply.wasm stays SIMD-free until the site can tell an old
@@ -198,3 +235,7 @@ target_link_libraries(datagen PRIVATE engine_core)
 # (tools/nnue/test_export.py, compare.py).
 add_executable(nnue_eval tools/nnue_eval.cpp)
 target_link_libraries(nnue_eval PRIVATE engine_core)
+
+# The two evals' scales side by side, for the search's margins (LOG.md).
+add_executable(eval_scale tools/eval_scale.cpp)
+target_link_libraries(eval_scale PRIVATE engine_core)

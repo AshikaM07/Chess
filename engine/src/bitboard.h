@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "nnue.h"
 #include "types.h"
 
 // Irreversible state needed to unmake a move, mirroring board.h's UndoInfo
@@ -98,7 +99,25 @@ public:
 
     void print() const;
 
+    // NNUE (DESIGN.md, "NNUE in the search"). With a net attached, the
+    // board keeps an accumulator stack: makeMove pushes a copy of the top
+    // and updates it through addPiece/removePiece/movePiece, unmakeMove pops
+    // it. Attaching (or setting a FEN while attached) refreshes from
+    // scratch; nullptr detaches. Without a net nothing of this runs.
+    void attachNet(const NNUE::Network *net);
+    const NNUE::Network *net() const { return net_; }
+    // The net's eval of this position in centipawns, side to move's view.
+    // Only with a net attached.
+    int evaluateNnue() const;
+    // The top of the stack, for tests (incremental = refresh).
+    const NNUE::Accumulator &accumulator() const;
+
 private:
+    const NNUE::Network *net_ = nullptr;
+    // One entry per move made since attaching, plus the base.
+    std::vector<NNUE::Accumulator> accStack_;
+    void refreshAccumulator();
+
     std::array<uint64_t, 12> pieces_{};  // indexed by Piece (WHITE_PAWN..BLACK_KING)
     std::array<uint64_t, 2> occupancy_{};  // indexed by Color
     uint64_t allOccupancy_ = 0;

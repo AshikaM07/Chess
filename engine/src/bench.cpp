@@ -3,13 +3,14 @@
 #include <cstdint>
 #include <iomanip>
 #include <iostream>
+#include <string>
 #include "bench_positions.h"
 #include "bitboard.h"
 #include "search.h"
 
 namespace Bench {
 
-void run(int depth, const Search::Features &features) {
+void run(int depth, const Search::Features &features, const NNUE::Network *net) {
     using Clock = std::chrono::steady_clock;
     uint64_t totalNodes = 0, totalQNodes = 0;
     Search::CutoffStats stats;
@@ -33,6 +34,7 @@ void run(int depth, const Search::Features &features) {
             std::cout << "position " << (i + 1) << ": invalid FEN, skipped\n";
             continue;
         }
+        board.attachNet(net);
         tt.clear();
         auto start = Clock::now();
         Search::SearchResult result = Search::iterativeDeepening(board, depth, &tt, true, true, features);
@@ -53,6 +55,8 @@ void run(int depth, const Search::Features &features) {
     double nps = seconds > 0 ? totalNodes / seconds : 0;
 
     std::cout << "\n===========================\n";
+    std::cout << "Eval            : " << (net ? std::string("nnue ") + NNUE::embeddedName() : std::string("classic"))
+              << "\n";
     std::cout << "Depth           : " << depth << "\n";
     std::cout << "Positions       : " << kBenchPositions.size() << "\n";
     std::cout << "Total time (ms) : " << elapsedMs << "\n";

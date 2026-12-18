@@ -94,15 +94,36 @@ void BitBoard::setStartPos() {
 void BitBoard::addPiece(Piece p, Square s) {
     pieces_[p] |= squareBB(s);
     zobristHash_ ^= Zobrist::pieceKeys[p][s];
+    if (net_) NNUE::addPiece(*net_, accStack_.back(), p, s);
 }
 void BitBoard::removePiece(Piece p, Square s) {
     pieces_[p] &= ~squareBB(s);
     zobristHash_ ^= Zobrist::pieceKeys[p][s];
+    if (net_) NNUE::removePiece(*net_, accStack_.back(), p, s);
 }
 void BitBoard::movePiece(Piece p, Square from, Square to) {
     pieces_[p] ^= squareBB(from) | squareBB(to);
     zobristHash_ ^= Zobrist::pieceKeys[p][from] ^ Zobrist::pieceKeys[p][to];
+    if (net_) NNUE::movePiece(*net_, accStack_.back(), p, from, to);
 }
+
+void BitBoard::attachNet(const NNUE::Network *net) {
+    net_ = net;
+    accStack_.clear();
+    if (net_) refreshAccumulator();
+}
+
+void BitBoard::refreshAccumulator() {
+    accStack_.clear();
+    accStack_.emplace_back();
+    NNUE::refresh(*net_, *this, accStack_.back());
+}
+
+int BitBoard::evaluateNnue() const {
+    return NNUE::toCentipawns(NNUE::forward(*net_, accStack_.back(), sideToMove_));
+}
+
+const NNUE::Accumulator &BitBoard::accumulator() const { return accStack_.back(); }
 
 void BitBoard::syncOccupancy() {
     occupancy_[WHITE] = 0;
@@ -198,6 +219,7 @@ bool BitBoard::setFromFEN(const std::string &fen) {
 
     syncOccupancy();
     zobristHash_ = computeZobristHash();
+    if (net_) refreshAccumulator();
     return true;
 }
 
@@ -608,6 +630,10 @@ void BitBoard::makeMove(const Move &m) {
     undo.zobristHash = zobristHash_;
     undo.move = m;
 
+    // The new position's accumulator starts as a copy of this one; the
+    // piece changes below update it (addPiece/removePiece/movePiece).
+    if (net_) accStack_.push_back(accStack_.back());
+
     Color side = sideToMove_;
     Piece movingPiece = pieceAt(m.from());
     PieceType pt = typeOfPiece(movingPiece);
@@ -688,6 +714,8 @@ void BitBoard::makeNullMove() {
     undo.halfmoveClock = halfmoveClock_;
     undo.zobristHash = zobristHash_;
     history_.push_back(undo);
+    // No piece moves: the accumulator stays as it is (forward() takes the
+    // side to move), so nothing is pushed here or popped in the unmake.
 
     if (epSquare_ != NO_SQUARE) zobristHash_ ^= Zobrist::epFileKeys[fileOf(epSquare_)];
     epSquare_ = NO_SQUARE;
@@ -766,6 +794,11 @@ int BitBoard::repetitionCount() const {
 void BitBoard::unmakeMove() {
     BBUndoInfo undo = history_.back();
     history_.pop_back();
+    // The previous accumulator is still on the stack: the piece changes
+    // below run without the net, and the stack is popped at the end. Past
+    // the position the net was attached in (repetitionCount() walks back
+    // through the game) there is none, so it is refreshed instead.
+    const NNUE::Network *net = std::exchange(net_, nullptr);
     const Move &m = undo.move;
 
     sideToMove_ = (sideToMove_ == WHITE) ? BLACK : WHITE;
@@ -809,6 +842,11 @@ void BitBoard::unmakeMove() {
     zobristHash_ = undo.zobristHash;
 
     syncOccupancy();
+    net_ = net;
+    if (net_) {
+        if (accStack_.size() > 1) accStack_.pop_back();
+        else refreshAccumulator();
+    }
 }
 
 void BitBoard::print() const {

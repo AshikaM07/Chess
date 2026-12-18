@@ -6418,3 +6418,88 @@ on the test nets, not on these files.)
   λ). Its scale is larger than the classic eval's (queen ≈ 1,392 cp), which
   matters for search margins tuned on the classic scale.
 
+## 2026-12-18 — The λ = 0.5 net calibrated and in the search
+
+**Calibration** (the owner's decision; DESIGN.md, "Calibrating the output
+scale"), on all 354,853 validation positions: **k = 0.6835** (the
+centipawn least-squares check: 0.662). The calibrated net is
+**ply-75ffcda4** (from ply-0e51d2a6): mean |eval| 409 → 280 cp against the
+search scores' 309; win-probability MSE against the scores 0.00725 →
+0.00436. Margins after: accumulator ×11.2 (unchanged), output ×724, w2 worst
+65 of 32,767.
+
+| Piece (start position minus one) | P | N | B | R | Q |
+|---|---|---|---|---|---|
+| ply-0e51d2a6 (uncalibrated) | 58 | 385 | 478 | 612 | 1392 |
+| **ply-75ffcda4 (× 0.6835)** | **40** | **263** | **327** | **418** | **950** |
+| classic eval's base values | 100 | 320 | 330 | 500 | 900 |
+
+The pawn stays cheap (40) and the rook light (418) next to the classic
+values. Colour symmetry 1,000 of 1,000; correlation with the search scores
+0.928 (a scale changes nothing there); start position +30 for the side to
+move.
+
+**C++ vs PyTorch after calibration,** the same 10,000 validation positions:
+**mean 3.08, p99 10.17, max 14.78 cp** (before: 3.99 / 13.27 / 20.89). C++
+equals the integer reference exactly, AVX2 = scalar on every position. The
+max is now inside the prediction (≤ 15); **the mean still misses it by
+0.08 cp** (≤ 3). Smaller outputs, smaller rounding error, as the sweep's
+entry expected.
+
+**In the search** (DESIGN.md, "NNUE in the search"): setoption name Eval
+value nnue, default classic.
+- **Bench: classic 289924 (unchanged), NNUE 246993.** NNUE equal on AVX2 and
+  on a build with no SIMD at all; the unit tests now check both numbers, so
+  CI checks them natively (AVX2), on arm64 (NEON) and in WASM (scalar), and
+  the Android emulator checks the NNUE bench through the bridge.
+- 140 C++ tests (5 new) and 43 Python tests pass.
+
+**Speed, laptop, one thread, bench depth 8** (median of 5 interleaved
+rounds; the classic number is lower than the 1.74-1.86M of earlier phases:
+the laptop throttled all afternoon):
+
+| | nodes/s | vs classic | predicted |
+|---|---|---|---|
+| classic | 1,195,611 | | |
+| NNUE, AVX2 | 1,255,591 | **+5%** | −15 to −35% |
+| NNUE, scalar (no SIMD, no auto-vectorizing) | 388,420 | **−68%** | −45 to −60% |
+
+Both predictions missed, in opposite directions. AVX2 isn't slower, likely
+because the classic eval (pawn structure, mobility) costs about as much per
+node as an accumulator update plus the output layer (not profiled). Scalar
+is much slower than predicted: without vectors the 256-lane updates are the
+cost. That matters for the website (ply.wasm
+has no SIMD yet) and the x86_64 emulator, not for phones (NEON).
+
+**The search's margins with NNUE evals** (not retuned; eval_scale on the
+10,000 validation positions, 252,603 quiet moves that don't give check):
+
+| | classic | NNUE |
+|---|---|---|
+| search score ≈ k × eval (\|score\| ≤ 1,000) | k = 1.072 | k = 0.969 |
+| \|static eval\| p50 / p90 / p99 / max | 147 / 640 / 1344 / 1760 | 172 / 651 / 1319 / 1928 |
+| one quiet move's \|eval change\| p50 / p90 / p99 / p99.9 | 15 / 44 / 78 / 116 | **38 / 92 / 150 / 205** |
+| moves that gain the mover > 80 / 150 / 300 cp | 0.289% / 0.011% / 0% | 0.419% / 0.013% / 0% |
+
+- **Reverse futility (eval − 80 × depth ≥ beta, depth ≤ 5) and futility (150,
+  300):** these bet that a quiet move won't gain more than the margin.
+  Measured, NNUE's eval moves 2.5 × as much per quiet move, but mostly
+  *against* the mover (the net's side-to-move bonus: +30 at the start
+  position): the share gaining more than each margin is close to the
+  classic one (80 cp: 0.42% against 0.29%, the largest difference). In
+  bench, RFP cut 13.0% of nodes (classic 10.8%) and futility skipped 21.1%
+  of nodes' moves (classic 19.7%). Scale-dependent; nothing out of line.
+- **Null move:** no eval margin (static eval ≥ beta, R = 2 or 3); with NNUE
+  39.1% of tries cut (classic 46.3%).
+- **Aspiration windows (±25, doubling, full width past 500):** scale-
+  dependent; in bench 63% of windowed root searches failed low or high
+  (classic 61%).
+- **Mate and won-position thresholds:** mates are above 31,000 (MATE_SCORE −
+  1,000); the net can't reach that: its largest possible output is 18,174 cp
+  (export margin), the largest seen 1,928. The TT's int16 holds both.
+  Nothing in the search depends on a "won" eval threshold. Not
+  scale-dependent: SEE and move ordering use fixed piece values, not the
+  eval.
+- **Outside the engine:** datagen's filters and adjudication (2,000 / 2,500
+  cp) and the app's score in words read the search score; neither uses NNUE
+  yet.

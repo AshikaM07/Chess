@@ -12,6 +12,7 @@
 #include <vector>
 #include "bench.h"
 #include "bitboard.h"
+#include "nnue.h"
 #include "search.h"
 
 namespace UCI {
@@ -71,6 +72,11 @@ void handlePosition(std::istringstream &iss) {
 // The "Move Overhead" option (ms), copied into every search's limits.
 int g_moveOverheadMs = 50;
 
+// The "Eval" option (DESIGN.md, "NNUE in the search"): the embedded net, or
+// nullptr for the classic eval (the default). Attached to each search's own
+// copy of the board and to bench's boards; g_board itself never has one.
+const NNUE::Network *g_evalNet = nullptr;
+
 Search::Limits parseGo(std::istringstream &iss) {
     Search::Limits limits;
     limits.moveOverheadMs = g_moveOverheadMs;
@@ -92,8 +98,10 @@ void handleGo(std::istringstream &iss) {
     stopAndJoin();  // in case a previous search is somehow still running
     Search::Limits limits = parseGo(iss);
     g_stop.store(false, std::memory_order_relaxed);
+    BitBoard board = g_board;
+    board.attachNet(g_evalNet);
     g_searchThread =
-        std::thread(Search::think, g_board, limits, std::ref(g_stop), std::ref(g_tt),
+        std::thread(Search::think, board, limits, std::ref(g_stop), std::ref(g_tt),
                                  std::ref(g_history));
 }
 
@@ -298,6 +306,8 @@ bool handle(const std::string &line) {
                   << Search::TranspositionTable::kDefaultMb << " min 1 max "
                   << Search::TranspositionTable::kMaxMb << "\n";
         std::cout << "option name Move Overhead type spin default 50 min 0 max 1000\n";
+        // Only in a build with a net (not the website's ply.wasm).
+        if (NNUE::embedded()) std::cout << "option name Eval type combo default classic var classic var nnue\n";
         std::cout << "uciok\n" << std::flush;
     } else if (cmd == "isready") {
         std::cout << "readyok\n" << std::flush;
@@ -322,6 +332,11 @@ bool handle(const std::string &line) {
             g_tt.resize(std::clamp(std::atoi(value.c_str()), 1, Search::TranspositionTable::kMaxMb));
         } else if (name == "Move Overhead" && !value.empty()) {
             g_moveOverheadMs = std::clamp(std::atoi(value.c_str()), 0, 1000);
+        } else if (name == "Eval" && value == "classic") {
+            g_evalNet = nullptr;
+        } else if (name == "Eval" && value == "nnue") {
+            g_evalNet = NNUE::embedded();
+            if (!g_evalNet) std::cout << "info string no net in this build: Eval stays classic\n" << std::flush;
         }
     } else if (cmd == "ucinewgame") {
         stopAndJoin();
@@ -359,7 +374,7 @@ bool handle(const std::string &line) {
             if (tok == "-aspiration") features.aspiration = false;
             if (tok == "-repetition") features.repetition = false;
         }
-        Bench::run(depth, features);
+        Bench::run(depth, features, g_evalNet);
     } else if (cmd == "legalmoves") {
         // Not UCI: the web app's rules (see legalMovesLine). Reads g_board,
         // which a running search doesn't touch (it searches its own copy),

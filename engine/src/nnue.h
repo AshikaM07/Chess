@@ -17,7 +17,9 @@
 #include <string>
 #include <vector>
 
-#include "bitboard.h"
+#include "types.h"
+
+class BitBoard;
 
 namespace NNUE {
 
@@ -60,6 +62,8 @@ void refresh(const Network &net, const BitBoard &board, Accumulator &acc);
 // Incremental: one piece added to / removed from `square`, both perspectives.
 void addPiece(const Network &net, Accumulator &acc, Piece piece, int square);
 void removePiece(const Network &net, Accumulator &acc, Piece piece, int square);
+// Both at once: `piece` from `from` to `to` (one pass over the accumulator).
+void movePiece(const Network &net, Accumulator &acc, Piece piece, int from, int to);
 
 // The output layer on an accumulator: the raw int32 at scale QA * QB, from
 // the side to move's point of view. forwardScalar is the reference;
@@ -75,5 +79,12 @@ inline int toCentipawns(int32_t raw) {
 
 // From scratch: refresh + forward, in centipawns, side to move's view.
 int evaluate(const Network &net, const BitBoard &board);
+
+// The net built into this binary (engine/nets/, embedded by CMake;
+// DESIGN.md, "NNUE in the search"), parsed once on first use; nullptr in a
+// build without one (the website's ply.wasm). embeddedName() is its file
+// name, or "" without one.
+const Network *embedded();
+const char *embeddedName();
 
 }  // namespace NNUE

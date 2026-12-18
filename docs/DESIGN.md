@@ -3513,6 +3513,26 @@ in**, with the GPU's temperature, power and load logged every 30 s
      with each net's own loss, and the chosen net is proposed for the
      SPRT, which starts only with the owner's OK.
 
+### Calibrating the output scale
+
+The owner's decision (2026-12-18), before the first SPRT: a net trained with
+λ > 0 learns the game result's scale, not the search's (the λ = 0.5 net's
+queen was worth about 1,390 cp), and the search's margins were tuned on
+centipawns that match the search scores. So **one multiplier k** per net,
+fitted on the whole validation set and baked into the export (w2 and b2
+times k; the first layer untouched):
+- **Fit:** k minimises the mean of (sigmoid(k · eval / 400) −
+  sigmoid(score / 400))², the scale the net was trained on, where a large
+  score counts no more than its win probability. The least-squares slope
+  through the origin in centipawns (|score| ≤ 1,000) is reported beside it
+  as a check.
+- `tools/nnue/calibrate.py` writes `nets/<name>-cal` (scaled model.pt, the
+  net, the fit in settings.json); `compare.py` and `sanity.py` then run on
+  it as on any net. If the first SPRT fails or is undecided, the λ = 0.25
+  net is calibrated the same way (the owner's next step, after their OK).
+- The search's margins are **not** retuned with it; their behaviour with
+  NNUE evals is measured and logged (`eval_scale`, LOG.md).
+
 ## Inference in C++ (Weeks 6-7)
 
 - **Export:** float → int16 as above, the scales in the file's header with
@@ -3549,6 +3569,41 @@ in**, with the GPU's temperature, power and load logged every 30 s
   (validation loses positions also in training); the key ignores the move
   counters and the en passant file when no pawn of the side to move stands
   beside the double-pushed pawn.
+- **NNUE in the search, as built (2026-12-18):**
+  - **The board keeps the stack.** With a net attached (`attachNet`),
+    `makeMove` pushes a copy of the top accumulator and the board's own
+    `addPiece`/`removePiece`/`movePiece` (the functions that already update
+    the Zobrist hash) update it, so captures, castling, en passant and
+    promotions need nothing of their own; `unmakeMove` pops. **A null move
+    neither pushes nor pops** (no piece moves; the output layer takes the
+    side to move), not "null moves copy" as planned. Unmaking past the
+    position the net was attached in (`repetitionCount()` walks back the
+    game on a copy) refreshes instead. Without a net none of this runs and
+    the classic bench is unchanged.
+  - **One eval dispatcher** in search.cpp: the net's eval when the board has
+    one, else the classic eval, for every eval in the file (the references
+    too, so the exactness tests cover NNUE).
+  - **UCI `Eval classic|nnue`,** default classic, listed only in builds with
+    a net. The net is attached to each search's copy of the board and to
+    bench's boards; the UCI board itself (legal moves, SAN) never has one.
+    `bench` prints which eval it ran.
+  - **Embedded:** `engine/nets/ply-<sha8>.nnue` becomes a C++ array at
+    configure time (CMake, reconfigured when the file changes; a file of
+    the wrong size is a configure error). Native builds, the Android
+    library and the WASM unit tests have it; **the website's ply.wasm does
+    not yet** (`engine_net_none`): it would grow by the net before the site
+    uses it, and the site's SIMD needs the "browser too old" message first.
+    The plan's ply.wasm growth comes with the website's switch. No
+    `EvalFile` yet.
+  - **Tests:** the board's stack = a refresh after every make, null move and
+    unmake over 40 random games (castling, en passant, promotions counted);
+    attached mid-game and unmade past it; the search with the net = the
+    reference (static leaves to depth 3, quiescence to depth 2); and **both
+    bench numbers in the unit tests**, so native (AVX2), arm64 (NEON) and
+    WASM (scalar) all check them in CI; Android checks the NNUE bench
+    through the bridge on the emulator.
+  - `PLY_NNUE_SCALAR=ON` (CMake) builds without any SIMD, for measuring the
+    scalar speed on the laptop.
 - **Quantization error, a warning for the prediction:** on a random dense
   net (67% of lanes active) the rounding alone costs 23 cp on average, 15
   of them from w2's 1/64 steps (one step on a fully active lane is

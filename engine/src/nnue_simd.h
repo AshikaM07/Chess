@@ -12,7 +12,10 @@
 
 #include "nnue.h"
 
-#if defined(__AVX2__)
+// PLY_NNUE_FORCE_SCALAR (CMake -DPLY_NNUE_SCALAR=ON): no SIMD path, for
+// measuring the scalar speed on a machine that has one.
+#if defined(PLY_NNUE_FORCE_SCALAR)
+#elif defined(__AVX2__)
 #include <immintrin.h>
 #define PLY_NNUE_SIMD "avx2"
 #elif defined(__wasm_simd128__)

@@ -16,6 +16,13 @@
 namespace Search {
 namespace {
 
+// The static eval: the net's when one is attached to the board (the UCI
+// option Eval nnue, DESIGN.md "NNUE in the search"), else the classic eval.
+// Every eval in this file goes through here, the references' included.
+int evaluate(const BitBoard &board) {
+    return board.net() ? board.evaluateNnue() : Eval::evaluate(board);
+}
+
 #ifdef PLY_STACK_PROBE
 // Debug builds of the Android app only (CMake option PLY_STACK_PROBE, DESIGN.md
 // "The search thread's stack"): how much of the search thread's stack a search
@@ -138,10 +145,10 @@ int quiescenceTextbook(BitBoard &board, int ply, int alpha, int beta, bool seePr
     std::vector<Move> moves = board.generateLegalMoves();
     bool inCheck = board.inCheck(board.sideToMove());
     if (moves.empty()) return inCheck ? -(MATE_SCORE - ply) : 0;
-    if (ply >= kMaxPly) return Eval::evaluate(board);
+    if (ply >= kMaxPly) return evaluate(board);
 
     if (!inCheck) {
-        int standPat = Eval::evaluate(board);
+        int standPat = evaluate(board);
         if (standPat >= beta) return beta;
         if (standPat > alpha) alpha = standPat;
         std::erase_if(moves, [&](const Move &m) {
@@ -183,9 +190,9 @@ int quiescenceFullWidth(BitBoard &board, int ply) {
     std::vector<Move> moves = board.generateLegalMoves();
     bool inCheck = board.inCheck(board.sideToMove());
     if (moves.empty()) return inCheck ? -(MATE_SCORE - ply) : 0;
-    if (ply >= kMaxPly) return Eval::evaluate(board);
+    if (ply >= kMaxPly) return evaluate(board);
 
-    int best = inCheck ? -INFINITY_SCORE : Eval::evaluate(board);
+    int best = inCheck ? -INFINITY_SCORE : evaluate(board);
     for (const Move &m : moves) {
         if (!inCheck && !isQuiescenceMove(m)) continue;
         board.makeMove(m);
@@ -222,7 +229,7 @@ int negamaxReferenceRec(BitBoard &board, int depth, int ply, std::vector<Move> &
     }
     if (depth == 0) {
         switch (leaves) {
-            case ReferenceLeaves::STATIC_EVAL: return Eval::evaluate(board);
+            case ReferenceLeaves::STATIC_EVAL: return evaluate(board);
             case ReferenceLeaves::QUIESCENCE:
                 return quiescenceTextbook(board, ply, -INFINITY_SCORE, INFINITY_SCORE, false);
             case ReferenceLeaves::QUIESCENCE_SEE:
@@ -403,11 +410,11 @@ int quiescence(BitBoard &board, int ply, int alpha, int beta, SearchContext &ctx
     std::vector<Move> moves = board.generateLegalMoves();
     bool inCheck = board.inCheck(board.sideToMove());
     if (moves.empty()) return inCheck ? -(MATE_SCORE - ply) : 0;
-    if (ply >= kMaxPly) return Eval::evaluate(board);
+    if (ply >= kMaxPly) return evaluate(board);
 
     int best = -INFINITY_SCORE;
     if (!inCheck) {
-        best = Eval::evaluate(board);  // stand pat
+        best = evaluate(board);  // stand pat
         if (best >= beta) return best;
         if (best > alpha) alpha = best;
         // Captures that lose material on their square (negative SEE) are
@@ -468,7 +475,7 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
     PLY_PROBE_PLY(ply);
     // A hard limit, as quiescence has: nothing else bounds a main-search
     // line (no repetition detection), and per-ply arrays stop here.
-    if (ply >= kMaxPly) return Eval::evaluate(board);
+    if (ply >= kMaxPly) return evaluate(board);
     // Draws by rule (DESIGN.md, repetition). Never at the root, which must
     // return a move; before the TT, so a drawn node is neither probed nor
     // stored. At the fifty-move limit a checkmate still counts as mate.
@@ -523,7 +530,7 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
     if (moves.empty()) {
         return board.inCheck(board.sideToMove()) ? -(MATE_SCORE - ply) : 0;
     }
-    if (depth == 0) return Eval::evaluate(board);
+    if (depth == 0) return evaluate(board);
 
     // Null-move pruning (see DESIGN.md): pass, and if the opponent with a
     // free move still can't get below beta in a reduced search, fail high
@@ -534,7 +541,7 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
     // and they're all limited to null-window nodes off the root and out of
     // check, so it isn't computed anywhere else.
     const bool pruningNode = ply > 0 && beta - alpha == 1 && !inCheck;
-    const int staticEval = pruningNode ? Eval::evaluate(board) : 0;
+    const int staticEval = pruningNode ? evaluate(board) : 0;
 
     // Reverse futility pruning (see DESIGN.md): this close to the leaves,
     // a position this far above beta isn't expected to come back below it

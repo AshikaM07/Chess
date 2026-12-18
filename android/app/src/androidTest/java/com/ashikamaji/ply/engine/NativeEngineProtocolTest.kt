@@ -70,6 +70,22 @@ class NativeEngineProtocolTest {
             assertEquals(289924L, nodes)
         }
 
+        // The embedded net (DESIGN.md, "NNUE in the search"): the NNUE bench
+        // is the same number as natively and in WASM, then back to classic.
+        step("bench with Eval nnue: exactly 246993 nodes") {
+            assertTrue(snapshot().any { it == "option name Eval type combo default classic var classic var nnue" })
+            val t0 = System.nanoTime()
+            val line = expect(Regex("^Nodes searched"), 1, 300_000, "nnue bench") {
+                bridge.send("setoption name Eval value nnue")
+                bridge.send("bench")
+            }
+            val ms = (System.nanoTime() - t0) / 1e6
+            val nodes = line.substringAfter(":").trim().toLong()
+            Log.i(TAG, "PLYBENCH nnue nodes $nodes ms ${ms.toLong()} nps ${(nodes / (ms / 1000)).toLong()} abi ${android.os.Build.SUPPORTED_ABIS.first()}")
+            assertEquals(246993L, nodes)
+            bridge.send("setoption name Eval value classic")
+        }
+
         step("position + go depth 8 -> legal bestmove") {
             val bm = expect(bestmove, 1, 30_000, "bestmove") {
                 bridge.send("ucinewgame")
