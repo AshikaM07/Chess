@@ -3384,6 +3384,67 @@ default, `bench 5 classic` for 289924).
   library instead (native libraries are stored uncompressed: about +0.79
   MB for two ABIs). Revisited in Week 6 with the measured APK size.
 
+### The net on the website: plan (2026-12-18, not built)
+
+After the SPRT (H1), the owner asked for a plan before any build. Today the
+website's ply.wasm has no net (`engine_net_none`) and no SIMD.
+
+**How the net gets in: embedded in ply.wasm, as natively and on Android
+(recommended).** The alternative, a separate `ply-<sha8>.nnue` the worker
+fetches and hands to the engine, would let the engine start (classic) before
+the net arrives and cache the net apart from the engine, but it is a second
+load path that native and Android don't have, the same reason the APK
+doesn't use assets. Embedded, `bench` in ply.wasm is the same code as
+everywhere else and CI's "WASM bench = native bench" covers it unchanged.
+
+**SIMD comes with it.** Scalar NNUE measured −68% nodes/s natively (LOG.md),
+so the website switches only with `-msimd128` for ply.wasm, which needs the
+planned "browser too old" check first (`WebAssembly.validate` on a tiny SIMD
+module; Chrome 91+, Firefox 89+, Safari 16.4+). One change, in this order:
+the check (tested with a forced failure), then SIMD ply.wasm, then the net,
+then `Eval nnue` as the website's default.
+
+**Size (measured on today's files):**
+
+| | raw | gzip -9 |
+|---|---|---|
+| ply.wasm today | 234,230 B | 98,376 B |
+| the net (ply-75ffcda4) | 394,788 B | 213,676 B |
+| ply.wasm with the net (estimate) | about 630 KB | about 312 KB |
+
+Brotli (what Vercel serves when the browser accepts it) is a little smaller;
+measured at the build. Only Play and Analysis load the engine.
+
+**Budgets** (`web/budgets.json`), by the existing rule (measured + 5%, set
+on the real build, not on this estimate):
+- `wasmBytes` 245,942 → the new raw size + 5% (about 660 KB);
+- Play and Analysis `totalTransferKB` (389.9, 384.4) → measured + 5% (about
+  +215 KB each); the other pages unchanged (they don't load the engine);
+- `engineReadyMs` stays **2,000** at 4× CPU slowdown: the net is parsed
+  once, lazily (`NNUE::embedded()`), at the first NNUE eval, not at load;
+  instantiation copies 394 KB more. Measured in `e2e/perf.e2e.ts`; if it
+  misses, that is a finding to report, not a budget to raise silently.
+- Lighthouse LCP/TBT unchanged: the engine loads in a worker.
+
+**Offline cache and updates:** no change to `sw.js`. Its version is a hash of
+every precached file's content, so the new ply.wasm makes a new version: it
+installs into a new cache whole or not at all, the page shows "Update
+available", and the old cache is deleted on activation. A returning user
+downloads the new ply.wasm once (about 312 KB gzip); offline keeps working
+on the old version until they reload. The fixed 128 MiB WASM heap holds the
+net twice (embedded bytes and the parsed copy, 0.8 MB) without change.
+
+**Versioning:** the net's name (`ply-<sha8>.nnue`) is printed by `bench` and
+goes into the engine's `id name` (e.g. "Ply (nnue 75ffcda4)") and About; a
+new net is a new file name, a new ply.wasm hash and a new service-worker
+version, so a page never runs one deploy's engine with another's net.
+
+**Checks before it ships:** WASM bench = native bench for both evals (the
+unit tests already do it for the net); the website's `/bench/` page shows
+both numbers; nodes/s on the laptop's Chrome and the owner's phone (Chrome
+and the app), against the prediction (−25 to −45%); a whole game offline;
+Lighthouse and size budgets in CI.
+
 ## Training data (Weeks 2-3)
 
 **`datagen`** (C++, in the engine's tools): self-play, one game per thread,
