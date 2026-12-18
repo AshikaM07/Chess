@@ -19,6 +19,7 @@ All numbers are measured; the method and raw results for each are in [docs/LOG.m
 | | |
 |---|---|
 | **Strength** | **≈ 2560 on the CCRL Blitz scale**, an estimate (2561, 95% range 2535–2586) from a 600-game gauntlet against three CCRL-rated engines on a laptop at 10+0.1. CCRL plays 2'+1" on its own hardware, so the transfer is an unmeasured bias, and phones are slower, so Ply plays weaker there. |
+| **Neural-network eval** | An NNUE net trained on 8M positions of Ply's own self-play beat Ply's hand-written eval by **+123.7 ± 25.6 Elo** (SPRT, 556 games at 10+0.1). Measured in self-play against our own classic eval only, not a rating: the ≈ 2560 above is the hand-written eval's, and the net gets no rating estimate until a new gauntlet. |
 | **Reliability** | **10,000 test games: 0 illegal moves, 0 crashes.** (4 time losses at a 1-second control, traced to system stalls; see the LOG.) |
 | **Every engine change SPRT-tested** | Each search or eval change was kept only if a sequential probability ratio test (fastchess) accepted it; rejected ones are logged too. Example: Texel tuning, **+65.9 ± 19.1 Elo** over 1,040 games. |
 | **One engine everywhere** | The bench (50 fixed positions, depth 5) gives **289,924 nodes** natively, in WebAssembly and on Android; CI checks it on `main` and on pull requests. |
@@ -67,6 +68,7 @@ flowchart LR
 | Transposition table | Always-replace entries, mate scores adjusted by ply | [tt.cpp](engine/src/tt.cpp) |
 | Draws and time | Repetition and fifty-move detection, soft and hard time limits | [search.cpp](engine/src/search.cpp#L784) |
 | Evaluation | Tapered middlegame/endgame eval: material, piece-square tables, pawn structure (isolated, passed; pawn hash table), mobility, bishop pair | [eval.cpp](engine/src/eval.cpp) |
+| Neural-network eval (NNUE) | 768 → 256 × 2 → 1, integer inference (int16, AVX2 / NEON / WASM SIMD paths equal to scalar), an accumulator stack updated on make/unmake, trained in PyTorch on self-play data | [nnue.h](engine/src/nnue.h), [tools/nnue](tools/nnue) |
 | Tuning | Texel tuning of the eval weights on quiet positions from 15,671 of Ply's own games | [tools/texel](tools/texel), [eval_weights.h](engine/src/eval_weights.h) |
 | Protocol | UCI, plus `bench`, `legalmoves`, `san` and `fromsan` for the apps | [uci.cpp](engine/src/uci.cpp) |
 
