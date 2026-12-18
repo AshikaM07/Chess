@@ -6374,3 +6374,47 @@ for about 2 s, and a status file that still can't be written is logged,
 never fatal. A test holds the file open the way a reader does. No data
 lost; restarted with the same run.
 
+## 2026-12-18 — 8M data done; the λ sweep
+
+**Data:** 8,019,833 positions in 392 shards, done 17:47 (the owner paused it
+overnight; it resumed from its shards). Late in the run the laptop
+throttled (processor performance 59%, against about 170% the night
+before) and the runner paused itself for 5 minutes several times; one
+short pause on battery. After the split and duplicate removal: 7,007,833
+training and 354,853 validation positions (373 / 19 shards); 4,748
+validation games found of 4,750 recorded.
+
+**Sweep** (RTX 4050, same seed and split, patience 5):
+
+| λ | net | epochs run / best | train time | GPU max | own val loss | vs λ=0 | vs λ=0.5 | vs λ=1 | C++ vs PyTorch mean / p99 / max cp | P/N/B/R/Q cp | corr. with search |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | ply-c86c36f3 | 42 / 37 | 264 s | 71 °C | 0.00202 | 0.00202 | 0.02764 | 0.10271 | 3.28 / 9.97 / 15.06 | 34/232/308/373/845 | 0.968 |
+| 0.1 | ply-7e788039 | 27 / 22 | 157 s | 69 °C | 0.00324 | 0.00236 | 0.02652 | 0.10012 | 3.04 / 9.81 / 15.52 | 28/258/295/420/962 | 0.964 |
+| 0.25 | ply-4a784ede | 10 / 5 | 59 s | 68 °C | 0.00852 | 0.00364 | 0.02576 | 0.09731 | 3.30 / 11.03 / 16.50 | 60/287/360/486/1060 | 0.950 |
+| 0.5 | ply-0e51d2a6 | 9 / 4 | 54 s | 67 °C | 0.02580 | 0.00725 | 0.02580 | 0.09378 | 3.99 / 13.27 / 20.89 | 58/385/478/612/1392 | 0.928 |
+
+All four: C++ equals the exact integer reference on all 10,000 positions,
+AVX2 = scalar on every one, colour symmetry 1,000 of 1,000. Export
+margins: accumulator headroom ×4.0 to ×11.2, output ×486 to ×596, every
+weight well inside its type. (NEON and WASM SIMD = scalar are checked by CI
+on the test nets, not on these files.)
+
+**The rule's decision:** on the game-result target the order is 0.5, 0.25,
+0.1, 0; second minus first 0.00353, 95% bootstrap over 4,748 games
+[0.00311, 0.00397], outside the noise: **λ = 0.5 (ply-0e51d2a6)**.
+
+**Misses and observations, kept as found:**
+- **C++ vs PyTorch missed the prediction** (mean ≤ 3 cp, max ≤ 15 cp) on all
+  four real nets: means 3.0–4.0 cp, maxima 15.1–20.9 cp. The pilot net at
+  QB = 256 met it (2.3 / 11.7); the real nets' outputs are larger (mean
+  |eval| 401 cp for λ = 0.5), and the error grows with them. The integer
+  path itself is exact; the gap is quantization.
+- **The result-heavy nets overfit within a few epochs:** λ = 0.5 was best at
+  epoch 4, after which validation loss rose while training loss kept
+  falling; λ = 0.25 at epoch 5. λ = 0 and 0.1 trained for 37 and 22. About
+  93,000 games give few independent result labels, which is the case the
+  staged plan named for extending toward 15M.
+- **The winner sits at the edge of the range tried** (0.5 was the largest
+  λ). Its scale is larger than the classic eval's (queen ≈ 1,392 cp), which
+  matters for search margins tuned on the classic scale.
+
