@@ -6510,3 +6510,39 @@ Android emulator (x86_64, scalar): bench 289924 in 675 ms and **NNUE 246993
 in 596 ms** through the bridge; website deployed unchanged (ply.wasm has no
 net). **Release APK 2,963,108 → 3,793,188 bytes (+0.83 MB;** predicted +0.79
 MB, about 3.75 MB): the net is embedded in both ABIs' libraries.
+
+## 2026-12-18 — SPRT: NNUE (λ = 0.5, calibrated, ply-75ffcda4) vs classic: **H1**
+
+Approved by the owner. Engine binary from 3964eed (both bench numbers checked
+on the copy), new = Eval nnue, base = Eval classic; 10+0.1, bounds [0,
+5], cap 3,000, openings_balanced.epd, concurrency 2, Idle priority, in
+chess-data/sprt/nnue-l0.5-cal (not the repo root, whose config.json and
+sprt_games.pgn are the owner's).
+
+**Result after 556 games: H1 accepted** (LLR 2.96 of 2.94).
+
+| | |
+|---|---|
+| Elo | **+123.7 ± 25.6** (nElo +152.2 ± 28.9) |
+| W / L / D | 306 / 116 / 134 (67.1%) |
+| Pentanomial (0-2) | 7 / 36 / 77 / 76 / 82 |
+| Time losses | 0 |
+| Average depth by block | 14.04 (games 0-499), 14.69 (500-558) |
+
+Predicted: H1 within the cap, 70%; median +100 Elo (−50 to +250). The
+result is inside the range; the cap wasn't needed (556 games, about 2 h 30
+min of play).
+
+**The run, honestly:** the laptop went on battery at game 543 (21:25) and
+Windows switched to the Silent plan; the power guard stopped the match as
+designed (the "game 545 stalled" line is fastchess being stopped, not an
+engine). Resumed from config.json at game 540; the owner allowed the rest on
+battery with the plan back on Performance (SPRT_ALLOW_BATTERY=1: only the
+battery check off; the plan, lid, sleep and throttle guards on). The last 16
+games of the SPRT were played on battery. Games 541-543 were played twice
+(before the stop and replayed after it): the SPRT counts only the replays,
+the PGN has both (559 games).
+
+**Not done yet:** the default is still classic (DESIGN.md: the default flips
+when NNUE passes, with a new bench number in the commit messages), and the
+phone-speed check (about 1,000 games at 1+0.01) waits for the owner's OK.
