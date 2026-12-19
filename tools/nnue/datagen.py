@@ -460,11 +460,71 @@ def supervisor_alive(d: Path) -> psutil.Process | None:
     return None
 
 
+LOCK = "run.lock"
+
+
+def _datagen_process(pid: int) -> bool:
+    try:
+        return "datagen.py" in " ".join(psutil.Process(pid).cmdline())
+    except (psutil.Error, OSError):
+        return False
+
+
+def acquire_lock(d: Path) -> bool:
+    """One run per folder (LOG.md, 2026-12-19). run.lock is created atomically
+    (O_EXCL) and holds the PID of the process that owns the run: `start`,
+    then the supervisor it launches. False if a live datagen process holds
+    it; a lock whose process is gone (or isn't this runner) is taken over.
+    tools/when_plugged_in.sh reads the same file."""
+    path = d / LOCK
+    for _ in range(2):
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                holder = int(path.read_text().strip() or 0)
+            except (OSError, ValueError):
+                holder = 0
+            if holder and holder != os.getpid() and _datagen_process(holder):
+                return False
+            path.unlink(missing_ok=True)  # stale
+            continue
+        with os.fdopen(fd, "w") as f:
+            f.write(str(os.getpid()))
+        return True
+    return False
+
+
+def hand_lock_to(d: Path, pid: int) -> None:
+    (d / LOCK).write_text(str(pid))
+
+
+def release_lock(d: Path) -> None:
+    """Removes the lock only if this process holds it."""
+    path = d / LOCK
+    try:
+        if int(path.read_text().strip() or 0) == os.getpid():
+            path.unlink()
+    except (OSError, ValueError):
+        pass
+
+
 def cmd_start(a) -> None:
     d = run_dir(a.run)
-    d.mkdir(parents=True, exist_ok=True)
-    if supervisor_alive(d):
+    # Refuse before touching anything when the run is active.
+    if d.exists() and (supervisor_alive(d) or not acquire_lock(d)):
         sys.exit(f"{a.run} is already running: python tools/nnue/datagen.py status --run {a.run}")
+    d.mkdir(parents=True, exist_ok=True)
+    if not (d / LOCK).exists() and not acquire_lock(d):  # a new run's folder
+        sys.exit(f"{a.run} is already running: python tools/nnue/datagen.py status --run {a.run}")
+    try:
+        _start(a, d)
+    except BaseException:
+        release_lock(d)
+        raise
+
+
+def _start(a, d: Path) -> None:
     if on_battery():
         sys.exit("on battery: plug the laptop in first")
     if a.threads > MAX_THREADS:
@@ -501,6 +561,10 @@ def cmd_start(a) -> None:
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=open(d / "supervisor.err", "a"), creationflags=flags,
                          close_fds=True)
+    hand_lock_to(d, p.pid)  # the supervisor owns the run (and the lock) from here
+    # When a run last started here: tools/when_plugged_in.sh cancels a job
+    # scheduled before it.
+    (d / ".last_start").touch()
     st = read_json(d / "status.json", {})
     st["pid"] = p.pid
     write_json(d / "status.json", st)
@@ -576,7 +640,11 @@ def main() -> None:
     elif a.cmd == "stop":
         cmd_stop(a)
     else:
-        supervise(run_dir(a.run))
+        d = run_dir(a.run)
+        try:
+            supervise(d)
+        finally:
+            release_lock(d)
 
 
 if __name__ == "__main__":

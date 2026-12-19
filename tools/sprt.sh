@@ -66,6 +66,31 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# One match per folder (docs/LOG.md, 2026-12-19: a scheduled start launched a
+# second sprt.sh beside a running match and moved its config.json aside).
+# The lock is a directory (mkdir is atomic) holding this script's PID. A
+# second start while the holder is alive refuses and exits before touching
+# any file; a lock left by a process that no longer exists is taken over.
+# tools/when_plugged_in.sh reads the same lock.
+LOCK_DIR=.sprt.lock
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+    HOLDER="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
+    if [ -n "$HOLDER" ] && kill -0 "$HOLDER" 2>/dev/null; then
+        echo "Refusing to start: a match is already running in $(pwd) (sprt.sh PID $HOLDER)." >&2
+        exit 3
+    fi
+    echo "Taking over a stale lock (PID ${HOLDER:-unknown} is gone)." >&2
+    rm -rf "$LOCK_DIR"
+    mkdir "$LOCK_DIR" || { echo "Refusing to start: couldn't take the lock in $(pwd)" >&2; exit 3; }
+fi
+echo $$ > "$LOCK_DIR/pid"
+KEEPAWAKE_PID=""
+cleanup() {
+    [ -n "$KEEPAWAKE_PID" ] && kill "$KEEPAWAKE_PID" 2>/dev/null || true
+    rm -rf "$LOCK_DIR"
+}
+trap cleanup EXIT
+
 # Power preconditions (tools/power_check.ps1): on AC, Windows plan
 # Performance, Armoury Crate in Performance mode, lid open (internal display
 # active). Checked before the match and again at every throttle-guard
@@ -85,6 +110,10 @@ if ! power_ok; then
     exit 1
 fi
 
+# When a match last started here (past the lock and the power checks):
+# tools/when_plugged_in.sh cancels a job scheduled before it.
+touch .last_start
+
 NEW_ENGINE="${1:?usage: sprt.sh <new_engine> <base_engine> [elo0] [elo1] [tc] [book]}"
 BASE_ENGINE="${2:?usage: sprt.sh <new_engine> <base_engine> [elo0] [elo1] [tc] [book]}"
 ELO0="${3:-0}"
@@ -102,11 +131,9 @@ GUARD_EVERY="${SPRT_GUARD_EVERY:-500}"
 SPRT_ARGS=(-sprt elo0="$ELO0" elo1="$ELO1" alpha=0.05 beta=0.05)
 [ "${SPRT_FIXED:-0}" = "1" ] && SPRT_ARGS=()
 
-KEEPAWAKE_PID=""
 if command -v powershell.exe >/dev/null 2>&1; then
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SCRIPT_DIR/keep_awake.ps1" &
-    KEEPAWAKE_PID=$!
-    trap '[ -n "$KEEPAWAKE_PID" ] && kill "$KEEPAWAKE_PID" 2>/dev/null || true' EXIT
+    KEEPAWAKE_PID=$!  # stopped by cleanup (the EXIT trap above)
 fi
 
 PGN_FILE=sprt_games.pgn

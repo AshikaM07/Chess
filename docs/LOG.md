@@ -6546,3 +6546,37 @@ the PGN has both (559 games).
 **Not done yet:** the default is still classic (DESIGN.md: the default flips
 when NNUE passes, with a new bench number in the commit messages), and the
 phone-speed check (about 1,000 games at 1+0.01) waits for the owner's OK.
+
+## 2026-12-19 — A scheduled start beside a running match; locks
+
+**What happened:** the 1+0.01 phone-speed check waited overnight for mains
+power through an ad-hoc "start when plugged in" job. In the morning I started
+the match by hand at 11:15 without stopping that job; at 11:17 its power
+check passed and it launched a second sprt.sh in the same folder. That copy
+moved the running match's config.json to config.json.prev, failed to move the
+open PGN and exited before starting fastchess. One fastchess kept running;
+sprt.log (the result) was untouched; the second copy overwrote the running
+match's console output (runner.out). fastchess rewrites config.json as it
+goes. No games lost or mixed.
+
+**Fixed (the owner's request):**
+- **tools/sprt.sh:** a lock per folder, .sprt.lock (a directory: mkdir is
+  atomic) holding the script's PID. A second start while the holder is alive
+  refuses (exit 3) before touching any file; a lock whose process is gone is
+  taken over; the lock is removed on exit. After the power checks pass, the
+  script touches .last_start.
+- **The datagen runner:** un.lock, created with O_EXCL and holding the PID of
+  start, then of the supervisor it launches (removed when the supervisor
+  exits). start refuses before touching any file if a live datagen process
+  holds it (or status.json names a live supervisor, as before). It touches
+  .last_start when the supervisor is launched.
+- **tools/when_plugged_in.sh DIR COMMAND...:** the scheduled start, no longer
+  ad hoc. Waits for two passing power checks a minute apart, and **cancels
+  itself, starting nothing,** if the folder has an active match or run (either
+  lock) or one was started there after the job was scheduled (.last_start
+  newer than the job: a match started by hand and already finished counts).
+- Tests (tools/nnue/test_locks.py, in CI): sprt.sh refuses beside a live lock
+  with every file byte-identical, and takes over a stale one; the runner's lock
+  (live, stale, not ours) and start refusing with files unchanged; the
+  waiter cancelling beside a running match and after a start by hand, and
+  starting otherwise (Linux CI; on the laptop it needs mains power).
