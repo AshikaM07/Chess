@@ -6831,3 +6831,11 @@ it should say it predates NNUE.
 the IndexedDB read, and the busy CI runner was still reading. The browser
 jobs then couldn't start (they need that step's build). It passed 5 of 5
 locally. The test now waits for the page to say it's ready. Test only.
+
+**Step 4 confirmed (run 50461922614, 02ec6ed):** green and deployed, so the
+website plays NNUE. ply.wasm 647,329 B (309.7 KB gzip; budget 678,607).
+Engine ready at 4× CPU slowdown: 822, 791, 648, 640 and 699 ms, **median
+699 ms** (budget 2,000; 968 before the flip, so within run-to-run noise).
+Lighthouse /play/: performance 100, LCP 915 ms, TBT 31 ms, 617.3 KB. The
+full-game browser tests pass with NNUE. All four steps of "The net on the
+website" are done.
