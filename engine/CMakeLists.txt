@@ -89,7 +89,7 @@ if(EMSCRIPTEN)
     # (web/engine/ply-worker.js) sends one UCI line per ply_command() call;
     # output arrives line by line through Module.print.
     add_executable(ply_wasm src/wasm_main.cpp)
-    target_link_libraries(ply_wasm PRIVATE engine_core engine_net_none)
+    target_link_libraries(ply_wasm PRIVATE engine_core engine_net)
     set_target_properties(ply_wasm PROPERTIES OUTPUT_NAME ply SUFFIX ".js")
     target_link_options(ply_wasm PRIVATE
         -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createPly

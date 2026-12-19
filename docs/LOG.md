@@ -6753,3 +6753,19 @@ will show their own numbers.
   when the size check failed. On 64948ad, with the sizes passing, WebKit
   passed. Nothing to fix.
 - Same run, emulator: the "Ply answered" race above (fixed in 8e2e4f4).
+
+## 2026-12-19 — Website NNUE, step 3: the net in ply.wasm (website still classic)
+
+ply.wasm links the net (ply-75ffcda4). The website sets Eval classic itself
+until step 4; the Android app's page uses the engine's default (nnue).
+CI's WASM bench now checks classic and NNUE against native.
+
+**Predictions:**
+- WASM bench = native for both: 289924 classic, 246993 NNUE.
+- ply.wasm about 646 KB raw (251,449 + 394,788 + a little), about 310 KB
+  gzip. Over the 264,021 budget: re-set by the rule from the measured size.
+- Play and Analysis total transfer about +210 KB gzip, over their budgets:
+  re-set by the rule (measured + 5%). The other pages are unchanged.
+- Engine ready stays under 2,000 ms (the net is parsed at the first NNUE
+  eval, not at load). If it doesn't, that's a finding to report, not a
+  budget to raise.

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { isAndroid } from "@/lib/native";
-import { createPlyEngine, type PlyEngine } from "@/lib/ply-engine";
+import { createPlyEngine, WEB_EVAL, type PlyEngine } from "@/lib/ply-engine";
 import styles from "./Bench.module.css";
 
 /** Bench's node count for each eval: the same on every build (native, WASM, Android).
@@ -86,7 +86,8 @@ export default function Bench({ createEngine = createPlyEngine }: { createEngine
                 const c = evalChoices(id.options);
                 if (c) {
                     setEvals(c.evals);
-                    setChoice(c.initial);
+                    // The website starts on the eval it plays with; the app on the engine's default.
+                    setChoice(isAndroid() || !c.evals.includes(WEB_EVAL) ? c.initial : WEB_EVAL);
                 }
                 setReady(true);
             },

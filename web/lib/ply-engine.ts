@@ -433,10 +433,20 @@ export class PlyEngine {
     }
 }
 
+/**
+ * The eval the website plays with. ply.wasm has the net (DESIGN.md, "The net
+ * on the website", step 3), but the website stays classic until step 4
+ * makes NNUE its default. The Android app uses the engine's own default (nnue).
+ */
+export const WEB_EVAL: "classic" | "nnue" = "classic";
+
 /** Starts the engine: in a browser module worker, or in the Android app through its bridge (lib/native.ts). */
 export function createPlyEngine(
     workerUrl: string | URL = "/engine/ply-worker.js",
 ): PlyEngine {
     if (isAndroid()) return new PlyEngine(new NativeWorker());
-    return new PlyEngine(new Worker(workerUrl, { type: "module" }));
+    const engine = new PlyEngine(new Worker(workerUrl, { type: "module" }));
+    // Queued by the worker until the engine has loaded; runs before "uci".
+    engine.setOption("Eval", WEB_EVAL);
+    return engine;
 }

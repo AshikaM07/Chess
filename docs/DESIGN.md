@@ -3483,6 +3483,16 @@ be "wasm-simd128". There's still no net in ply.wasm, so the website still runs
 classic; SIMD reaches it only through LLVM's auto-vectorisation. Bench must
 still equal native (CI). Size and speed are in LOG.md.
 
+*As built, step 3 (the net in ply.wasm), 2026-12-19:* `ply_wasm` links
+`engine_net`, so the Eval option and the net are in the website's engine,
+with the engine's own default (nnue). The website still plays classic: the
+page sets `Eval classic` before `uci` (`WEB_EVAL` in `lib/ply-engine.ts`),
+and step 4 flips that one constant. The website's /bench/ starts on the
+website's eval and offers NNUE. The app's page doesn't set it, so it runs
+the engine's default (nnue), as on the phone. CI's WASM checks run bench
+for both evals against native, and the protocol stress uses the nnue number.
+Budgets get re-set by the rule from this build's measured sizes.
+
 ## Training data (Weeks 2-3)
 
 **`datagen`** (C++, in the engine's tools): self-play, one game per thread,

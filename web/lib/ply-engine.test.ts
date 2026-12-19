@@ -1,6 +1,6 @@
 // Unit tests for PlyEngine with a fake worker: no WASM needed.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EngineError, PlyEngine, parseBestMove, parseFromSan, parseInfo, parseLegalMoves, type WorkerLike } from "./ply-engine";
+import { EngineError, PlyEngine, WEB_EVAL, createPlyEngine, parseBestMove, parseFromSan, parseInfo, parseLegalMoves, type WorkerLike } from "./ply-engine";
 
 class FakeWorker implements WorkerLike {
     sent: string[] = [];
@@ -277,5 +277,27 @@ describe("PlyEngine", () => {
         expect(worker.terminated).toBe(true);
         await expect(bm).rejects.toThrow("engine was closed");
         expect(() => engine.send("uci")).toThrow("engine is closed");
+    });
+});
+
+describe("createPlyEngine (the website)", () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    // ply.wasm has the net, whose own default is nnue: the website sets its eval first.
+    it("sets the website's eval before anything else", () => {
+        const sent: string[] = [];
+        vi.stubGlobal(
+            "Worker",
+            class {
+                postMessage(m: string) {
+                    sent.push(m);
+                }
+                addEventListener() {}
+                terminate() {}
+            },
+        );
+        createPlyEngine();
+        expect(WEB_EVAL).toBe("classic");  // until step 4 (DESIGN.md, "The net on the website")
+        expect(sent[0]).toBe(`setoption name Eval value ${WEB_EVAL}`);
     });
 });
