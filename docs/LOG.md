@@ -6863,3 +6863,90 @@ ply-75ffcda4 (256: best epoch 4, 54 s, val loss 0.02580, k 0.6835).
   Training under a minute. C++ vs PyTorch mean 2.5-4 cp. Headroom higher.
   Nodes/s +15 to +30%. 197,412 B.
 - **The SPRT outlook** is given with the checks, before asking.
+
+## 2026-12-19 — Experiment 1 trained: 512 and 128, checks before any SPRT
+
+Both nets trained as planned (same data, split, seed 1, λ = 0.5) and were
+calibrated the same way. Builds: `PLY_NNUE_HIDDEN` 512 and 128, each with
+its net embedded. No SPRT has run.
+
+| | 256 (shipped) | 512 | 128 |
+|---|---|---|---|
+| Net (calibrated) | ply-75ffcda4 | ply-33ead337 | ply-a704fed3 |
+| Size (gzip −9) | 394,788 B (213,644) | 789,540 B (415,424) | 197,412 B (110,441) |
+| Best epoch | 4 | 3 | 4 |
+| Training | 54 s | 86 s | 37 s |
+| GPU max | 67 °C | 68 °C | 63 °C |
+| Own val loss (λ = 0.5) | 0.025797 | 0.025819 (+0.1%) | 0.025742 (−0.2%) |
+| Calibration k | 0.6835 | 0.6851 | 0.6936 |
+| C++ vs PyTorch mean / p99 / max (cp) | 3.08 / 10.2 / 14.8 | 2.85 / 9.5 / 13.3 | 2.56 / 8.4 / 14.5 |
+| AVX2 = exact integer reference | yes | yes | yes |
+| Colour symmetry | 1,000 / 1,000 | 1,000 / 1,000 | 1,000 / 1,000 |
+| Accumulator headroom | ×11.2 | ×11.8 | ×11.4 |
+| Output headroom | ×724 | ×588 | ×1,043 |
+| Correlation with search | 0.928 | 0.927 | 0.929 |
+| P / N / B / R / Q (cp) | 40/263/327/418/950 | 32/260/349/412/916 | 31/251/326/395/930 |
+| Bench nodes, depth 8 | 1,565,723 | 1,478,003 | 1,770,748 |
+| Nodes/s, depth 8 (median of 5) | 1,200,707 | 1,006,814 (**−16%**) | 1,284,081 (**+7%**) |
+| Time for bench 8 | 1.30 s | 1.47 s (+13%) | 1.38 s (+6%) |
+
+The scalar builds with random nets also give the same output as AVX2 at 128
+and 512 (unit tests). Nodes/s: one thread, AVX2, 5 interleaved rounds:
+
+| | 256 | 512 | 128 |
+|---|---|---|---|
+| runs | 1.19-1.22M | 0.98-1.02M | 1.27-1.36M |
+
+**Like-for-like losses on the same 354,853 validation positions:**
+- The table's val loss column is each net's own loss before calibration.
+- After calibration, all against game results (λ = 1), with a paired
+  bootstrap over the 4,748 validation games (2,000 resamples):
+  - 256: 0.100873.
+  - 512: +0.000058 (95% interval −0.000163 to +0.000275).
+  - 128: +0.000033 (95% interval −0.000157 to +0.000206).
+- Neither differs from 256 beyond noise.
+- Against the search scores (λ = 0): 256 0.004362, 512 0.004318, 128
+  0.004218.
+
+**Predictions vs results:**
+- **512:**
+  - Hit: best epoch 3 (predicted 2-4); val loss +0.1% (within ±2%); AVX2
+    exact; symmetry 1,000 / 1,000.
+  - Missed: training 86 s (predicted 1.5-3 min, slightly faster); C++ vs
+    PyTorch 2.85 cp (predicted 3-5, slightly better; the raw net was 4.05);
+    accumulator headroom ×11.8 (predicted ×6-10, wrong direction); nodes/s
+    −16% (predicted −25 to −40%).
+- **128:**
+  - Hit: best epoch 4 (predicted 4-8); training under a minute; C++ vs
+    PyTorch 2.56 cp (predicted 2.5-4); headroom higher.
+  - **Missed:** own val loss is 0.2% *better* than 256's (predicted 1-4%
+    worse); nodes/s +7% (predicted +15 to +30%).
+- A likely reason (not tested): 7M positions are too few for the larger
+  layers to help, so all three sizes reach the same loss. Experiment 2
+  (more data) would test it.
+- The speed gaps are smaller than the 2× and ½× of the hidden layer:
+  - Much of the search's per-node cost isn't the net.
+  - Accumulator updates are incremental.
+
+**Costs if adopted (estimated, not built):**
+- **512:**
+  - ply.wasm about 1,042,000 B (+61%, about +200 KB gzip). That's over the
+    678,607 B budget, so the wasm and transfer budgets would need re-setting
+    by the rule.
+  - The 2,000 ms engine-ready budget needs a CI measurement (699 ms now).
+  - The APK carries the net in both ABIs' libraries (arm64-v8a, x86_64):
+    about +0.8 MB uncompressed.
+- **128:**
+  - ply.wasm about 450,000 B (about −100 KB gzip).
+  - APK about −0.4 MB.
+
+**SPRT predictions (10+0.1, concurrency 2, about 230 games/h, so about 13 h
+at the 3,000 cap):**
+- **512 vs 256, [0, 5]:**
+  - Expect H0 (no gain), probably well before the cap.
+  - It's 16% slower with no better loss: roughly −5 to −15 Elo.
+  - P(pass) about 10% (it was 45% before training).
+- **128 vs 256, [−3, 1]:**
+  - Expect a pass: same loss, 7% faster, roughly 0 to +5 Elo.
+  - P(pass) about 65%.
+  - A pass adopts it only with the owner's approval of the smaller net.
