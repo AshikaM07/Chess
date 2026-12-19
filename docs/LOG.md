@@ -6622,3 +6622,31 @@ not built), so CI's native-vs-WASM bench step selects classic explicitly. The
 /bench/ page now checks the number for the eval the engine reports. TARKA-BOT
 stays paused, pinned to its own engine binary; the default matters only when
 the owner resumes it.
+
+## 2026-12-19 — The emulator's "lost" d2 tap this time was the test's
+
+**Run 50451457378 (08d7912, which changed no app code) failed in AppTest:**
+"d2 not selected by one touch" after 1. e4, the symptom of 2026-12-08. I
+did not rerun it or bring back the retry; I read the logcat first.
+
+**The cause is in the test.** The logcat puts "ok Ply answered 1. e4" at
+23.768 s, but the page sent `go` at 23.772 and got `bestmove d7d5` at
+23.789. The test touched d2 at 23.788, while Ply was still thinking, and
+the board correctly ignores taps then (Play's test "the board takes no
+moves while Ply thinks"). The test's wait passed early because of operator
+precedence: `status()` expanded to `(…).textContent||''`, used as
+`${status()}.startsWith('Your move') && board !== afterE4`, which reads
+`text || (''.startsWith(…) && …)`. That is true as soon as the status line
+has any text. Every wait built on it ("Play: Your move.", "Ply answered",
+the two resume checks) has been this weak since the test was written
+(5d1ac7b).
+
+**The fix:** `status()` is parenthesised, so those waits now check what
+they say. No app change. A Play test in jsdom with an instant 1...d5 and
+the d2 tap before and after the legal moves arrive passed both ways
+(scratch, not kept), consistent with the board not being at fault.
+
+**What this says about 2026-12-08:** the third cause there was real (the
+event recorder showed the legal moves arriving between press and click),
+and its fix stays. The earlier lost taps may have been partly this test
+bug too; I can't tell from those runs' logs.

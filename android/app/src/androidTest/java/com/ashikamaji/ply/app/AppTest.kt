@@ -125,7 +125,11 @@ class AppTest {
         onWebView().withElement(findElement(Locator.XPATH, "//button[contains(normalize-space(.), '$text')]")).perform(webClick())
     }
 
-    private fun status() = "(document.querySelector('[role=status]')||{}).textContent||''"
+    // Parenthesised: it is used as `${status()}.startsWith(...) && ...`, and
+    // without them that read `text || (''.startsWith(...) && ...)`, true as
+    // soon as the status had any text (run 50451457378 "saw" Ply answer 1. e4
+    // before the page had sent go, and touched d2 while Ply was thinking).
+    private fun status() = "((document.querySelector('[role=status]')||{}).textContent||'')"
     /** Every piece on the board and its square, sorted: the position, as the page shows it. */
     private val boardJs = "[...document.querySelectorAll('[data-square] [data-piece]')].map(p => p.closest('[data-square]').dataset.square + p.dataset.piece).sort().join(' ')"
     /**
