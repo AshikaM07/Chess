@@ -6650,3 +6650,10 @@ the d2 tap before and after the legal moves arrive passed both ways
 event recorder showed the legal moves arriving between press and click),
 and its fix stays. The earlier lost taps may have been partly this test
 bug too; I can't tell from those runs' logs.
+
+**Also (the flip's web run, 50453141827):** the page-side Android e2e test
+failed. In d89f6bf I had changed its expected bench to NNUE 246993, but its
+"app engine" is a fake bridge running the website's ply.wasm, which has no
+net and reports classic 289924. That expectation is restored. The native
+default (246993) is checked where the native engine runs: AppTest and
+NativeEngineProtocolTest on the emulator, which passed in the same run.
