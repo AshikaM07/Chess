@@ -6950,3 +6950,43 @@ at the 3,000 cap):**
   - Expect a pass: same loss, 7% faster, roughly 0 to +5 Elo.
   - P(pass) about 65%.
   - A pass adopts it only with the owner's approval of the smaller net.
+
+## 2026-12-19 — SPRT 512 vs 256: **invalid (throttled)**, 512 behind throughout
+
+Approved by the owner. new = ply512.exe (`PLY_NNUE_HIDDEN` 512,
+ply-33ead337), base = ply256.exe (ply-75ffcda4, bench 246993), both built
+at c78885c; 10+0.1, [0, 5], cap 3,000, openings_balanced.epd,
+concurrency 2, Idle priority, plugged in, in chess-data/sprt/exp1-h512.
+Started 14:23, ended 20:54.
+
+**The throttle guard stopped it at 1,552 games, so by the rule the result
+is invalid.**
+- The base engine's in-game speed was 2,123,557 nps at baseline, then 98%
+  (games 51-551), 72% (551-1052) and 66% (1052-1551).
+- Two samples in a row were more than 10% low, so the guard aborted.
+- Average depth fell from 15.03 (games 0-499) to 14.45 and 14.09.
+- The power check passed on every loop (on AC, Performance plan, lid open),
+  so the cause wasn't power. Likely heat or other load on the laptop; not
+  measured.
+- 0 time losses.
+
+**As it stood (not a valid result):**
+
+| | |
+|---|---|
+| Games | 1,540 scored |
+| Elo | **−19.2 ± 13.9** (nElo −24.1 ± 17.4) |
+| W / L / D | 445 / 530 / 565 (47.2%) |
+| Pentanomial (0-2) | 101 / 172 / 267 / 171 / 59 |
+| LLR | −1.70 (needs −2.94 for H0) |
+| LOS | 0.32% |
+| Score by block | 45.5%, 48.6%, 47.0%, 54.8% (last 52 games) |
+
+The first ~550 games, before the slowdown, were the worst for 512: −37.7 ±
+21.2 at 620 games. The slowdown hit both engines alike. The whole 95%
+interval is below 0 (upper end −5.3 Elo), so it is very unlikely that 512
+would have passed [0, 5]. The prediction (H0, −5 to −15 Elo) was right in
+direction but too mild.
+
+**512 is not adopted** (the rule adopts it only on an SPRT pass). Whether
+to rerun it for a valid H0 is the owner's call.
