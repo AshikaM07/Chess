@@ -59,8 +59,10 @@ for (const path of ["/play/", "/analysis/"]) {
         const workers: string[] = [];
         page.on("worker", (w) => workers.push(w.url()));
         await page.goto(path);
-        await expect(page.getByRole("alert")).toContainText("This browser is too old for Ply");
-        await expect(page.getByRole("alert")).toContainText("ENGINE_UNSUPPORTED");
+        // Filtered: Next's route announcer is also a role="alert".
+        const screen = page.getByRole("alert").filter({ hasText: "This browser is too old for Ply" });
+        await expect(screen).toBeVisible();
+        await expect(screen).toContainText("ENGINE_UNSUPPORTED");
         expect(workers).toEqual([]);
     });
 }
