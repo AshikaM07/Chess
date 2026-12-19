@@ -6797,3 +6797,31 @@ The same run's too-old e2e test failed on my locator (fixed in 025a68d).
 Real-phone NNUE check skipped by choice (the owner, for now); NEON
 correctness covered by CI (arm64 runner), real-phone nps not measured yet.
 The APK built for it (Ply-0.3.0-295, from ecfc4bd) was not installed.
+
+## 2026-12-19 — Website NNUE, step 4: NNUE is the website's default
+
+**Engine-ready gate, passed first** (run 50459657946, 5f214cf, the net in
+ply.wasm, website still classic): 973, 956, 995, 968 and 964 ms at 4× CPU
+slowdown, **median 968 ms** (budget 2,000). Lighthouse within budget on
+every page, locally and live; deployed.
+
+**The flip:**
+- `WEB_EVAL` "nnue".
+- The engine's `id name` is "Ply (net 75ffcda4)" (native, Android, WASM).
+- About lists the evaluation network (ply-75ffcda4), from `web/lib/net.ts`,
+  tested against CMake's `PLY_NET`.
+
+Locally: the native engine prints the new name and benches 246993; the web
+unit tests pass, except the WASM-engine test run against an old ply.wasm in
+`web/public/engine` (a downloaded build output that git ignores; CI builds
+a fresh one).
+
+**Predictions:**
+- Engine-ready stays under 2,000 ms with NNUE playing (the net is parsed at
+  the first NNUE eval, during Ply's first search, not at load).
+- Sizes unchanged from step 3, give or take the About row.
+- The full-game browser tests pass with NNUE.
+
+**Not changed:** About's "≈ 2560" came from a gauntlet on the classic eval.
+It stays as it is under the no-new-claims rule; the owner decides whether
+it should say it predates NNUE.

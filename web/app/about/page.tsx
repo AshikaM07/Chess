@@ -6,6 +6,7 @@ import Icon from "@/components/Icon";
 import Logo from "@/components/Logo";
 import { InstallRow } from "@/components/PwaUi";
 import { isAndroid } from "@/lib/native";
+import { NET_NAME } from "@/lib/net";
 import styles from "./about.module.css";
 
 export const metadata: Metadata = { title: "About · Ply" };
@@ -27,6 +28,8 @@ const POINTS = isAndroid()
 const COPYRIGHT = "Copyright (c) 2026 Ashika Maji. All rights reserved.";
 const CREDITS: [string, string][] = [
     ["Engine and app", "Ashika Maji"],
+    // The evaluation network, by file name: a new net is a new name (DESIGN.md, "The net on the website").
+    ["Evaluation network", NET_NAME.replace(/\.nnue$/, "")],
     ["Ply engine and app licence", "All rights reserved"],
     ["Pieces and icons", "Original, made for Ply"],
     ["Inter", "SIL Open Font License 1.1"],

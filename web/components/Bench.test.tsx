@@ -92,7 +92,7 @@ describe("bench", () => {
     });
 
     // The app's engine has both evals: /bench/ offers the choice and sets it before the runs.
-    it("with an Eval option: the website starts on its own eval (classic), and NNUE can be chosen", async () => {
+    it("with an Eval option: the website starts on its own eval (nnue), and Classic can be chosen", async () => {
         const sent: string[] = [];
         let evalNow = "nnue";
         const listeners: ((e: { data: unknown }) => void)[] = [];
@@ -111,15 +111,15 @@ describe("bench", () => {
             terminate: () => {},
         };
         render(<Bench createEngine={() => new PlyEngine(worker)} />);
-        const classic = await screen.findByRole("button", { name: "Classic" });
-        expect(classic.getAttribute("aria-pressed")).toBe("true");  // WEB_EVAL, not the engine's default
+        const nnue = await screen.findByRole("button", { name: "NNUE" });
+        expect(nnue.getAttribute("aria-pressed")).toBe("true");  // WEB_EVAL
         const run = screen.getByRole("button", { name: "Run bench 5 times" });
         await userEvent.click(run);
-        await waitFor(() => expect(screen.getByTestId("bench-result").textContent).toContain("nodes 289924 every run (classic)"), { timeout: 3000 });
-        expect(sent.indexOf("setoption name Eval value classic")).toBeLessThan(sent.indexOf("bench"));
-        await userEvent.click(screen.getByRole("button", { name: "NNUE" }));
-        await userEvent.click(run);
         await waitFor(() => expect(screen.getByTestId("bench-result").textContent).toContain("nodes 246993 every run (nnue)"), { timeout: 3000 });
+        await userEvent.click(screen.getByRole("button", { name: "Classic" }));
+        await userEvent.click(run);
+        await waitFor(() => expect(screen.getByTestId("bench-result").textContent).toContain("nodes 289924 every run (classic)"), { timeout: 3000 });
+        expect(sent.indexOf("setoption name Eval value classic")).toBeGreaterThan(sent.indexOf("setoption name Eval value nnue"));
     });
 
     it("no Eval option (the website's ply.wasm today): no choice shown", async () => {

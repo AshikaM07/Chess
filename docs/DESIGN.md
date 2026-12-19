@@ -3498,6 +3498,15 @@ the engine's default (nnue), as on the phone. CI's WASM checks run bench
 for both evals against native, and the protocol stress uses the nnue number.
 Budgets get re-set by the rule from this build's measured sizes.
 
+*As built, step 4 (NNUE the website's default), 2026-12-19:* `WEB_EVAL` is
+"nnue". The engine's `id name` carries the embedded net's tag ("Ply (net
+75ffcda4)") everywhere it runs; a build without a net is plain "Ply". About
+lists "Evaluation network: ply-75ffcda4" under the credits, from
+`web/lib/net.ts`, whose test fails if it differs from CMake's `PLY_NET`. The
+service worker needed no change (a new ply.wasm is a new version, as planned).
+Engine-ready before the flip, with the net in ply.wasm: median 968 ms at 4×
+CPU slowdown (budget 2,000).
+
 ## Training data (Weeks 2-3)
 
 **`datagen`** (C++, in the engine's tools): self-play, one game per thread,

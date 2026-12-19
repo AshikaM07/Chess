@@ -297,7 +297,7 @@ describe("createPlyEngine (the website)", () => {
             },
         );
         createPlyEngine();
-        expect(WEB_EVAL).toBe("classic");  // until step 4 (DESIGN.md, "The net on the website")
+        expect(WEB_EVAL).toBe("nnue");  // step 4 (DESIGN.md, "The net on the website")
         expect(sent[0]).toBe(`setoption name Eval value ${WEB_EVAL}`);
     });
 });

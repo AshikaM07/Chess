@@ -4,15 +4,16 @@
 // they have been downloaded (gh run download <run> -n ply-wasm -D web/public/engine).
 import { afterAll, describe, expect, it } from "vitest";
 import { engineBuilt, nodeWorker } from "../test/node-worker";
+import { NET_NAME } from "./net";
 import { PlyEngine, type Info } from "./ply-engine";
 
 describe.skipIf(!engineBuilt)("PlyEngine with the WASM engine", () => {
     const engine = engineBuilt ? new PlyEngine(nodeWorker()) : (null as unknown as PlyEngine);
     afterAll(() => engine?.quit());
 
-    it("init: id name Ply, Hash 32 / max 32", async () => {
+    it("init: id name Ply with the net's tag, Hash 32 / max 32", async () => {
         const id = await engine.init();
-        expect(id.name).toBe("Ply");
+        expect(id.name).toBe(`Ply (net ${NET_NAME.slice(4, -5)})`);
         expect(id.options.find((o) => o.startsWith("option name Hash"))).toMatch(/default 32 min 1 max 32$/);
         await engine.isReady();
     });

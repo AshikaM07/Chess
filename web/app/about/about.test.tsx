@@ -20,6 +20,7 @@ describe("About", () => {
         expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("About");
         const credits = screen.getByRole("heading", { name: /Credits/ }).parentElement!.textContent!;
         expect(credits).toContain("Original, made for Ply");
+        expect(credits).toContain("Evaluation networkply-75ffcda4");
         expect(credits).toContain("InterSIL Open Font License 1.1");
         expect(credits).toContain("JetBrains MonoSIL Open Font License 1.1");
         expect(credits).toContain("Ply engine and app licenceAll rights reserved");

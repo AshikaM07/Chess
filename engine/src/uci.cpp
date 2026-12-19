@@ -302,7 +302,13 @@ bool handle(const std::string &line) {
     iss >> cmd;
 
     if (cmd == "uci") {
-        std::cout << "id name Ply\n";
+        // The embedded net's tag in the name ("Ply (net 75ffcda4)"): a new net
+        // is a new name, everywhere the engine runs (DESIGN.md, "The net on
+        // the website": versioning). A build without a net is plain "Ply".
+        std::string netTag = NNUE::embedded() ? NNUE::embeddedName() : "";
+        if (netTag.rfind("ply-", 0) == 0) netTag.erase(0, 4);
+        if (netTag.size() > 5 && netTag.compare(netTag.size() - 5, 5, ".nnue") == 0) netTag.erase(netTag.size() - 5);
+        std::cout << "id name Ply" << (netTag.empty() ? "" : " (net " + netTag + ")") << "\n";
         std::cout << "id author Ashika Maji\n";
         std::cout << "option name Hash type spin default "
                   << Search::TranspositionTable::kDefaultMb << " min 1 max "
