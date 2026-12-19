@@ -246,7 +246,7 @@ class AppTest {
         js("location.href = '/bench/'")
         waitUntil("/bench/ ready", 30_000, "[...document.querySelectorAll('button')].some(b => b.textContent.includes('Run bench') && !b.disabled)")
         tapButton("Run bench")
-        waitUntil("bench 289924 every run", 300_000, "(document.querySelector('[data-testid=bench-result]')||{}).textContent?.includes('nodes 289924 every run')")
+        waitUntil("bench 246993 every run (nnue)", 300_000, "(document.querySelector('[data-testid=bench-result]')||{}).textContent?.includes('nodes 246993 every run (nnue)')")
         log("PLYAPPBENCH ${js("document.querySelector('[data-testid=bench-result]').textContent")}")
 
         startFailed?.let { fail("Start game didn't open Play: $it") }

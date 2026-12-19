@@ -5,13 +5,18 @@ import { isAndroid } from "@/lib/native";
 import { createPlyEngine, type PlyEngine } from "@/lib/ply-engine";
 import styles from "./Bench.module.css";
 
-/** Bench's node count: the same on every build (native, WASM, Android). */
-export const BENCH_NODES = 289924;
+/** Bench's node count for each eval: the same on every build (native, WASM, Android).
+ * The engine says which eval it ran ("Eval : classic", "Eval : nnue ply-<sha8>.nnue"):
+ * the website's ply.wasm has no net yet (classic), the app's native engine defaults to nnue. */
+export const BENCH_NODES = { classic: 289924, nnue: 246993 } as const;
+export type BenchEval = keyof typeof BENCH_NODES;
 
 export interface BenchRun {
     nodes: number;
     ms: number;
     nps: number;
+    /** The eval bench ran; "classic" for an engine that doesn't say (before the Eval option). */
+    evalName: BenchEval;
 }
 
 /** Reads bench's summary lines ("Total time (ms) : 6726", "Nodes searched  : 289924"); null until both are seen. */
@@ -23,7 +28,9 @@ export function parseBench(lines: readonly string[]): BenchRun | null {
     const nodes = value("Nodes searched");
     const ms = value("Total time (ms)");
     if (!Number.isFinite(nodes) || !Number.isFinite(ms)) return null;
-    return { nodes, ms, nps: ms > 0 ? Math.round((nodes * 1000) / ms) : 0 };
+    const evalLine = lines.find((l) => l.startsWith("Eval"));
+    const evalName: BenchEval = evalLine?.slice(evalLine.indexOf(":") + 1).trim().startsWith("nnue") ? "nnue" : "classic";
+    return { nodes, ms, nps: ms > 0 ? Math.round((nodes * 1000) / ms) : 0, evalName };
 }
 
 /** The median of the runs' nodes per second (the middle one; the upper middle for an even count). */
@@ -112,7 +119,7 @@ export default function Bench({ createEngine = createPlyEngine }: { createEngine
                     {runs.map((r, i) => (
                         <tr key={i} data-testid="bench-run">
                             <td>{i + 1}</td>
-                            <td className={r.nodes === BENCH_NODES ? "" : styles.bad}>{r.nodes}</td>
+                            <td className={r.nodes === BENCH_NODES[r.evalName] ? "" : styles.bad}>{r.nodes}</td>
                             <td>{r.ms}</td>
                             <td>{r.nps}</td>
                         </tr>
@@ -122,7 +129,9 @@ export default function Bench({ createEngine = createPlyEngine }: { createEngine
             {done && (
                 <p className={styles.result} data-testid="bench-result">
                     Median {medianNps(runs)} nodes/s ·{" "}
-                    {runs.every((r) => r.nodes === BENCH_NODES) ? `nodes ${BENCH_NODES} every run` : "NODE COUNT WRONG"}
+                    {runs.every((r) => r.evalName === runs[0]!.evalName && r.nodes === BENCH_NODES[r.evalName])
+                        ? `nodes ${BENCH_NODES[runs[0]!.evalName]} every run (${runs[0]!.evalName})`
+                        : "NODE COUNT WRONG"}
                 </p>
             )}
         </main>

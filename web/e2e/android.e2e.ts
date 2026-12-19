@@ -147,12 +147,12 @@ test("the update note when the app's version check finds a newer Ply", async ({ 
     await expect(page.getByRole("status").filter({ hasText: "A newer Ply is available." })).toContainText("Ask for the new version.");
 });
 
-test("/bench/ runs on the app's engine: 289924 nodes every run", async ({ page }) => {
+test("/bench/ runs on the app's engine: 246993 nodes every run (nnue, the default)", async ({ page }) => {
     test.setTimeout(180_000);
     await page.goto("/bench/");
     await expect(page.getByTestId("bench-build")).toContainText("Android app (native engine)");
     const run = page.getByRole("button", { name: "Run bench 5 times" });
     await expect(run).toBeEnabled({ timeout: 30_000 });
     await run.click();
-    await expect(page.getByTestId("bench-result")).toContainText("nodes 289924 every run", { timeout: 150_000 });
+    await expect(page.getByTestId("bench-result")).toContainText("nodes 246993 every run (nnue)", { timeout: 150_000 });
 });

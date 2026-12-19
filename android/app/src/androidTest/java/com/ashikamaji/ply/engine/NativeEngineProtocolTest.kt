@@ -12,7 +12,8 @@ import java.util.Collections
 
 /**
  * The native engine through the bridge, on a device (DESIGN.md, "The Android
- * app"): bench must be exactly 289924 nodes, as natively and in WASM, and
+ * app"): bench must be exactly 246993 nodes (the default, nnue) and 289924 with
+ * classic, as natively and in WASM, and
  * tools/wasm/protocol.mjs's checks hold here too. One test: the engine is
  * one per process (libply.so's state), as in the app.
  */
@@ -61,29 +62,29 @@ class NativeEngineProtocolTest {
             assertTrue(hash, hash.endsWith("default 32 min 1 max 256"))
         }
 
-        step("bench: exactly 289924 nodes") {
+        // The embedded net is the default (DESIGN.md, "NNUE in the search"):
+        // bench is 246993, as natively and in WASM; classic stays 289924.
+        step("bench (default Eval nnue): exactly 246993 nodes") {
+            assertTrue(snapshot().any { it == "option name Eval type combo default nnue var classic var nnue" })
             val t0 = System.nanoTime()
             val line = expect(Regex("^Nodes searched"), 1, 300_000, "bench") { bridge.send("bench") }
             val ms = (System.nanoTime() - t0) / 1e6
             val nodes = line.substringAfter(":").trim().toLong()
-            Log.i(TAG, "PLYBENCH nodes $nodes ms ${ms.toLong()} nps ${(nodes / (ms / 1000)).toLong()} abi ${android.os.Build.SUPPORTED_ABIS.first()}")
-            assertEquals(289924L, nodes)
+            Log.i(TAG, "PLYBENCH nnue nodes $nodes ms ${ms.toLong()} nps ${(nodes / (ms / 1000)).toLong()} abi ${android.os.Build.SUPPORTED_ABIS.first()}")
+            assertEquals(246993L, nodes)
         }
 
-        // The embedded net (DESIGN.md, "NNUE in the search"): the NNUE bench
-        // is the same number as natively and in WASM, then back to classic.
-        step("bench with Eval nnue: exactly 246993 nodes") {
-            assertTrue(snapshot().any { it == "option name Eval type combo default classic var classic var nnue" })
+        step("bench with Eval classic: exactly 289924 nodes") {
             val t0 = System.nanoTime()
-            val line = expect(Regex("^Nodes searched"), 1, 300_000, "nnue bench") {
-                bridge.send("setoption name Eval value nnue")
+            val line = expect(Regex("^Nodes searched"), 1, 300_000, "classic bench") {
+                bridge.send("setoption name Eval value classic")
                 bridge.send("bench")
             }
             val ms = (System.nanoTime() - t0) / 1e6
             val nodes = line.substringAfter(":").trim().toLong()
-            Log.i(TAG, "PLYBENCH nnue nodes $nodes ms ${ms.toLong()} nps ${(nodes / (ms / 1000)).toLong()} abi ${android.os.Build.SUPPORTED_ABIS.first()}")
-            assertEquals(246993L, nodes)
-            bridge.send("setoption name Eval value classic")
+            Log.i(TAG, "PLYBENCH classic nodes $nodes ms ${ms.toLong()} nps ${(nodes / (ms / 1000)).toLong()} abi ${android.os.Build.SUPPORTED_ABIS.first()}")
+            assertEquals(289924L, nodes)
+            bridge.send("setoption name Eval value nnue")
         }
 
         step("position + go depth 8 -> legal bestmove") {
@@ -175,7 +176,7 @@ class NativeEngineProtocolTest {
                         Thread.sleep(20)
                         bridge.send("bench") // must stop the search first
                     }
-                    assertEquals("bench during a search", 289924L, line.substringAfter(":").trim().toLong())
+                    assertEquals("bench during a search", 246993L, line.substringAfter(":").trim().toLong())
                     continue
                 }
                 // Two searches, two bestmoves: the second "go" stops the first.

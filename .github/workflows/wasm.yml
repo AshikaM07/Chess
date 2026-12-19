@@ -57,7 +57,10 @@ jobs:
         run: |
           cmake -S . -B build-native -DCMAKE_BUILD_TYPE=Release
           cmake --build build-native --parallel --target uci_engine
-          nodes=$(echo bench | build-native/engine/uci_engine | sed -n 's/^Nodes searched *: *//p')
+          # Classic, explicitly: the native default is nnue, and the website's
+          # ply.wasm has no net yet, so it benches classic (DESIGN.md, "The net
+          # on the website"). The unit tests check both numbers in WASM.
+          nodes=$(printf 'setoption name Eval value classic\nbench\n' | build-native/engine/uci_engine | sed -n 's/^Nodes searched *: *//p')
           echo "native bench: $nodes"
           test -n "$nodes"
           echo "NATIVE_BENCH=$nodes" >> "$GITHUB_ENV"
@@ -203,7 +206,8 @@ jobs:
   # Ply for Android (DESIGN.md, "The Android app"): the engine built with
   # the NDK into libply.so (arm64-v8a, x86_64), its bridge and the app;
   # Kotlin unit tests, then on an Android 14 emulator bench through the
-  # bridge (exactly 289924), the protocol checks, and the app itself.
+  # bridge (exactly 246993 with the default nnue, 289924 with classic), the
+  # protocol checks, and the app itself.
   android:
     runs-on: ubuntu-latest
     permissions:

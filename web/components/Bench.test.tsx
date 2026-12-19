@@ -8,8 +8,9 @@ import Bench, { medianNps, parseBench } from "./Bench";
 
 afterEach(cleanup);
 
-const summary = (ms: number, nodes = 289924) => [
+const summary = (ms: number, nodes = 289924, evalLine: string | null = "classic") => [
     "===========================",
+    ...(evalLine === null ? [] : [`Eval            : ${evalLine}`]),
     "Depth           : 5",
     "Positions       : 8",
     `Total time (ms) : ${ms}`,
@@ -19,14 +20,14 @@ const summary = (ms: number, nodes = 289924) => [
 ];
 
 /** An engine that answers uci, isready and bench (with the given times, one per run). */
-function fakeEngine(times: number[], nodes = 289924) {
+function fakeEngine(times: number[], nodes = 289924, evalLine: string | null = "classic") {
     const listeners: ((e: { data: unknown }) => void)[] = [];
     const emit = (lines: string[]) => setTimeout(() => lines.forEach((data) => listeners.forEach((fn) => fn({ data }))), 1);
     const worker: WorkerLike = {
         postMessage: (m) => {
             if (m === "uci") emit(["id name Ply", "uciok"]);
             else if (m === "isready") emit(["readyok"]);
-            else if (m === "bench") emit(summary(times.shift() ?? 1000, nodes));
+            else if (m === "bench") emit(summary(times.shift() ?? 1000, nodes, evalLine));
         },
         addEventListener: (type: string, fn: never) => {
             if (type === "message") listeners.push(fn);
@@ -38,12 +39,15 @@ function fakeEngine(times: number[], nodes = 289924) {
 
 describe("bench", () => {
     it("parseBench reads nodes and ms, and works out nodes per second", () => {
-        expect(parseBench(summary(6726))).toEqual({ nodes: 289924, ms: 6726, nps: 43105 });
+        expect(parseBench(summary(6726))).toEqual({ nodes: 289924, ms: 6726, nps: 43105, evalName: "classic" });
+        expect(parseBench(summary(6726, 246993, "nnue ply-75ffcda4.nnue"))?.evalName).toBe("nnue");
+        // An engine from before the Eval option prints no Eval line: classic.
+        expect(parseBench(summary(6726, 289924, null))?.evalName).toBe("classic");
         expect(parseBench(["Nodes searched  : 5"])).toBeNull();
     });
 
     it("medianNps is the middle of five", () => {
-        const runs = [5, 1, 4, 2, 3].map((nps) => ({ nodes: 1, ms: 1, nps }));
+        const runs = [5, 1, 4, 2, 3].map((nps) => ({ nodes: 1, ms: 1, nps, evalName: "classic" as const }));
         expect(medianNps(runs)).toBe(3);
     });
 
@@ -52,9 +56,25 @@ describe("bench", () => {
         const run = screen.getByRole("button", { name: "Run bench 5 times" });
         await waitFor(() => expect((run as HTMLButtonElement).disabled).toBe(false));
         await userEvent.click(run);
-        await waitFor(() => expect(screen.getByTestId("bench-result").textContent).toBe("Median 276118 nodes/s · nodes 289924 every run"), { timeout: 3000 });
+        await waitFor(() => expect(screen.getByTestId("bench-result").textContent).toBe("Median 276118 nodes/s · nodes 289924 every run (classic)"), { timeout: 3000 });
         expect(screen.getAllByTestId("bench-run")).toHaveLength(5);
         expect(screen.getByTestId("bench-build").textContent).toContain("Web (WebAssembly engine)");
+    });
+
+    it("the app's engine (nnue by default) is checked against the nnue number", async () => {
+        render(<Bench createEngine={fakeEngine([1000, 1000, 1000, 1000, 1000], 246993, "nnue ply-75ffcda4.nnue")} />);
+        const run = screen.getByRole("button", { name: "Run bench 5 times" });
+        await waitFor(() => expect((run as HTMLButtonElement).disabled).toBe(false));
+        await userEvent.click(run);
+        await waitFor(() => expect(screen.getByTestId("bench-result").textContent).toContain("nodes 246993 every run (nnue)"), { timeout: 3000 });
+    });
+
+    it("the classic number from an nnue engine is wrong", async () => {
+        render(<Bench createEngine={fakeEngine([1000, 1000, 1000, 1000, 1000], 289924, "nnue ply-75ffcda4.nnue")} />);
+        const run = screen.getByRole("button", { name: "Run bench 5 times" });
+        await waitFor(() => expect((run as HTMLButtonElement).disabled).toBe(false));
+        await userEvent.click(run);
+        await waitFor(() => expect(screen.getByTestId("bench-result").textContent).toContain("NODE COUNT WRONG"), { timeout: 3000 });
     });
 
     it("a wrong node count is called out", async () => {

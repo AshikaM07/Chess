@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The Android app's instrumented tests on the CI emulator (DESIGN.md, "The
-# Android app"): the native engine through the bridge (bench 289924 and the
+# Android app"): the native engine through the bridge (bench 246993 with the default nnue, 289924 with classic, and the
 # protocol checks) and the app itself (AppTest). Prints the tests' own lines
 # from Logcat, and the key lines to the run's summary.
 set -u

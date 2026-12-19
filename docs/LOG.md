@@ -6580,3 +6580,45 @@ goes. No games lost or mixed.
   (live, stale, not ours) and start refusing with files unchanged; the
   waiter cancelling beside a running match and after a start by hand, and
   starting otherwise (Linux CI; on the laptop it needs mains power).
+
+## 2026-12-19 — Phone-speed check (1+0.01): NNUE still clearly ahead; NNUE becomes the default
+
+Approved by the owner. Same engine copy as the SPRT (from 3964eed), new =
+Eval nnue (ply-75ffcda4), base = Eval classic; **1+0.01, 1,000 games**
+(fixed, no SPRT), openings_balanced.epd, concurrency 2, Idle, plugged in,
+the usual guards. Not a merge gate.
+
+| | |
+|---|---|
+| Elo | **+103.0 ± 19.2** (nElo +122.4 ± 21.5), LOS 100% |
+| W / L / D | 527 / 239 / 234 (64.4%) |
+| Pentanomial (0-2) | 26 / 58 / 155 / 124 / 137 |
+| Time losses | **0** |
+| Average depth | 9.37 (games 0-499), 9.40 (500-999); 0.019 s a move |
+| Nodes/s in the games | **NNUE 1,443,572, classic 1,482,537** (−2.6%) |
+| Throttle guard | baseline 1,478,811 (classic, games 353-403); 99% over games 403-908 |
+
+Predicted: NNUE still ahead, 65%, with a smaller margin than at 10+0.1. It
+was ahead and the margin was smaller (+103 against +124), though within each
+other's error bars. The laptop's in-game speeds match the bench measurement
+(AVX2 NNUE about as fast as classic); a phone (NEON) has not been measured.
+
+**sprt.sh broke at the very end, my mistake:** I edited tools/sprt.sh (the lock,
+the entry above) while this match's copy of the script was running. Bash reads
+a script as it runs, so after fastchess had finished all 1,000 games the script
+hit "syntax error near unexpected token fi" (exit 2) and skipped its summary
+(the log printout, depth by block, the time-loss count). The games, sprt.log
+and the PGN are complete; the summary above was run by hand
+(match_nps.py, depth_by_block.py, the time-loss count). The script itself is
+valid (ash -n). Rule from now on: never edit sprt.sh or the runner while a
+match or run uses them.
+
+**The default flips to NNUE** (the owner's rule: positive or neutral at 1+0.01
+→ native and Android): option name Eval type combo default nnue; commit
+messages carry **Bench: 246993**; classic stays 289924, checked in the unit
+tests (native, NEON, WASM) and on the Android emulator. The website's ply.wasm
+has no net and stays classic (DESIGN.md, "The net on the website": planned,
+not built), so CI's native-vs-WASM bench step selects classic explicitly. The
+/bench/ page now checks the number for the eval the engine reports. TARKA-BOT
+stays paused, pinned to its own engine binary; the default matters only when
+the owner resumes it.

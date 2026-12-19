@@ -3357,6 +3357,17 @@ the default flips and the bench gets a new number, logged. From then on CI
 checks **both** numbers on native, WASM and Android (`bench 5` for the
 default, `bench 5 classic` for 289924).
 
+*As built (2026-12-19, after H1 at 10+0.1 and a positive 1+0.01 check):*
+the default is **nnue** wherever the build has a net (native, Android);
+the website's ply.wasm has none and stays classic until its own switch.
+Commit messages carry **Bench: 246993**. Both numbers are checked by the
+unit tests (native AVX2, arm64 NEON, WASM) and through the bridge on the
+Android emulator (default 246993, then `setoption name Eval value classic`
+for 289924). Instead of a `bench 5 classic` argument, classic is selected
+with the option (CI's native-vs-WASM bench step sets it, since ply.wasm
+benches classic). The `/bench/` page reads bench's `Eval :` line and checks
+the number for the eval that ran.
+
 ## The net in the builds
 
 - **Size: 197,377 values, about 386 KiB** (W1 and b1 int16, w2 int16).
