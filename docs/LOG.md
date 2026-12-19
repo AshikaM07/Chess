@@ -6825,3 +6825,9 @@ a fresh one).
 **Not changed:** About's "≈ 2560" came from a gauntlet on the classic eval.
 It stays as it is under the no-new-claims rule; the owner decides whether
 it should say it predates NNUE.
+
+**Step 4's first run (50460849933) failed on a timing flake:** Settings'
+"not ready until the settings are read" unit test waited a fixed 20 ms for
+the IndexedDB read, and the busy CI runner was still reading. The browser
+jobs then couldn't start (they need that step's build). It passed 5 of 5
+locally. The test now waits for the page to say it's ready. Test only.

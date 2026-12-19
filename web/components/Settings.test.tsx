@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadPrefs } from "@/lib/prefs";
@@ -31,10 +31,9 @@ describe("Settings", () => {
         expect(controls(doc).every(isDisabled)).toBe(true);
         render(<Settings />);
         expect(isDisabled(screen.getByRole("radio", { name: "Light" }))).toBe(true);
-        await act(async () => {
-            await new Promise((r) => setTimeout(r, 20));
-        });
-        expect(readyOf()).toBe("true");
+        // Waits for the read (IndexedDB), not a fixed 20 ms: run 50460849933
+        // was still reading at 20 ms on a busy CI runner.
+        await waitFor(() => expect(readyOf()).toBe("true"));
         expect(isDisabled(screen.getByRole("radio", { name: "Light" }))).toBe(false);
     });
 
