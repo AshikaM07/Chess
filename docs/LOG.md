@@ -6595,6 +6595,7 @@ the usual guards. Not a merge gate.
 | Pentanomial (0-2) | 26 / 58 / 155 / 124 / 137 |
 | Time losses | **0** |
 | Average depth | 9.37 (games 0-499), 9.40 (500-999); 0.019 s a move |
+| Average depth by engine | **NNUE 9.44** (74,518 moves), **classic 9.33** (74,359), from the PGN's comments |
 | Nodes/s in the games | **NNUE 1,443,572, classic 1,482,537** (−2.6%) |
 | Throttle guard | baseline 1,478,811 (classic, games 353-403); 99% over games 403-908 |
 
@@ -6657,3 +6658,10 @@ failed. In d89f6bf I had changed its expected bench to NNUE 246993, but its
 net and reports classic 289924. That expectation is restored. The native
 default (246993) is checked where the native engine runs: AppTest and
 NativeEngineProtocolTest on the emulator, which passed in the same run.
+
+**The flip's condition, checked against the final result:** the rule was
+"flip native and Android if the 1+0.01 check is positive or neutral". The
+final result (1,000 of 1,000 games, sprt.log: +102.97 ± 19.22) is positive,
+with the whole error bar above zero and 0 time losses, so the condition was
+met. The per-engine depths above were added afterwards; they were not
+in the first entry.
