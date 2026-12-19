@@ -6665,3 +6665,15 @@ final result (1,000 of 1,000 games, sprt.log: +102.97 ± 19.22) is positive,
 with the whole error bar above zero and 0 time losses, so the condition was
 met. The per-engine depths above were added afterwards; they were not
 in the first entry.
+
+## 2026-12-19 — /bench/ can choose the eval (for the phone check)
+
+The owner's real-phone check asks for /bench/ on both evals in the NNUE
+app, but the page ran only the engine's default. It now reads the engine's
+Eval option: when there is one (the app's native engine), NNUE and Classic
+buttons appear, defaulting to the engine's default, and the choice is set
+with setoption before the five runs. With no Eval option (the website's
+ply.wasm today) nothing changes. Bench tests: the option parsed, Classic
+chosen on an NNUE engine runs and checks 289924, no choice without the
+option. 240 Vitest pass, 1 skipped; tsc and eslint clean.
+ANDROID_PHONE.md says which number each eval must give.

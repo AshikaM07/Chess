@@ -9,3 +9,7 @@
 .table th { color: var(--text-2); font: 600 12px var(--font-ui); }
 .bad { color: var(--danger, #e5484d); font-weight: 700; }
 .result { margin: 0; font: 600 15px var(--font-mono); }
+.evals { display: flex; gap: 8px; }
+.evals button { flex: 1; height: 40px; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--text); font: 600 14px var(--font-ui); cursor: pointer; }
+.evals button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.evals button:disabled { opacity: 0.5; cursor: default; }

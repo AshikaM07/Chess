@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { PlyEngine, type WorkerLike } from "@/lib/ply-engine";
-import Bench, { medianNps, parseBench } from "./Bench";
+import Bench, { evalChoices, medianNps, parseBench } from "./Bench";
 
 afterEach(cleanup);
 
@@ -83,5 +83,47 @@ describe("bench", () => {
         await waitFor(() => expect((run as HTMLButtonElement).disabled).toBe(false));
         await userEvent.click(run);
         await waitFor(() => expect(screen.getByTestId("bench-result").textContent).toContain("NODE COUNT WRONG"), { timeout: 3000 });
+    });
+
+    it("evalChoices reads the engine's Eval option and its default", () => {
+        const line = "option name Eval type combo default nnue var classic var nnue";
+        expect(evalChoices(["option name Hash type spin default 32 min 1 max 256", line])).toEqual({ evals: ["classic", "nnue"], initial: "nnue" });
+        expect(evalChoices(["option name Hash type spin default 32 min 1 max 256"])).toBeNull();
+    });
+
+    // The app's engine has both evals: /bench/ offers the choice and sets it before the runs.
+    it("with an Eval option: Classic chosen on an nnue engine runs classic", async () => {
+        const sent: string[] = [];
+        let evalNow = "nnue";
+        const listeners: ((e: { data: unknown }) => void)[] = [];
+        const emit = (lines: string[]) => setTimeout(() => lines.forEach((data) => listeners.forEach((fn) => fn({ data }))), 1);
+        const worker: WorkerLike = {
+            postMessage: (m) => {
+                sent.push(m);
+                if (m === "uci") emit(["id name Ply", "option name Eval type combo default nnue var classic var nnue", "uciok"]);
+                else if (m.startsWith("setoption name Eval value ")) evalNow = m.split(" ").at(-1)!;
+                else if (m === "isready") emit(["readyok"]);
+                else if (m === "bench") emit(summary(1000, evalNow === "nnue" ? 246993 : 289924, evalNow === "nnue" ? "nnue ply-75ffcda4.nnue" : "classic"));
+            },
+            addEventListener: (type: string, fn: never) => {
+                if (type === "message") listeners.push(fn);
+            },
+            terminate: () => {},
+        };
+        render(<Bench createEngine={() => new PlyEngine(worker)} />);
+        const nnue = await screen.findByRole("button", { name: "NNUE" });
+        expect(nnue.getAttribute("aria-pressed")).toBe("true");
+        await userEvent.click(screen.getByRole("button", { name: "Classic" }));
+        const run = screen.getByRole("button", { name: "Run bench 5 times" });
+        await userEvent.click(run);
+        await waitFor(() => expect(screen.getByTestId("bench-result").textContent).toContain("nodes 289924 every run (classic)"), { timeout: 3000 });
+        expect(sent.indexOf("setoption name Eval value classic")).toBeLessThan(sent.indexOf("bench"));
+    });
+
+    it("no Eval option (the website's ply.wasm today): no choice shown", async () => {
+        render(<Bench createEngine={fakeEngine([1000, 1000, 1000, 1000, 1000])} />);
+        const run = screen.getByRole("button", { name: "Run bench 5 times" });
+        await waitFor(() => expect((run as HTMLButtonElement).disabled).toBe(false));
+        expect(screen.queryByRole("group", { name: "Eval" })).toBeNull();
     });
 });

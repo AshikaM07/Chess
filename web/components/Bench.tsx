@@ -57,18 +57,39 @@ export async function runBench(engine: PlyEngine, timeoutMs = 600_000): Promise<
 
 const RUNS = 5;
 
+/** The evals an engine offers ("option name Eval type combo default nnue var classic var nnue") and its default; null if it has no Eval option. */
+export function evalChoices(options: readonly string[]): { evals: BenchEval[]; initial: BenchEval } | null {
+    const line = options.find((o) => o.startsWith("option name Eval "));
+    if (!line) return null;
+    const t = line.split(/\s+/);
+    const evals = t.flatMap((w, i) => (t[i - 1] === "var" && (w === "classic" || w === "nnue") ? [w as BenchEval] : []));
+    const d = t[t.indexOf("default") + 1];
+    if (evals.length < 2) return null;
+    return { evals, initial: evals.includes(d as BenchEval) ? (d as BenchEval) : evals[0]! };
+}
+
 export default function Bench({ createEngine = createPlyEngine }: { createEngine?: () => PlyEngine }) {
     const engine = useRef<PlyEngine | null>(null);
     const [ready, setReady] = useState(false);
     const [runs, setRuns] = useState<BenchRun[]>([]);
     const [running, setRunning] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // The Eval option, when the engine has one (the app's native engine): bench either eval.
+    const [evals, setEvals] = useState<BenchEval[]>([]);
+    const [choice, setChoice] = useState<BenchEval | null>(null);
 
     useEffect(() => {
         const e = createEngine();
         engine.current = e;
         e.init().then(
-            () => setReady(true),
+            (id) => {
+                const c = evalChoices(id.options);
+                if (c) {
+                    setEvals(c.evals);
+                    setChoice(c.initial);
+                }
+                setReady(true);
+            },
             (err: Error) => setError(err.message),
         );
         return () => e.quit();
@@ -81,6 +102,7 @@ export default function Bench({ createEngine = createPlyEngine }: { createEngine
         setRunning(true);
         setError(null);
         try {
+            if (choice) e.setOption("Eval", choice);
             for (let i = 0; i < RUNS; i++) {
                 const wait = runBench(e);
                 e.send("bench");
@@ -102,6 +124,15 @@ export default function Bench({ createEngine = createPlyEngine }: { createEngine
             <p className={styles.meta} data-testid="bench-build">
                 {build} · {typeof navigator === "undefined" ? "" : `${navigator.hardwareConcurrency ?? "?"} cores`}
             </p>
+            {evals.length > 1 && (
+                <div className={styles.evals} role="group" aria-label="Eval">
+                    {evals.map((v) => (
+                        <button key={v} type="button" aria-pressed={choice === v} disabled={running} onClick={() => setChoice(v)}>
+                            {v === "nnue" ? "NNUE" : "Classic"}
+                        </button>
+                    ))}
+                </div>
+            )}
             <button type="button" className={styles.run} disabled={!ready || running} onClick={() => void start()}>
                 {running ? `Running ${runs.length + 1} of ${RUNS}…` : `Run bench ${RUNS} times`}
             </button>
