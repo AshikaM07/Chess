@@ -6791,3 +6791,9 @@ and the 200-cycle memory stress pass with the net in the fixed 128 MiB heap.
 621.4 KB; Analysis 613.8 KB. Engine-ready (≤ 2,000 ms) wasn't reached in
 this run, since the size check failed first, so it's measured on the next.
 The same run's too-old e2e test failed on my locator (fixed in 025a68d).
+
+## 2026-12-19 — Real-phone NNUE check: skipped
+
+Real-phone NNUE check skipped by choice (the owner, for now); NEON
+correctness covered by CI (arm64 runner), real-phone nps not measured yet.
+The APK built for it (Ply-0.3.0-295, from ecfc4bd) was not installed.
