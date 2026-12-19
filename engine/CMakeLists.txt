@@ -17,7 +17,9 @@ if(EMSCRIPTEN)
     # and the search thread, as natively (Emscripten's default is 64 KiB,
     # too small for the search's recursion). One pre-started pthread, so the
     # search thread starts without waiting on the browser's event loop.
-    add_compile_options(-pthread)
+    # WebAssembly SIMD everywhere: the site checks for it before loading the
+    # engine (web/lib/support.ts; DESIGN.md, "The net on the website").
+    add_compile_options(-pthread -msimd128)
     add_link_options(-pthread
         -sINITIAL_MEMORY=134217728 -sALLOW_MEMORY_GROWTH=0
         -sSTACK_SIZE=2097152               # main thread (bench runs here)
@@ -189,12 +191,6 @@ add_executable(unit_tests
 target_link_libraries(unit_tests PRIVATE engine_core GTest::gtest_main)
 if(EMSCRIPTEN)
     target_link_libraries(unit_tests PRIVATE engine_net)
-endif()
-if(EMSCRIPTEN)
-    # The NNUE test compares the WASM SIMD path with scalar. Only this file
-    # gets SIMD: ply.wasm stays SIMD-free until the site can tell an old
-    # browser so (DESIGN.md, "SIMD only on the website").
-    set_source_files_properties(tests/nnue_test.cpp PROPERTIES COMPILE_OPTIONS -msimd128)
 endif()
 
 include(GoogleTest)

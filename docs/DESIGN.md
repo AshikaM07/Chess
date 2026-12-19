@@ -3469,6 +3469,13 @@ failure is tested in Vitest (`lib/support.test.ts`, a Play test) and in a
 real browser (`e2e/smoke.e2e.ts`: `WebAssembly.validate` replaced before
 the page loads; Play and Analysis show the screen and start no worker).
 
+*As built, step 2 (SIMD ply.wasm), 2026-12-19:* `-msimd128` on every object
+of the WASM build (engine, ply.wasm, the WASM unit tests). The per-file flag
+on the NNUE test is gone, and that test now expects the engine's own path to
+be "wasm-simd128". There's still no net in ply.wasm, so the website still runs
+classic; SIMD reaches it only through LLVM's auto-vectorisation. Bench must
+still equal native (CI). Size and speed are in LOG.md.
+
 ## Training data (Weeks 2-3)
 
 **`datagen`** (C++, in the engine's tools): self-play, one game per thread,

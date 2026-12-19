@@ -81,12 +81,8 @@ TEST(Nnue, SimdEqualsScalar) {
         EXPECT_GT(clampedLow, 0);
         EXPECT_GT(clampedHigh, 0);
     }
-#ifdef __EMSCRIPTEN__
-    // Only this test file has -msimd128: the engine (ply.wasm) stays scalar.
-    EXPECT_STREQ(NNUE::simdPath(), "scalar");
-#else
+    // The engine itself runs this path (the WASM build has -msimd128 throughout).
     EXPECT_STREQ(NNUE::simdPath(), PLY_NNUE_SIMD);
-#endif
 #endif
 }
 

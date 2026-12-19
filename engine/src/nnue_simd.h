@@ -6,8 +6,8 @@
 // export proves nothing overflows, so the order of additions can't matter).
 //
 // Header-only with internal linkage, so a test file built with other flags
-// (the WASM unit tests get -msimd128; the engine doesn't, yet) can compare
-// a path the engine itself isn't built with.
+// (e.g. PLY_NNUE_FORCE_SCALAR) can compare a path the engine itself
+// isn't built with.
 #include <cstdint>
 
 #include "nnue.h"

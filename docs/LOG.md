@@ -6692,3 +6692,14 @@ versions needed). The Android app skips the check. Tests:
 
 246 Vitest pass, 1 skipped; tsc and eslint clean. Prediction: no budget
 moves (about 40 lines in the Play and Analysis bundles).
+
+## 2026-12-19 — Website NNUE, step 2: ply.wasm built with SIMD
+
+`-msimd128` for the whole WASM build (it was only on the NNUE test file).
+The website's engine still has no net and runs classic.
+
+**Predictions:** bench unchanged (289924 classic in WASM = native; the
+NNUE unit test's 246993 too). ply.wasm size within ±5% of 234,230 B, so
+under the 245,942 budget (only auto-vectorised loops change). Classic
+nodes/s in Node within ±5% (the classic eval is mostly bit tricks, little
+to vectorise). Measured by CI; result below when it's in.
