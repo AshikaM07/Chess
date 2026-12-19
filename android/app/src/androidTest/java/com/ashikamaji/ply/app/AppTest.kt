@@ -136,7 +136,7 @@ class AppTest {
      * Your move [from]-[to] with real touches (Espresso-Web's synthetic
      * clicks never moved a piece: run 48069270326 sent no move at all, and
      * the old checks passed on the start position). Waits until the board
-     * shows it; returns the position then, for [plyAnswered].
+     * shows it; returns the position then.
      */
     private fun move(from: String, to: String): String {
         // One touch, no retry: a touch right after Ply's move must count (run
@@ -155,8 +155,17 @@ class AppTest {
         return js(boardJs)
     }
 
-    /** Ply has moved since the board was [afterYours], and it's your move again. */
-    private fun plyAnswered(afterYours: String) = "${status()}.startsWith('Your move') && $boardJs !== $afterYours"
+    /**
+     * Ply has answered your move [from]-[to]: it's your move again and the
+     * board no longer marks both your squares as the last move (Ply's move
+     * can't: its from-square can't be your to-square). Not "the board changed
+     * since your move": run 50455517725's snapshot of your move came after
+     * Ply's quick 1...e6, so the board never changed again.
+     */
+    private fun plyAnswered(from: String, to: String): String {
+        val last = { sq: String -> "(document.querySelector('[data-square=$sq]')?.getAttribute('aria-label')||'').includes('last move')" }
+        return "${status()}.startsWith('Your move') && !(${last(from)} && ${last(to)})"
+    }
 
     @Test
     fun theApp() {
@@ -203,16 +212,16 @@ class AppTest {
         // Every pointer and click event the page gets, with its square, for a
         // failure's log; installed once, so nothing delays the touches.
         js("(function(){window.__ev=[]; ['pointerdown','pointerup','pointercancel','click'].forEach(t=>document.addEventListener(t,e=>window.__ev.push(t+':'+(e.target.closest?.('[data-square]')?.dataset.square||e.target.tagName)+'@'+Math.round(performance.now())),{capture:true}))})()")
-        val afterE4 = move("e2", "e4")
-        waitUntil("Ply answered 1. e4", 60_000, plyAnswered(afterE4))
+        move("e2", "e4")
+        waitUntil("Ply answered 1. e4", 60_000, plyAnswered("e2", "e4"))
 
         // 4. The background during Ply's search: the search stops, and Ply
         //    searches again on return and moves.
-        val afterD4 = move("d2", "d4")
+        move("d2", "d4")
         scenario.moveToState(Lifecycle.State.CREATED)
         Thread.sleep(1500)
         scenario.moveToState(Lifecycle.State.RESUMED)
-        waitUntil("Ply answered 2. d4 after the background", 60_000, plyAnswered(afterD4))
+        waitUntil("Ply answered 2. d4 after the background", 60_000, plyAnswered("d2", "d4"))
 
         // The position after four plies, to find again after reopening (Ply's
         // second move may capture on d4 or e4, so no single square is checked).

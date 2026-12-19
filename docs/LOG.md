@@ -6703,3 +6703,25 @@ NNUE unit test's 246993 too). ply.wasm size within ±5% of 234,230 B, so
 under the 245,942 budget (only auto-vectorised loops change). Classic
 nodes/s in Node within ±5% (the classic eval is mostly bit tricks, little
 to vectorise). Measured by CI; result below when it's in.
+
+## 2026-12-19 — AppTest's "Ply answered" wait, second fix
+
+**Run 50455517725 (64948ad):** with `status()` fixed, the emulator test
+waited 60 s for "Ply answered 1. e4" while the page showed "Your move."
+after 1...e6. The logcat shows the test's "e2-e4 on the board" check
+returning at 23.000, but Ply's bestmove e7e6 came at 22.816. Ply at Medium
+(depth 5) answers in about 20 ms, faster than the test polls. So the
+snapshot "the board after your move" already had Ply's reply in it, and
+"the board changed since" could never become true. The old precedence bug
+had hidden this.
+
+**The fix:** Ply has answered when it's your move and the board no longer
+marks both your from- and to-squares as the last move (their aria-labels).
+Ply's move can't mark both, since its from-square can't be your to-square.
+No snapshot, so no race. Test only.
+
+**Open, noted:** because Ply answers so fast at Medium, step 4's "press
+Home during Ply's search" usually happens after Ply has already moved. The
+emulator then checks only that the game survives the background, not that
+a cut-short search is redone. Play's unit test ("the Android app in the
+background: the cut-short search's move is thrown away") covers that path.
