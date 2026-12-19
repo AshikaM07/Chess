@@ -2642,9 +2642,16 @@ fixed first, and every budget starts from the corrected numbers.
     notes' strings is in out/_next. What is left is inert glue: Play's
     calls into the stand-ins and the state that lets it search again
     after a pause. Raised once, by a fixed amount, not to the new size.
+  - **Play: raised by 1.0 KB again, 165.2 -> 166.2 KB** (2026-12-19, the
+    user's decision). The browser-too-old check (lib/support.ts, the
+    too-old texts and screen) took Play to 165.6 KB. Raised by a fixed
+    amount, as before.
 - **`ply.wasm`:** 234,230 bytes now (228.7 KiB) + 5% = at most 245,942
   bytes. The user remembered it as 221 KB; the build output says
   234,230 bytes.
+  - **Re-set by the rule for the SIMD build (2026-12-19):** 251,449 bytes
+    + 5% = at most **264,021** bytes. Before SIMD it was 245,185 bytes,
+    already near the old budget after the NNUE code.
 - **Total transfer per page:** everything a page downloads to be usable:
   the HTML, JS (without the `noModule` chunk), CSS, the fonts it
   preloads, and on Play and Analysis the engine (`ply.js`, `ply.wasm`,

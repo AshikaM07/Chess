@@ -6725,3 +6725,31 @@ Home during Ply's search" usually happens after Ply has already moved. The
 emulator then checks only that the game survives the background, not that
 a cut-short search is redone. Play's unit test ("the Android app in the
 background: the cut-short search's move is thrown away") covers that path.
+
+## 2026-12-19 — Website NNUE, step 2 measured; two budgets re-set
+
+**SIMD ply.wasm (67d068b), measured by CI:**
+
+| | before (a22e9ef) | SIMD (67d068b) | predicted |
+|---|---|---|---|
+| Bench, WASM | 289924 | **289924** (= native) | unchanged: **right** |
+| NNUE SIMD = scalar test | passes | passes; the engine's own path is wasm-simd128 | |
+| ply.wasm | 245,185 B (100.5 KB gzip) | **251,449 B** (102.7 KB gzip), +2.6% | within ±5% of 234,230: **wrong** |
+| Classic nodes/s in WASM (Node, CI runner, 3 runs) | 897,597 / 938,265 / 966,413 | **1,123,736 / 1,198,033 / 1,213,071** | within ±5%: **wrong**, about +25% |
+
+The size prediction used a stale baseline: ply.wasm had already grown to
+245,185 B with the NNUE code (no net) before SIMD, against the 234,230 B
+the budget was set from. The +25% speed is LLVM auto-vectorising the
+classic engine. It's one CI runner's Node, so the browser and the phone
+will show their own numbers.
+
+**Budgets:**
+- `wasmBytes`: re-set by the rule (measured + 5%), 245,942 → 264,021.
+- Play first-load JS: 165.2 → 166.2 KB, by the owner's decision. Step 1's
+  check put it at 165.6 KB, so step 1's run (50455795651) failed and
+  didn't deploy.
+- WebKit: every test there failed in about 2 ms with "Executable doesn't
+  exist". The install step comes after the size check, so it never ran
+  when the size check failed. On 64948ad, with the sizes passing, WebKit
+  passed. Nothing to fix.
+- Same run, emulator: the "Ply answered" race above (fixed in 8e2e4f4).

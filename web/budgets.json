@@ -1,12 +1,12 @@
 {
-    "$comment": "Budgets (DESIGN.md, Weeks 10-11). CI fails when one is exceeded: npm run size -- --check, npm run lighthouse -- --check, and the engine-ready test (e2e/perf.e2e.ts). Sizes in KB (1024 bytes), gzipped as scripts/size-report.mjs counts them. Set 2026-12-07: first-load JS at the measured size + 5 KB, total transfer at the measured size + 5%, ply.wasm at 234,230 bytes + 5%; tightened after the cuts (same rule, on the sizes after them). Play's raised 1.0 KB on 2026-12-08 (DESIGN.md, Performance budgets: the Android work left it 0.2 KB, with no app code in the website build).",
+    "$comment": "Budgets (DESIGN.md, Weeks 10-11). CI fails when one is exceeded: npm run size -- --check, npm run lighthouse -- --check, and the engine-ready test (e2e/perf.e2e.ts). Sizes in KB (1024 bytes), gzipped as scripts/size-report.mjs counts them. Set 2026-12-07: first-load JS at the measured size + 5 KB, total transfer at the measured size + 5%, ply.wasm at 234,230 bytes + 5%; tightened after the cuts (same rule, on the sizes after them). Play's raised 1.0 KB on 2026-12-08 (DESIGN.md, Performance budgets: the Android work left it 0.2 KB, with no app code in the website build). Play's raised 1.0 KB again on 2026-12-19 (the owner's decision: the browser-too-old check, 0.4 KB). ply.wasm re-set by the rule on 2026-12-19 for the SIMD build: 251,449 bytes + 5%.",
     "pages": {
         "/": {
             "firstLoadJsKB": 150.7,
             "totalTransferKB": 248.9
         },
         "/play/": {
-            "firstLoadJsKB": 165.2,
+            "firstLoadJsKB": 166.2,
             "totalTransferKB": 389.9
         },
         "/analysis/": {
@@ -26,7 +26,7 @@
             "totalTransferKB": 244
         }
     },
-    "wasmBytes": 245942,
+    "wasmBytes": 264021,
     "lighthouse": {
         "lcpMs": 2500,
         "tbtMs": 300,
