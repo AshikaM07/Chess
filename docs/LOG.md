@@ -6769,3 +6769,25 @@ CI's WASM bench now checks classic and NNUE against native.
 - Engine ready stays under 2,000 ms (the net is parsed at the first NNUE
   eval, not at load). If it doesn't, that's a finding to report, not a
   budget to raise.
+
+## 2026-12-19 — Step 3 measured: the net in ply.wasm
+
+Run 50458603606 (e6d9f3f):
+
+| | measured | predicted |
+|---|---|---|
+| WASM bench = native | classic 289924, NNUE 246993 | both equal: **right** |
+| ply.wasm | **646,292 B**, 309.4 KB gzip | about 646 KB, about 310 KB: **right** |
+| Play / Analysis total transfer | 591.8 / 584.6 KB (+208 KB) | about +210 KB: **right** |
+| Nodes/s in WASM (Node, CI runner, 3 runs) | classic 953,697 / 1,010,188 / 1,024,466; NNUE 964,816 / 1,020,632 / 1,012,266 | |
+
+NNUE in WASM with SIMD runs at about the same nodes/s as classic on this
+runner. DESIGN's plan guessed −25 to −45% (from the native scalar
+measurement); with SIMD128 it isn't slower here. One runner's Node: the
+browser and phone numbers come in step 4's checks. The UCI protocol checks
+and the 200-cycle memory stress pass with the net in the fixed 128 MiB heap.
+
+**Budgets re-set by the rule** (measured + 5%): ply.wasm 678,607 B; Play
+621.4 KB; Analysis 613.8 KB. Engine-ready (≤ 2,000 ms) wasn't reached in
+this run, since the size check failed first, so it's measured on the next.
+The same run's too-old e2e test failed on my locator (fixed in 025a68d).

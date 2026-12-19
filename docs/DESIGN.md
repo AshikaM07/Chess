@@ -2652,6 +2652,11 @@ fixed first, and every budget starts from the corrected numbers.
   - **Re-set by the rule for the SIMD build (2026-12-19):** 251,449 bytes
     + 5% = at most **264,021** bytes. Before SIMD it was 245,185 bytes,
     already near the old budget after the NNUE code.
+  - **Re-set by the rule with the net in ply.wasm (2026-12-19):** 646,292
+    bytes (309.4 KB gzip) + 5% = at most **678,607** bytes. Play's and
+    Analysis's total transfer likewise: 591.8 KB → **621.4**, 584.6 KB →
+    **613.8** (the engine is 330.7 KB of each). The other pages don't load
+    the engine and are unchanged.
 - **Total transfer per page:** everything a page downloads to be usable:
   the HTML, JS (without the `noModule` chunk), CSS, the fonts it
   preloads, and on Play and Analysis the engine (`ply.js`, `ply.wasm`,
