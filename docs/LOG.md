@@ -6839,3 +6839,27 @@ Engine ready at 4× CPU slowdown: 822, 791, 648, 640 and 699 ms, **median
 Lighthouse /play/: performance 100, LCP 915 ms, TBT 31 ms, 617.3 KB. The
 full-game browser tests pass with NNUE. All four steps of "The net on the
 website" are done.
+
+## 2026-12-19 — Experiment 1 (hidden 128 / 512 vs 256): predictions, before training
+
+Approved by the owner, with the adoption rules:
+- 512 is adopted only on an SPRT win, [0, 5] at 10+0.1 (cap 3,000), with
+  its website and app costs within budgets by the rule.
+- 128 is tested as a non-regression, [−3, 1], cap 3,000, and adopted only
+  if it passes and the owner approves the smaller size.
+- Each SPRT is asked for first.
+
+Same data ("main", 392 shards, every 20th for validation), split, seed 1,
+λ = 0.5, at most 60 epochs with patience 5, then calibrated the same way as
+ply-75ffcda4 (256: best epoch 4, 54 s, val loss 0.02580, k 0.6835).
+
+**Predictions:**
+- **512:** best epoch 2-4 (overfits sooner). Own validation loss within ±2%
+  of 256's (0.0253-0.0263). Training 1.5-3 min. C++ vs PyTorch mean 3-5 cp.
+  AVX2 = scalar exact. Colour symmetry 1,000 / 1,000. Accumulator headroom
+  lower than 256's (×11.2), about ×6-10. Nodes/s −25 to −40% (bench, AVX2).
+  789,540 B.
+- **128:** best epoch 4-8. Own validation loss 1-4% worse than 256's.
+  Training under a minute. C++ vs PyTorch mean 2.5-4 cp. Headroom higher.
+  Nodes/s +15 to +30%. 197,412 B.
+- **The SPRT outlook** is given with the checks, before asking.
