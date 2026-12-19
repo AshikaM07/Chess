@@ -53,10 +53,19 @@ target_link_libraries(engine_core PUBLIC Threads::Threads)
 # engine_net has it, engine_net_none doesn't (NNUE::embedded() is nullptr);
 # every binary links one of the two. Only the website's ply.wasm goes
 # without, so the page doesn't grow before the net is in use there.
-set(PLY_NET "${CMAKE_CURRENT_SOURCE_DIR}/nets/ply-75ffcda4.nnue" CACHE FILEPATH "The embedded NNUE net")
+#
+# PLY_NNUE_HIDDEN: the hidden layer's size, 256 in every shipped build; 128
+# and 512 only for the hidden-size experiment, with PLY_NET set to a net of
+# that size, or empty for a build with no embedded net (the tools that load
+# a net from a file, before there is one to embed).
+set(PLY_NNUE_HIDDEN 256 CACHE STRING "NNUE hidden layer size (256; 128 or 512 for experiments)")
+target_compile_definitions(engine_core PUBLIC PLY_NNUE_HIDDEN=${PLY_NNUE_HIDDEN})
+math(EXPR PLY_NET_EXPECTED "8 + 6 * 4 + (768 * ${PLY_NNUE_HIDDEN} + 3 * ${PLY_NNUE_HIDDEN}) * 2 + 4")  # NNUE::kFileBytes
+set(PLY_NET "${CMAKE_CURRENT_SOURCE_DIR}/nets/ply-75ffcda4.nnue" CACHE FILEPATH "The embedded NNUE net (empty: none)")
+if(PLY_NET)
 file(SIZE "${PLY_NET}" PLY_NET_SIZE)
-if(NOT PLY_NET_SIZE EQUAL 394788)  # NNUE::kFileBytes
-    message(FATAL_ERROR "${PLY_NET} is ${PLY_NET_SIZE} bytes, not a 768x256 Ply net (394788)")
+if(NOT PLY_NET_SIZE EQUAL PLY_NET_EXPECTED)
+    message(FATAL_ERROR "${PLY_NET} is ${PLY_NET_SIZE} bytes, not a 768x${PLY_NNUE_HIDDEN} Ply net (${PLY_NET_EXPECTED}); set PLY_NET to one, or to \"\" for no embedded net")
 endif()
 file(READ "${PLY_NET}" PLY_NET_HEX HEX)
 string(REGEX REPLACE "([0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f])" "\\1\n" PLY_NET_HEX "${PLY_NET_HEX}")
@@ -65,6 +74,9 @@ get_filename_component(PLY_NET_NAME "${PLY_NET}" NAME)
 configure_file(src/net_embedded.cpp.in "${CMAKE_CURRENT_BINARY_DIR}/net_embedded.cpp" @ONLY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PLY_NET}")
 add_library(engine_net STATIC "${CMAKE_CURRENT_BINARY_DIR}/net_embedded.cpp")
+else()
+add_library(engine_net STATIC src/net_none.cpp)
+endif()
 add_library(engine_net_none STATIC src/net_none.cpp)
 if(ANDROID)
     set_target_properties(engine_net PROPERTIES POSITION_INDEPENDENT_CODE ON)

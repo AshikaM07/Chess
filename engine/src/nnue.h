@@ -24,7 +24,13 @@ class BitBoard;
 namespace NNUE {
 
 constexpr int kInputs = 768;
-constexpr int kHidden = 256;
+// 256 in every shipped build; 128 and 512 only for the hidden-size
+// experiment (CMake -DPLY_NNUE_HIDDEN=..., DESIGN.md "Experiments").
+#ifndef PLY_NNUE_HIDDEN
+#define PLY_NNUE_HIDDEN 256
+#endif
+constexpr int kHidden = PLY_NNUE_HIDDEN;
+static_assert(kHidden % 16 == 0 && kHidden >= 16, "the SIMD paths step 16 lanes at a time");
 constexpr int QA = 255;
 // 256, not the 64 first designed: at 64 the rounding of w2 cost the pilot
 // net 5.2 cp on average (DESIGN.md, "Quantization").

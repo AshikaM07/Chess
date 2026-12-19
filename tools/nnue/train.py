@@ -221,7 +221,7 @@ def main():
     net_name = f"ply-{export.sha8(data)}.nnue"
     (out / net_name).write_bytes(data)
     commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-    settings = {**vars(a), "net": net_name, "qa": export.QA, "qb": export.QB,
+    settings = {**vars(a), "net": net_name, "hidden": export.HIDDEN, "qa": export.QA, "qb": export.QB,
                 "export_margins": q.margins, "git_commit": commit, "data": info,
                 "torch": torch.__version__, "gpu": torch.cuda.get_device_name(0),
                 "train_seconds": round(time.time() - t0, 1), "max_gpu_temp_c": gpu.max_temp,

@@ -32,8 +32,8 @@ needs_build = pytest.mark.skipif(DATAGEN is None or NNUE_EVAL is None, reason="e
 
 def random_float_net(seed, scale=1.98):
     r = np.random.default_rng(seed)
-    return (r.uniform(-scale, scale, (768, 256)), r.uniform(-0.5, 1.5, 256),
-            r.uniform(-scale, scale, 512), r.uniform(-1, 1))
+    return (r.uniform(-scale, scale, (768, export.HIDDEN)), r.uniform(-0.5, 1.5, export.HIDDEN),
+            r.uniform(-scale, scale, 2 * export.HIDDEN), r.uniform(-1, 1))
 
 
 def run(*args):
@@ -69,7 +69,7 @@ def test_cpp_equals_reference_exactly(tmp_path, shard, seed):
 def test_file_round_trip():
     q = export.quantize(*random_float_net(3))
     data = export.to_bytes(q)
-    assert len(data) == export.FILE_BYTES == 394_788
+    assert len(data) == export.FILE_BYTES == {128: 197_412, 256: 394_788, 512: 789_540}.get(export.HIDDEN, len(data))
     back = export.read(data)
     assert np.array_equal(back.w1, q.w1) and np.array_equal(back.b1, q.b1)
     assert np.array_equal(back.w2, q.w2) and back.b2 == q.b2
@@ -88,22 +88,24 @@ def test_refuses_overflow():
         export.quantize(w1, b1, np.full_like(w2, 128.5), b2)      # 128.5 x 256 > 32767
     with pytest.raises(ValueError, match="b2 doesn't fit"):
         export.quantize(w1, b1, w2, 40000.0)                      # x 65,280 > 2^31
-    with pytest.raises(ValueError, match="output"):
-        export.quantize(w1, b1, np.full_like(w2, 127.0), b2)      # fits int16, sum doesn't fit int32
+    if 2 * export.HIDDEN * export.QA * 32767 > 2**31 - 1:  # 256 and up; at 128 int16 w2 can't overflow it
+        with pytest.raises(ValueError, match="output"):
+            export.quantize(w1, b1, np.full_like(w2, 127.0), b2)  # fits int16, sum doesn't fit int32
     with pytest.raises(ValueError, match="NaN"):
-        export.quantize(w1, b1, np.where(np.arange(512) == 7, np.nan, w2), b2)
+        export.quantize(w1, b1, np.where(np.arange(2 * export.HIDDEN) == 7, np.nan, w2), b2)
 
 
 def test_largest_safe_w2_is_accepted_and_margins_reported():
     w1, b1, w2, b2 = random_float_net(6)
-    # The largest uniform |w2| the output check allows: QA * 512 * q <= 2^31 - 1.
-    q_max = (2**31 - 1 - abs(round(b2 * export.QA * export.QB))) // (export.QA * 512)
-    q = export.quantize(w1, b1, np.full_like(w2, q_max / export.QB), b2)
+    # The largest uniform |w2| the output check allows: QA * 2 * HIDDEN * q <= 2^31 - 1.
+    q_max = (2**31 - 1 - abs(round(b2 * export.QA * export.QB))) // (export.QA * 2 * export.HIDDEN)
+    int32_bound = q_max <= 32767  # at 128 the int16 limit comes first
+    q = export.quantize(w1, b1, np.full_like(w2, min(q_max, 32767) / export.QB), b2)
     assert q.margins["output"]["headroom"] >= 1.0
     assert set(q.margins) == {"W1", "b1", "w2", "b2", "accumulator", "output"}
     assert "headroom" in export.format_margins(q.margins)
-    with pytest.raises(ValueError, match="output"):
-        export.quantize(w1, b1, np.full_like(w2, (q_max + 2) / export.QB), b2)
+    with pytest.raises(ValueError, match="output" if int32_bound else "w2 doesn't fit"):
+        export.quantize(w1, b1, np.full_like(w2, (min(q_max, 32767) + 2) / export.QB), b2)
 
 
 def test_centipawns_truncate_toward_zero():

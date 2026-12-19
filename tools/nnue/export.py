@@ -15,11 +15,18 @@ margins: how far each is from its limit.
 from __future__ import annotations
 
 import hashlib
+import os
 import struct
 
 import numpy as np
 
-INPUTS, HIDDEN, QA, QB, SCALE = 768, 256, 255, 256, 400
+INPUTS, QA, QB, SCALE = 768, 255, 256, 400
+# 256 for every shipped net. The hidden-size experiment (DESIGN.md,
+# "Experiments") sets PLY_NNUE_HIDDEN=128 or 512 for the whole pipeline
+# (train, export, compare, sanity, calibrate), matching CMake's option of
+# the same name for the engine tools it runs.
+HIDDEN = int(os.environ.get("PLY_NNUE_HIDDEN", "256"))
+assert HIDDEN >= 16 and HIDDEN % 16 == 0, f"PLY_NNUE_HIDDEN={HIDDEN}: a multiple of 16"
 MAGIC = b"PLYNNUE1"
 VERSION = 1
 MAX_PIECES = 32

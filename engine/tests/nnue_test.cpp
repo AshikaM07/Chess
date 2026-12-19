@@ -5,6 +5,7 @@
 // and compare.py.)
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstdint>
 #include <cstring>
@@ -31,7 +32,9 @@ struct Rng {
 };
 
 // w2Max: up to 16,000 keeps 2 x 256 x 255 x |w2| + |b2| inside int32 (the
-// export refuses anything that could pass it).
+// export refuses anything that could pass it); kLargeW2 scales that to the
+// build's hidden size (8,000 at 512).
+constexpr int kLargeW2 = std::min(16000, 16000 * 256 / NNUE::kHidden);
 std::unique_ptr<NNUE::Network> randomNet(uint64_t seed, int w2Max = 127) {
     Rng r{seed};
     auto net = std::make_unique<NNUE::Network>();
@@ -64,7 +67,7 @@ TEST(Nnue, SimdEqualsScalar) {
     GTEST_SKIP() << "no SIMD path in this build";
 #else
     for (uint64_t seed : {1ULL, 2ULL, 3ULL}) {
-        const auto net = randomNet(seed, seed == 3 ? 16000 : 127);
+        const auto net = randomNet(seed, seed == 3 ? kLargeW2 : 127);
         int clampedLow = 0, clampedHigh = 0;
         for (const std::string &fen : playoutFens(seed == 1 ? 10000 : 1000, seed * 77)) {
             BitBoard b;
@@ -189,7 +192,7 @@ TEST(Nnue, RejectsBadFiles) {
     magic[0] = 'X';
     EXPECT_FALSE(NNUE::load(magic, error));
     std::vector<uint8_t> hidden = good;
-    hidden[8 + 2 * 4 + 1] = 0;  // hidden = 0 instead of 256 (0x0100)
+    for (int i = 0; i < 4; i++) hidden[8 + 2 * 4 + i] = 0;  // hidden = 0 instead of kHidden
     EXPECT_FALSE(NNUE::load(hidden, error));
     EXPECT_NE(error.find("hidden"), std::string::npos) << error;
 }

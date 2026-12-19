@@ -11,6 +11,7 @@ Writes compare.json next to the net.
 """
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -44,7 +45,8 @@ def main():
 
     q = export.read(net_path.read_bytes())
     ref_raw = export.reference_raw(q, stm, nstm)
-    tool = next(p for p in (ROOT / "build/engine/nnue_eval.exe", ROOT / "build/engine/nnue_eval") if p.exists())
+    build = Path(os.environ.get("PLY_BUILD_DIR", ROOT / "build" / "engine"))  # as in sanity.py
+    tool = next(p for p in (build / "nnue_eval.exe", build / "nnue_eval") if p.exists())
     proc = subprocess.run([str(tool), str(net_path), str(d / "val.bin")], capture_output=True, text=True, check=True)
     vals = np.array(proc.stdout.split(), np.int64)
     cpp_raw, cpp_cp = vals[0::2], vals[1::2]

@@ -34,7 +34,15 @@ void expectFresh(const BitBoard &b, const char *where) {
     ASSERT_EQ(b.accumulator().v, fresh.v) << where << ": " << b.toFEN();
 }
 
+// An experiment build (another hidden size, or no embedded net: CMake's
+// PLY_NNUE_HIDDEN and PLY_NET) has no shipped net to check.
+#define REQUIRE_NET() \
+    if (!NNUE::embedded()) GTEST_SKIP() << "no embedded net in this build"
+#define REQUIRE_SHIPPED_NET() \
+    if (NNUE::kHidden != 256 || !NNUE::embedded()) GTEST_SKIP() << "an experiment build, not the shipped net"
+
 TEST(NnueSearch, EmbeddedNetLoads) {
+    REQUIRE_SHIPPED_NET();
     ASSERT_NE(NNUE::embedded(), nullptr);
     EXPECT_STREQ(NNUE::embeddedName(), "ply-75ffcda4.nnue");
     EXPECT_EQ(NNUE::embedded(), NNUE::embedded());  // parsed once
@@ -43,6 +51,7 @@ TEST(NnueSearch, EmbeddedNetLoads) {
 // makeMove/unmakeMove/null moves keep the stack equal to a refresh, for
 // every move kind, all the way out and all the way back.
 TEST(NnueSearch, BoardStackEqualsRefresh) {
+    REQUIRE_NET();
     const NNUE::Network *net = NNUE::embedded();
     ASSERT_NE(net, nullptr);
     uint64_t s = 99;
@@ -84,6 +93,7 @@ TEST(NnueSearch, BoardStackEqualsRefresh) {
 // Attached mid-game: unmaking past that point (repetitionCount() does, on
 // a copy) refreshes instead of popping, and a copy carries its own stack.
 TEST(NnueSearch, AttachedMidGame) {
+    REQUIRE_NET();
     const NNUE::Network *net = NNUE::embedded();
     BitBoard b;
     uint64_t s = 5;
@@ -110,6 +120,7 @@ TEST(NnueSearch, AttachedMidGame) {
 // features that keep it exact; static leaves to depth 3, quiescence with
 // SEE to depth 2) on the first 20 bench positions.
 TEST(NnueSearch, MatchesReference) {
+    REQUIRE_NET();
     Search::Features exact;
     exact.nullMove = exact.lmr = exact.reverseFutility = exact.futility = exact.repetition = false;
     for (size_t i = 0; i < 20; i++) {
@@ -146,6 +157,7 @@ uint64_t benchNodes(const NNUE::Network *net) {
 
 TEST(NnueSearch, BenchNumbers) {
     EXPECT_EQ(benchNodes(nullptr), kClassicBench);
+    REQUIRE_SHIPPED_NET();
     EXPECT_EQ(benchNodes(NNUE::embedded()), kNnueBench) << "SIMD path: " << NNUE::simdPath();
 }
 

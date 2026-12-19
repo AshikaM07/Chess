@@ -13,6 +13,7 @@ Writes sanity.json next to the net.
 """
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -23,7 +24,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import packed  # noqa: E402
 from train import CHESS_DATA, ROOT  # noqa: E402
 
-BUILD = ROOT / "build" / "engine"
+# The engine tools: PLY_BUILD_DIR (as in the tests) for an experiment build
+# of another hidden size (export.HIDDEN); the main build otherwise.
+BUILD = Path(os.environ.get("PLY_BUILD_DIR", ROOT / "build" / "engine"))
 START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"
 # (name, square index in the FEN's rank-8-first board string terms)
 REMOVE = {"queen": ("d1", "d8"), "rook": ("a1", "a8"), "bishop": ("c1", "c8"),
