@@ -3456,6 +3456,19 @@ both numbers; nodes/s on the laptop's Chrome and the owner's phone (Chrome
 and the app), against the prediction (−25 to −45%); a whole game offline;
 Lighthouse and size budgets in CI.
 
+*As built, step 1 (the check), 2026-12-19:* `web/lib/support.ts`.
+`engineBlock()` gives "not-isolated", "too-old" or null. The Android app
+(native engine) needs neither. The SIMD probe is a 31-byte module using
+i8x16.popcnt; `WebAssembly.validate` failing or throwing counts as too old.
+Play and Analysis start no engine when blocked. They show the engine screen
+with "This browser is too old for Ply", the code ENGINE_UNSUPPORTED and the
+versions needed (no "reload" advice). The check ships before the SIMD build,
+in the order above, so from this deploy a browser without SIMD gets the
+screen even though today's ply.wasm doesn't need SIMD yet. The forced
+failure is tested in Vitest (`lib/support.test.ts`, a Play test) and in a
+real browser (`e2e/smoke.e2e.ts`: `WebAssembly.validate` replaced before
+the page loads; Play and Analysis show the screen and start no worker).
+
 ## Training data (Weeks 2-3)
 
 **`datagen`** (C++, in the engine's tools): self-play, one game per thread,

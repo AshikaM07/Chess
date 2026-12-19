@@ -6677,3 +6677,18 @@ ply.wasm today) nothing changes. Bench tests: the option parsed, Classic
 chosen on an NNUE engine runs and checks 289924, no choice without the
 option. 240 Vitest pass, 1 skipped; tsc and eslint clean.
 ANDROID_PHONE.md says which number each eval must give.
+
+## 2026-12-19 — Website NNUE, step 1: the "browser too old" check
+
+The first of the four steps in DESIGN.md ("The net on the website"): check,
+SIMD ply.wasm, net, NNUE default. `lib/support.ts` checks cross-origin
+isolation (as before) and now WebAssembly SIMD, with a tiny SIMD module
+given to `WebAssembly.validate`. Without SIMD, Play and Analysis start no
+engine and show "This browser is too old for Ply" (ENGINE_UNSUPPORTED, the
+versions needed). The Android app skips the check. Tests:
+- forced failures in Vitest (validate returning false or throwing; Play's
+  screen and status; the Android case);
+- the same in a real browser in CI (`e2e/smoke.e2e.ts`).
+
+246 Vitest pass, 1 skipped; tsc and eslint clean. Prediction: no budget
+moves (about 40 lines in the Play and Analysis bundles).

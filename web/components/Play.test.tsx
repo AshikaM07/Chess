@@ -684,4 +684,21 @@ describe("Play", () => {
             Object.defineProperty(window, "crossOriginIsolated", { value: true, configurable: true });
         }
     });
+
+    // The forced failure: a browser without WebAssembly SIMD (lib/support).
+    it("a browser without WebAssembly SIMD: the engine isn't started, the too-old screen says to update", async () => {
+        const validate = vi.spyOn(WebAssembly, "validate").mockReturnValue(false);
+        try {
+            const { worker } = setup();
+            await settle();
+            expect(worker.sent).toEqual([]);
+            expect(screen.getByRole("status").textContent).toBe("This browser is too old for Ply's engine.");
+            const alert = screen.getByRole("alert");
+            expect(alert.textContent).toContain("This browser is too old for Ply");
+            expect(alert.textContent).toContain("ENGINE_UNSUPPORTED");
+            expect(alert.textContent).toContain("Chrome 91+, Firefox 89+ or Safari 16.4+");
+        } finally {
+            validate.mockRestore();
+        }
+    });
 });

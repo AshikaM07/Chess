@@ -49,6 +49,22 @@ test("Play: the engine starts and it's your move", async ({ page }) => {
     await expect(page.getByRole("group", { name: /Chess board/ })).toBeVisible();
 });
 
+// The forced failure of lib/support's check: a browser without WebAssembly
+// SIMD gets the too-old screen on Play and Analysis, and no engine starts.
+for (const path of ["/play/", "/analysis/"]) {
+    test(`${path}: a browser without WebAssembly SIMD is told it's too old`, async ({ page }) => {
+        await page.addInitScript(() => {
+            WebAssembly.validate = () => false;
+        });
+        const workers: string[] = [];
+        page.on("worker", (w) => workers.push(w.url()));
+        await page.goto(path);
+        await expect(page.getByRole("alert")).toContainText("This browser is too old for Ply");
+        await expect(page.getByRole("alert")).toContainText("ENGINE_UNSUPPORTED");
+        expect(workers).toEqual([]);
+    });
+}
+
 test("Import PGN: the text is checked as you type", async ({ page }) => {
     await openPage(page, "/analysis/");
     await expect(page.getByRole("heading", { level: 1, name: "Analyse a game" })).toBeVisible();

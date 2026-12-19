@@ -29,7 +29,8 @@ import { loadCurrent, saveCurrent, takeNewGameRequest, type NewGameRequest } fro
 import { loadPrefs } from "@/lib/prefs";
 import AppShell, { NAV_ITEMS } from "./AppShell";
 import { createPlyEngine, type PlyEngine } from "@/lib/ply-engine";
-import { isAndroid, pauseCount } from "@/lib/native";
+import { pauseCount } from "@/lib/native";
+import { BLOCK_DETAIL, BLOCK_STATUS, engineBlock } from "@/lib/support";
 import { useAway, usePausedClock } from "@/lib/native-hooks";
 import { TIME_CONTROLS, clockGoParams, flagged, newClock, press, startClock, stopClock, type Clock } from "@/lib/clock";
 import { DEFAULT_SETTINGS, depthCap, goParams, settingsText, strengthLabel, type GameSettings } from "@/lib/strength";
@@ -188,7 +189,9 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
         updateClock((x) => x && press(x, now));
         return true;
     }, [updateClock]);
-    const isolated = useSyncExternalStore(noSubscribe, () => isAndroid() || self.crossOriginIsolated, () => null);
+    // Why the engine can't start in this browser (lib/support), null if it can; undefined in the server's HTML.
+    const block = useSyncExternalStore(noSubscribe, engineBlock, () => undefined);
+    const isolated = block === undefined ? null : block === null;
     const showThinking = useSyncExternalStore(subscribeShow, readShow, () => true);
     // The Android app in the background (lib/native.ts): no search, clocks stopped.
     const away = useAway();
@@ -564,7 +567,7 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
 
     let status: string;
     if (error) status = `Engine error: ${error}`;
-    else if (isolated === false) status = "This page isn't cross-origin isolated, so the engine can't start.";
+    else if (block) status = BLOCK_STATUS[block];
     else if (!engine) status = "Loading Ply…";
     else status = statusText(game, o);
 
@@ -743,8 +746,8 @@ export default function Play({ createEngine = createPlyEngine }: { createEngine?
 
     return (
         <AppShell active="play">
-        {(error || isolated === false) && (
-            <EngineStatus state="error" detail={error ?? "This page isn't cross-origin isolated (SharedArrayBuffer is unavailable)."} />
+        {(error || block) && (
+            <EngineStatus state="error" detail={error ?? BLOCK_DETAIL[block!]} tooOld={!error && block === "too-old"} />
         )}
         {!engine && !error && isolated !== false && <EngineStatus state="loading" />}
         {/* data-ready: React runs the page and the engine has answered (tests wait for it). */}

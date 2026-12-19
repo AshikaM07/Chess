@@ -12,7 +12,8 @@ import styles from "./EngineStatus.module.css";
  * "Engine error"). Loading shows only after 300 ms, so a quick start
  * doesn't flash a screen. No made-up progress: the bar is indeterminate.
  */
-export default function EngineStatus({ state, detail }: { state: "loading" | "error"; detail?: string }) {
+/** tooOld: the browser lacks what the engine needs (lib/support): reloading won't help, updating will. */
+export default function EngineStatus({ state, detail, tooOld = false }: { state: "loading" | "error"; detail?: string; tooOld?: boolean }) {
     const [late, setLate] = useState(false);
     const [copied, setCopied] = useState(false);
     useEffect(() => {
@@ -37,16 +38,17 @@ export default function EngineStatus({ state, detail }: { state: "loading" | "er
             </div>
         );
     }
-    const details = `ENGINE_INIT_FAILED\n${detail ?? "unknown error"}\n${typeof navigator === "object" ? navigator.userAgent : ""}`;
+    const code = tooOld ? "ENGINE_UNSUPPORTED" : "ENGINE_INIT_FAILED";
+    const details = `${code}\n${detail ?? "unknown error"}\n${typeof navigator === "object" ? navigator.userAgent : ""}`;
     return (
         <div className={styles.screen} role="alert">
             <div className={styles.box}>
                 <span className={styles.badge}>
                     <Icon name="cpu" size={34} />
                 </span>
-                <h1>Ply’s engine couldn’t start</h1>
-                <p>Your browser didn’t let the engine run here. Reloading usually fixes it.</p>
-                <div className={styles.code}>{`ENGINE_INIT_FAILED\n${detail ?? "unknown error"}`}</div>
+                <h1>{tooOld ? "This browser is too old for Ply" : "Ply’s engine couldn’t start"}</h1>
+                <p>{tooOld ? "Ply’s engine needs a newer browser. Updating it fixes this." : "Your browser didn’t let the engine run here. Reloading usually fixes it."}</p>
+                <div className={styles.code}>{`${code}\n${detail ?? "unknown error"}`}</div>
                 <div className={styles.buttons}>
                     <button type="button" className={styles.primary} onClick={() => window.location.reload()}>
                         <Icon name="refresh" size={20} />

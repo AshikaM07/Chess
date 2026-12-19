@@ -7,7 +7,7 @@ import { copyText, downloadText } from "@/lib/share";
 import { other, type Side } from "@/lib/game";
 import { PgnError, parsePgn, readMoves, tag, writePgn, type PgnGame } from "@/lib/pgn";
 import { createPlyEngine, type PlyEngine } from "@/lib/ply-engine";
-import { isAndroid } from "@/lib/native";
+import { BLOCK_DETAIL, BLOCK_STATUS, engineBlock } from "@/lib/support";
 import { useAway } from "@/lib/native-hooks";
 import { getGame, listGames, type SavedGame } from "@/lib/store";
 import { addInfo, createThrottle, emptySearch, numberLine, scoreText, type SearchView } from "@/lib/thinking";
@@ -43,7 +43,9 @@ const RESULT: Record<string, string> = { "1-0": "1–0", "0-1": "0–1", "1/2-1/
  */
 export default function Analysis({ createEngine = createPlyEngine }: { createEngine?: () => PlyEngine }) {
     const wide = useWide();
-    const isolated = useSyncExternalStore(noSubscribe, () => isAndroid() || self.crossOriginIsolated, () => null);
+    // Why the engine can't start in this browser (lib/support), null if it can; undefined in the server's HTML.
+    const block = useSyncExternalStore(noSubscribe, engineBlock, () => undefined);
+    const isolated = block === undefined ? null : block === null;
     const away = useAway();
     const [engine, setEngine] = useState<PlyEngine | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -277,8 +279,8 @@ export default function Analysis({ createEngine = createPlyEngine }: { createEng
 
     const statusLine = error
         ? `Engine error: ${error}`
-        : isolated === false
-          ? "This page isn't cross-origin isolated, so the engine can't start."
+        : block
+          ? BLOCK_STATUS[block]
           : !engine
             ? "Loading Ply…"
             : null;
@@ -418,8 +420,8 @@ export default function Analysis({ createEngine = createPlyEngine }: { createEng
     );
 
     const engineScreen =
-        error || isolated === false ? (
-            <EngineStatus state="error" detail={error ?? "This page isn't cross-origin isolated (SharedArrayBuffer is unavailable)."} />
+        error || block ? (
+            <EngineStatus state="error" detail={error ?? BLOCK_DETAIL[block!]} tooOld={!error && block === "too-old"} />
         ) : !engine ? (
             <EngineStatus state="loading" />
         ) : null;
