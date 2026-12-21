@@ -7028,3 +7028,16 @@ chess-data/sprt/exp1-h128.
 The match can be resumed from its config.json (`SPRT_RESUME=1`, the same
 games kept), as the NNUE vs classic SPRT was after its power stop on
 2026-12-18.
+
+**Resumed 19:46 (power check OK, CPU 9-11% busy), paused by the owner at
+21:45.** The new part's throttle baseline was 1,345,884 nps, 7% under the
+first part's 1,453,216. The guard compares within a part only, and both
+engines run on the same machine. Fastchess was stopped at the owner's
+request (sprt.sh's exit 0 here is not a finished match). Depth by block:
+14.34, 14.44, 14.31, 14.46. 0 time losses.
+
+**As it stood when paused (undecided):**
+- 1,780 games scored: **+7.4 ± 12.6 Elo** (nElo +9.6 ± 16.1).
+- W / L / D 577 / 539 / 664. Pentanomial 76 / 206 / 297 / 226 / 85.
+- LLR +0.62. LOS 87.7%.
+- Resumable from config.json (`SPRT_RESUME=1`).
