@@ -6996,3 +6996,35 @@ to rerun it for a valid H0 is the owner's call.
 games before the slowdown). Next: 128 vs 256, 10+0.1, [−3, 1], cap 3,000,
 started on the owner's "go". If the throttle guard stops it, it is not
 restarted without the owner.
+
+## 2026-12-21 — SPRT 128 vs 256: **stopped by the power guard at 1,323 games** (waiting for the owner)
+
+Started on the owner's "go" at 13:42, with the power check passing and the
+CPU 5-15% busy. new = ply128.exe (ply-a704fed3), base = ply256.exe
+(ply-75ffcda4, bench 246993); 10+0.1, [−3, 1], cap 3,000,
+openings_balanced.epd, concurrency 2, Idle priority, in
+chess-data/sprt/exp1-h128.
+
+**Stopped at 19:13, game 1,323: the laptop went on battery** (BatteryStatus
+1; still on battery at 79% when checked afterwards).
+- The guard stopped fastchess. No game was played on battery past the
+  20-second check.
+- The throttle guard was fine up to the stop: baseline 1,453,216 nps, then
+  98% and 100%.
+- Depth by block: 14.34, 14.44, 14.44. 0 time losses.
+- Not resumed: per the owner, a guard stop is reported and waits.
+
+**As it stood (undecided):**
+
+| | |
+|---|---|
+| Games | 1,320 scored |
+| Elo | **+9.7 ± 14.8** (nElo +12.4 ± 18.7) |
+| W / L / D | 433 / 396 / 491 (51.4%) |
+| Pentanomial (0-2) | 57 / 154 / 211 / 171 / 67 |
+| LLR | +0.58 (H1 at +2.94, H0 at −2.94) |
+| LOS | 90.2% |
+
+The match can be resumed from its config.json (`SPRT_RESUME=1`, the same
+games kept), as the NNUE vs classic SPRT was after its power stop on
+2026-12-18.
