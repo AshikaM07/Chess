@@ -6990,3 +6990,9 @@ direction but too mild.
 
 **512 is not adopted** (the rule adopts it only on an SPRT pass). Whether
 to rerun it for a valid H0 is the owner's call.
+
+**Owner's decision (2026-12-21): no rerun.** 512: not adopted; SPRT invalid
+(throttled at 1,552 games), behind throughout (−19.2 ± 13.9; −37.7 at 620
+games before the slowdown). Next: 128 vs 256, 10+0.1, [−3, 1], cap 3,000,
+started on the owner's "go". If the throttle guard stops it, it is not
+restarted without the owner.
