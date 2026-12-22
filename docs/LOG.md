@@ -7041,3 +7041,16 @@ request (sprt.sh's exit 0 here is not a finished match). Depth by block:
 - W / L / D 577 / 539 / 664. Pentanomial 76 / 206 / 297 / 226 / 85.
 - LLR +0.62. LOS 87.7%.
 - Resumable from config.json (`SPRT_RESUME=1`).
+
+**Resumed 2026-12-22 16:28 (power check OK, CPU 9-10% busy); stopped by
+the power guard at 19:2x: on battery again,** at game 719 of this part
+(2,519 in the PGN).
+- The throttle guard was fine: baseline 1,364,432 nps, then 94%.
+- Depth by block: 14.34, 14.44, 14.31, 14.40, 14.06. The last 19 games
+  (2,500-2,518) averaged 13.58, too few to read.
+- 0 time losses. Not resumed: waiting for the owner.
+
+**As it stood (undecided):**
+- 2,480 games scored: **+7.0 ± 10.7 Elo** (nElo +9.0 ± 13.7).
+- W / L / D 799 / 749 / 932. Pentanomial 109 / 282 / 419 / 310 / 120.
+- LLR +0.82. LOS 90.1%.
