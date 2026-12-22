@@ -7054,3 +7054,16 @@ the power guard at 19:2x: on battery again,** at game 719 of this part
 - 2,480 games scored: **+7.0 ± 10.7 Elo** (nElo +9.0 ± 13.7).
 - W / L / D 799 / 749 / 932. Pentanomial 109 / 282 / 419 / 310 / 120.
 - LLR +0.82. LOS 90.1%.
+
+**Resumed 19:56 (power check OK); stopped by the power guard at 20:10, on
+battery for the third time,** 55 games into this part.
+- Windows logged power-source changes at 2026-12-21 19:14, 19:39 and 21:46,
+  and 2026-12-22 16:27, 19:24, 19:53 and 20:09.
+- Each stop matches a change. The battery read 79% at every stop.
+- Cause not known (cable, charger or the laptop's own switching).
+- 0 time losses. Not resumed: waiting for the owner.
+
+**As it stood (undecided):**
+- 2,520 games scored: **+6.5 ± 10.6 Elo** (nElo +8.3 ± 13.6).
+- W / L / D 808 / 761 / 951. Pentanomial 112 / 287 / 425 / 314 / 122.
+- LLR +0.78. LOS 88.5%.
