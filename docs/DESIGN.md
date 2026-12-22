@@ -3830,6 +3830,70 @@ limit on w2 alone keeps the output inside int32.
 then 2 (about 23 h of datagen first); then 3 (needs 2's data and a
 budget decision). Every result is logged, failures included.
 
+### Experiment 2 in detail (2026-12-22, after experiment 1, before any data)
+
+**What experiment 1 changes.** At 7M training positions, 128, 256 and 512
+reach the same validation loss (within noise). 512 lost on speed; 128 was
++6.7 ± 9.7, undecided. So the net seems limited by data, not width. That
+makes more data the next test.
+
+**The two ways to get more data:**
+
+| | A: extend "main" (classic data) to 15M | B: a new 8M run by the NNUE engine |
+|---|---|---|
+| Code | none: `datagen.py start --run main --positions 15000000` continues from the first missing shard, same binary and settings | datagen gets `--eval classic\|nnue` (default classic, so old runs are unchanged) and links the embedded net; datagen.py records it in run.json (new runs only). Tests: an NNUE shard is deterministic; classic shards are byte-identical to today's. About a day of work, a -j 2 build |
+| New positions | +7M (about 340 shards) | 8M (about 390 shards), new seed |
+| Running time, 2 threads, Idle | **about 20 h** at 354,000 positions/h | **about 23 h** (5,000 nodes a move either way; NNUE nodes/s ≈ classic natively, so positions/h should match; checked on the first shards) |
+| Laptop time | 3-4 nights of 6-7 h; the last 8M took 4 days with pauses | the same |
+| Disk | +225 MB shards, +1.1 GB feature cache | +256 MB, +1.2 GB |
+| What it tests | more data only | more data (combined 16M) and different data (8M alone vs the old 8M) |
+
+**Both A and B:** about 43 h of running, 7 nights. Not proposed unless B
+is unclear.
+
+**Recommended: B alone.** It answers both questions in one data run:
+- the new 8M alone vs the old 8M: the same size, a better player's scores
+  and games;
+- the combined 16M vs the old 8M: more data.
+
+A answers only the first of these, for about the same laptop time.
+
+**Training (GPU, minutes):**
+- 256 at λ = 0.5 and 0.25 on: (i) the new 8M alone, (ii) the combined 16M.
+  4 runs, about 2-5 min each, then calibration.
+- The sweep rule picks one.
+- Also, because of experiment 1: 128 and 512 on the combined 16M at the
+  picked λ. 2 more runs. Matched only if their validation loss beats 256's
+  beyond noise.
+- The feature cache for 16M is about 2.4 GB of RAM (16 GB in the laptop).
+- Validation: the old 19 validation shards stay validation. The new run's
+  every-20th shards are added. Losses are reported on both, so the old
+  numbers stay comparable.
+
+**Match:** the pick vs ply-75ffcda4, 10+0.1, [0, 5], cap 3,000 (2.5-13 h).
+A winner also gets the 1+0.01 phone-speed check, asked for first. Both are
+asked for first.
+
+**The laptop's power:**
+- In the 128 SPRT, the laptop switched to battery three times, each at
+  79-80% charge. The cause is unknown.
+- The data runner pauses on battery and resumes by itself, so a data run
+  survives this.
+- A match stops; tools/when_plugged_in.sh can restart it.
+
+**Predictions (B):**
+- Datagen speed with NNUE: 300,000-380,000 positions/h at 2 threads.
+- Kept fraction: 60-66% (the classic run's 63.8%). NNUE games are a little
+  more decisive: white + black wins 70-78% (the classic run: about 70%).
+- Training: the combined 16M gives the lowest validation loss on both
+  validation sets: 70%. The new 8M alone beats the old 8M on the new
+  validation set: 60%; on the old one: 40%.
+- Best λ on 16M: 0.25: 50% (0.5: 40%).
+- With 16M, 512's loss beats 256's beyond noise: 30%.
+- SPRT, the pick vs ply-75ffcda4 at [0, 5]: H1 **50%** (lowered from the
+  plan's 65%: at 7M, width didn't help, and doubling data in chess NNUEs
+  usually gives a few Elo, not tens). Most likely +3 to +15 Elo.
+
 ## Predictions
 
 | What | Prediction |
