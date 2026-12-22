@@ -7067,3 +7067,39 @@ battery for the third time,** 55 games into this part.
 - 2,520 games scored: **+6.5 ± 10.6 Elo** (nElo +8.3 ± 13.6).
 - W / L / D 808 / 761 / 951. Pentanomial 112 / 287 / 425 / 314 / 122.
 - LLR +0.78. LOS 88.5%.
+
+**Resumed 20:23 by tools/when_plugged_in.sh (it waits for two passing power
+checks); finished at the cap, 22:26.**
+
+## 2026-12-22 — SPRT 128 vs 256: **undecided at the 3,000 cap; 256 stays**
+
+| | |
+|---|---|
+| Games | 3,000 scored (cap) |
+| Elo, 128 vs 256 | **+6.7 ± 9.7** (nElo +8.6 ± 12.4) |
+| W / L / D | 965 / 907 / 1,128 (51.0%) |
+| Pentanomial (0-2) | 139 / 322 / 524 / 372 / 143 |
+| LLR | +0.96 (H1 +2.94, H0 −2.94) |
+| LOS | 91.3% |
+| Time losses | 0 |
+| Depth by block | 14.34, 14.44, 14.31, 14.40, 14.06, 14.20, 14.36 |
+
+- **Run history:** 5 parts over 2 days.
+  - 3 power-guard stops (on battery) and 1 pause by the owner.
+  - The throttle guard read 94-100% of each part's baseline (1.35-1.45M
+    nps).
+- **The PGN has 3,056 games:** a stopped part's last unfinished games were
+  replayed on resume. Fastchess's 3,000 is the scored count.
+- **Prediction:** H1, P(pass) ~65%, 0 to +5 Elo.
+  - The estimate was in range (+6.7, just above).
+  - The pass didn't come: [−3, 1] with this game-to-game variance needs
+    more than 3,000 games at +7 Elo.
+- **By the agreed rule (undecided at the cap), 256 stays.**
+- What the run does show: 128 (half the size, 7% faster) is very probably
+  no weaker than 256 at 10+0.1. That's worth revisiting with more data
+  (experiment 2).
+
+**Experiment 1 summary:** no change to the shipped net (ply-75ffcda4, 256).
+- 512 is not adopted: SPRT invalid (throttled), behind throughout.
+- 128 is not adopted: undecided at the cap, +6.7 ± 9.7.
+- With 7M positions, all three sizes reach the same validation loss.
