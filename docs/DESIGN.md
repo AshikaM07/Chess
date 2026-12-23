@@ -3870,24 +3870,37 @@ A answers only the first of these, for about the same laptop time.
   numbers stay comparable.
 
 **The selection rule (agreed with the owner 2026-12-23, written before any
-training):**
+training; the validation sets and equal weighting added the same day, after
+the owner pointed out that one source alone would favour the nets trained
+on it):**
 1. **Candidates:** the 6 nets above, each calibrated the same way as
    ply-75ffcda4 and passing the usual checks (export margins, C++ =
    PyTorch, AVX2 = scalar, symmetry). A net that fails a check is out and
    logged.
 2. **Measure:** the loss against the game result (λ = 1), after
-   calibration. Every net is scored on the same validation positions:
-   - the old run's 19 validation shards plus the new run's every-20th
-     shards;
-   - no candidate trains on any of them.
-   ply-75ffcda4 is scored too, for the record; it isn't a candidate.
-3. **Lowest wins.** Take the net with the lowest loss. Then, for each other
-   candidate, a paired bootstrap over validation games (2,000 resamples,
-   seed 1, as in experiment 1). If the 95% interval of the difference from
-   the lowest includes 0, that candidate **ties** with it.
-4. **Ties go to the smaller, faster net:** 128 before 256 before 512.
-   Between tied nets of the same size, the lower loss wins.
-5. That one net is matched: no second pick, whatever the result.
+   calibration, on two fixed validation sets:
+   - **V_old:** the classic run's 19 validation shards (354,853 positions,
+     4,748 games, as in experiment 1);
+   - **V_new:** the NNUE run's every-20th shards.
+   No candidate trains on either: the new 8M nets and the 16M nets leave
+   out both. Every net is scored on exactly the same positions.
+3. **The score gives each source equal weight:** S = ½ · loss(V_old) + ½ ·
+   loss(V_new).
+   - Each set's loss is the mean over its positions.
+   - S doesn't depend on how many positions each set happens to have.
+   - S favours neither a net trained on classic data nor one trained on
+     NNUE data.
+   - Both per-set losses are reported for every net, alongside S.
+   - ply-75ffcda4 is scored too, for the record; it isn't a candidate.
+4. **Lowest S wins.** For each other candidate, a paired bootstrap of the
+   difference in S from the lowest.
+   - It's stratified: each resample draws V_old's games from V_old and
+     V_new's from V_new (2,000 resamples, seed 1).
+   - If the 95% interval includes 0, that candidate **ties** with the
+     lowest.
+5. **Ties go to the smaller, faster net:** 128 before 256 before 512.
+   Between tied nets of the same size, the lower S wins.
+6. That one net is matched: no second pick, whatever the result.
 
 **Match:** the pick vs ply-75ffcda4, 10+0.1, [0, 5], cap 3,000 (2.5-13 h).
 A winner also gets the 1+0.01 phone-speed check, asked for first. Both are
