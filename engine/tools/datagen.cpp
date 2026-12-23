@@ -1,13 +1,18 @@
 // Training data for the NNUE (DESIGN.md, Phase 4, "Training data").
 //
 //   datagen gen --out FILE --seed N --games G [--nodes 5000] [--random-plies 8]
-//               [--book FILE.epd] [--hash MB] [--hard-mult 1]
+//               [--book FILE.epd] [--hash MB] [--hard-mult 1] [--eval classic]
 //       Self-play: G games, one at a time. Each search stops after the
 //       first iteration that ends past --nodes (soft) or, mid-iteration, at
 //       --hard-mult x --nodes (hard). Writes FILE.tmp as it goes (flushed
 //       after each game), then FILE.json (the shard's counts) and renames
 //       FILE.tmp to FILE: a FILE exists only once the shard is complete.
 //       Deterministic: the same seed, games and settings give the same bytes.
+//       --eval nnue searches with the embedded net (DESIGN.md, experiment 2)
+//       as the engine does with "setoption name Eval value nnue": a copy of
+//       the board with the net attached for each search. The shard's .json
+//       then names the eval and the net. The default, classic, writes exactly the
+//       bytes it wrote before the option existed.
 //   datagen encode IN OUT     lines "FEN | scoreWhite | w/d/b" -> records
 //   datagen decode IN         records -> lines "FEN | scoreWhite | w/d/b"
 //   datagen label FEN NODES w/d/b OUT
@@ -28,6 +33,7 @@
 #include <vector>
 
 #include "../src/bitboard.h"
+#include "../src/nnue.h"
 #include "../src/packed.h"
 #include "../src/search.h"
 #include "../src/tt.h"
@@ -88,7 +94,18 @@ struct Settings {
     std::vector<std::string> book;
     int hashMb = 16;
     uint64_t hardMult = 1;  // hard node limit = hardMult x nodes
+    const NNUE::Network *net = nullptr;  // --eval nnue: the embedded net
 };
+
+// One node-limited search with the run's eval: classic on the board as it
+// is, or the net attached to a copy (as the UCI engine does for each "go").
+Search::SearchResult searchMove(const BitBoard &board, const Settings &set, Search::TranspositionTable &tt,
+                                Search::History &history) {
+    if (!set.net) return Search::searchNodes(board, set.nodes, set.nodes * set.hardMult, tt, history);
+    BitBoard withNet = board;
+    withNet.attachNet(set.net);
+    return Search::searchNodes(withNet, set.nodes, set.nodes * set.hardMult, tt, history);
+}
 
 // The opening: a book line, or random legal plies kept only if a short
 // search finds the position roughly level. Returns the ply to keep from.
@@ -109,7 +126,7 @@ int playOpening(BitBoard &board, Rng &rng, const Settings &set, Search::Transpos
         if (ok && !board.generateLegalMoves().empty()) {
             tt.clear();
             history.clear();
-            const Search::SearchResult r = Search::searchNodes(board, set.nodes, set.nodes * set.hardMult, tt, history);
+            const Search::SearchResult r = searchMove(board, set, tt, history);
             if (std::abs(r.score) <= kOpeningWindow) return kKeepFromPlyRandom;
         }
         c.openingRetries++;
@@ -147,7 +164,7 @@ void playGame(Rng &rng, const Settings &set, Search::TranspositionTable &tt, Sea
             break;
         }
 
-        const Search::SearchResult r = Search::searchNodes(board, set.nodes, set.nodes * set.hardMult, tt, history);
+        const Search::SearchResult r = searchMove(board, set, tt, history);
         c.nodes += r.nodes;
         const int white = Packed::whiteScore(r.score, board.sideToMove());
 
@@ -209,13 +226,20 @@ int cmdGen(int argc, char **argv) {
         else if (k == "--book") bookPath = v;
         else if (k == "--hash") set.hashMb = std::atoi(v.c_str());
         else if (k == "--hard-mult") set.hardMult = std::max<uint64_t>(1, std::strtoull(v.c_str(), nullptr, 10));
-        else {
+        else if (k == "--eval" && v == "classic") set.net = nullptr;
+        else if (k == "--eval" && v == "nnue") {
+            set.net = NNUE::embedded();
+            if (!set.net) {
+                std::cerr << "--eval nnue: this build has no embedded net\n";
+                return 2;
+            }
+        } else {
             std::cerr << "unknown option " << k << "\n";
             return 2;
         }
     }
     if (out.empty() || games == 0) {
-        std::cerr << "usage: datagen gen --out FILE --seed N --games G [--nodes N] [--random-plies N] [--book FILE] [--hash MB] [--hard-mult N]\n";
+        std::cerr << "usage: datagen gen --out FILE --seed N --games G [--nodes N] [--random-plies N] [--book FILE] [--hash MB] [--hard-mult N] [--eval classic|nnue]\n";
         return 2;
     }
     if (!bookPath.empty()) {
@@ -259,7 +283,9 @@ int cmdGen(int argc, char **argv) {
          << ", \"skipped_mate\": " << c.skipMate << ", \"skipped_score\": " << c.skipScore << ", \"white_wins\": " << c.whiteWins
          << ", \"draws\": " << c.draws << ", \"black_wins\": " << c.blackWins
          << ", \"adjudicated_wins\": " << c.adjudicatedWin << ", \"adjudicated_draws\": " << c.adjudicatedDraw
-         << ", \"opening_retries\": " << c.openingRetries << ", \"nodes\": " << c.nodes << "}";
+         << ", \"opening_retries\": " << c.openingRetries << ", \"nodes\": " << c.nodes;
+    if (set.net) json << ", \"eval\": \"nnue\", \"net\": \"" << NNUE::embeddedName() << "\"";  // classic: the old bytes
+    json << "}";
     {
         std::ofstream side(out + ".json");
         side << json.str() << "\n";

@@ -3861,14 +3861,33 @@ A answers only the first of these, for about the same laptop time.
 **Training (GPU, minutes):**
 - 256 at λ = 0.5 and 0.25 on: (i) the new 8M alone, (ii) the combined 16M.
   4 runs, about 2-5 min each, then calibration.
-- The sweep rule picks one.
 - Also, because of experiment 1: 128 and 512 on the combined 16M at the
-  picked λ. 2 more runs. Matched only if their validation loss beats 256's
-  beyond noise.
+  λ that gives the lower loss for 256 on the 16M (2 more runs).
+- Exactly one of the 6 goes to the SPRT, by the selection rule below.
 - The feature cache for 16M is about 2.4 GB of RAM (16 GB in the laptop).
 - Validation: the old 19 validation shards stay validation. The new run's
   every-20th shards are added. Losses are reported on both, so the old
   numbers stay comparable.
+
+**The selection rule (agreed with the owner 2026-12-23, written before any
+training):**
+1. **Candidates:** the 6 nets above, each calibrated the same way as
+   ply-75ffcda4 and passing the usual checks (export margins, C++ =
+   PyTorch, AVX2 = scalar, symmetry). A net that fails a check is out and
+   logged.
+2. **Measure:** the loss against the game result (λ = 1), after
+   calibration. Every net is scored on the same validation positions:
+   - the old run's 19 validation shards plus the new run's every-20th
+     shards;
+   - no candidate trains on any of them.
+   ply-75ffcda4 is scored too, for the record; it isn't a candidate.
+3. **Lowest wins.** Take the net with the lowest loss. Then, for each other
+   candidate, a paired bootstrap over validation games (2,000 resamples,
+   seed 1, as in experiment 1). If the 95% interval of the difference from
+   the lowest includes 0, that candidate **ties** with it.
+4. **Ties go to the smaller, faster net:** 128 before 256 before 512.
+   Between tied nets of the same size, the lower loss wins.
+5. That one net is matched: no second pick, whatever the result.
 
 **Match:** the pick vs ply-75ffcda4, 10+0.1, [0, 5], cap 3,000 (2.5-13 h).
 A winner also gets the 1+0.01 phone-speed check, asked for first. Both are
@@ -3881,8 +3900,33 @@ asked for first.
   survives this.
 - A match stops; tools/when_plugged_in.sh can restart it.
 
+*As built (2026-12-23):*
+- `datagen gen --eval classic|nnue`. nnue attaches the embedded net to a
+  copy of the board for each search, as the UCI engine does for "go". The
+  shard's .json then names the eval and the net.
+- Classic is the default. Two classic shards made before and after the
+  change are byte-identical, .bin and .json.
+- `datagen.py start --eval nnue` (new runs only) records the eval in
+  run.json. Workers get `--eval` only for nnue runs, so the "main" run's
+  older binary keeps working.
+- Tests:
+  - an NNUE shard is deterministic and differs from classic;
+  - `--eval classic` = the default, byte for byte;
+  - an unknown eval is refused;
+  - worker arguments, old and new runs.
+- **Speed, one thread, cool laptop, 12 games at 5,000 nodes, twice each:**
+  - classic 769 positions in 3.3 s (1.95M nodes/s);
+  - NNUE 1,315 positions in 4.5 s (2.21M nodes/s).
+  - NNUE kept about 27% more positions per second. Its games were longer
+    (110 kept positions a game against 64) and its nodes/s 13% higher.
+  - A 12-game sample: the first shards of the run will give the real rate.
+  - Scaling the classic run's sustained 354,000/h by 1.27: **about 18 h for
+    8M** (17-23 h).
+
 **Predictions (B):**
-- Datagen speed with NNUE: 300,000-380,000 positions/h at 2 threads.
+- Datagen speed with NNUE: 300,000-380,000 positions/h at 2 threads
+  (written before the speed check above, which points to the top of this
+  range or above).
 - Kept fraction: 60-66% (the classic run's 63.8%). NNUE games are a little
   more decisive: white + black wins 70-78% (the classic run: about 70%).
 - Training: the combined 16M gives the lowest validation loss on both

@@ -1,7 +1,7 @@
 """Start, stop and watch NNUE data generation on this laptop (DESIGN.md,
 Phase 4, "Running it on the laptop").
 
-    python tools/nnue/datagen.py start  --run NAME --positions N [--threads 2]
+    python tools/nnue/datagen.py start  --run NAME --positions N [--threads 2] [--eval nnue]
     python tools/nnue/datagen.py status --run NAME
     python tools/nnue/datagen.py stop   --run NAME
 
@@ -439,6 +439,8 @@ def start_worker(d: Path, cfg: dict, i: int) -> psutil.Popen:
             "--seed", str(cfg["seed"] * 1_000_000 + i), "--games", str(cfg["games_per_shard"]),
             "--nodes", str(cfg["nodes"]), "--hard-mult", str(cfg["hard_mult"]),
             "--hash", str(cfg["hash_mb"])]
+    if cfg.get("eval", "classic") != "classic":  # runs from before --eval have no key, and binaries without it
+        args += ["--eval", cfg["eval"]]
     flags = (CREATE_NO_WINDOW | IDLE_PRIORITY_CLASS) if os.name == "nt" else 0
     return psutil.Popen(args, stdout=subprocess.DEVNULL, stderr=open(d / f"shard_{i:05d}.err", "w"),
                         creationflags=flags)
@@ -542,7 +544,7 @@ def _start(a, d: Path) -> None:
                                capture_output=True, text=True).stdout.strip()
         cfg = {"positions": a.positions, "threads": a.threads, "seed": a.seed,
                "games_per_shard": a.games_per_shard, "nodes": a.nodes,
-               "hard_mult": a.hard_mult, "hash_mb": a.hash_mb, "binary": binary,
+               "hard_mult": a.hard_mult, "hash_mb": a.hash_mb, "eval": a.eval, "binary": binary,
                "binary_sha256": sha256(d / binary), "engine_commit": commit,
                "engine_dirty": bool(dirty), "created": time.strftime("%Y-%m-%d %H:%M:%S")}
         write_json(d / "run.json", cfg)
@@ -597,7 +599,7 @@ def cmd_status(a) -> None:
         print(f"  workers {st.get('workers')}, other apps {st.get('other_cpu_percent')}% CPU, "
               f"processor performance {st.get('processor_performance')}%, "
               f"{'on battery' if st.get('on_battery') else 'plugged in'}")
-    print(f"  settings: {cfg['nodes']} nodes/move, {cfg['games_per_shard']} games/shard, "
+    print(f"  settings: {cfg.get('eval', 'classic')} eval, {cfg['nodes']} nodes/move, {cfg['games_per_shard']} games/shard, "
           f"engine {cfg['engine_commit'][:8]}{' (uncommitted changes)' if cfg.get('engine_dirty') else ''}")
 
 
@@ -630,6 +632,8 @@ def main() -> None:
     s.add_argument("--nodes", type=int, default=5000, help="new runs only")
     s.add_argument("--hard-mult", type=int, default=1, help="new runs only")
     s.add_argument("--hash-mb", type=int, default=16, help="new runs only")
+    s.add_argument("--eval", choices=("classic", "nnue"), default="classic",
+                   help="new runs only: the search's eval (nnue: the datagen binary's embedded net)")
     for name in ("status", "stop", "_supervise"):
         sub.add_parser(name).add_argument("--run", required=True)
     a = ap.parse_args()

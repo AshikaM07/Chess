@@ -7103,3 +7103,25 @@ checks); finished at the cap, 22:26.**
 - 512 is not adopted: SPRT invalid (throttled), behind throughout.
 - 128 is not adopted: undecided at the cap, +6.7 ± 9.7.
 - With 7M positions, all three sizes reach the same validation loss.
+
+## 2026-12-23 — Experiment 1 finished; experiment 2's datagen option built
+
+**Experiment 1, finished:**
+- 256 stays (ply-75ffcda4).
+- 128: undecided (+6.7 ± 9.7, LLR +0.96 at 3,000).
+- 512: not adopted.
+
+**Experiment 2, the code (no data run yet; the owner is asked first):**
+- `datagen gen --eval nnue` searches with the embedded net, and
+  `datagen.py start --eval nnue` starts such a run.
+- Classic output is unchanged: shards for seeds 9 and 21 are byte-identical
+  (.bin and .json) before and after.
+- 53 Python tests pass (4 new).
+- Speed check, one thread, 12 games at 5,000 nodes, twice each:
+  - NNUE 1,315 positions in 4.5 s; classic 769 in 3.3 s.
+  - NNUE is about +27% positions/s (longer games: 110 kept positions a game
+    against 64; nodes/s +13%).
+  - So the 8M run looks like about 18 h of running, not 23 (17-23 h; a
+    small sample).
+- The selection rule for the one net to match is in DESIGN.md (experiment
+  2), written before any training.

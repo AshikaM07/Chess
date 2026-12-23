@@ -143,3 +143,34 @@ def test_rejects_partial_records(tmp_path):
     p.write_bytes(b"\0" * 33)
     with pytest.raises(ValueError):
         fmt.read(p)
+
+
+# Experiment 2 (DESIGN.md): --eval nnue searches with the embedded net. The
+# default stays classic, with the shard's bytes and .json unchanged.
+@needs_datagen
+def test_gen_nnue_is_deterministic_and_not_classic(tmp_path):
+    import json
+    c, n1, n2 = tmp_path / "c.bin", tmp_path / "n1.bin", tmp_path / "n2.bin"
+    run("gen", "--out", c, "--seed", 9, "--games", 1, "--nodes", 300)
+    for p in (n1, n2):
+        run("gen", "--out", p, "--seed", 9, "--games", 1, "--nodes", 300, "--eval", "nnue")
+    assert n1.read_bytes() == n2.read_bytes()
+    assert n1.read_bytes() != c.read_bytes()
+    nj = json.loads((tmp_path / "n1.bin.json").read_text())
+    assert nj["eval"] == "nnue" and nj["net"].startswith("ply-") and nj["net"].endswith(".nnue")
+    cj = json.loads((tmp_path / "c.bin.json").read_text())
+    assert "eval" not in cj and "net" not in cj
+    explicit = tmp_path / "e.bin"
+    run("gen", "--out", explicit, "--seed", 9, "--games", 1, "--nodes", 300, "--eval", "classic")
+    assert explicit.read_bytes() == c.read_bytes()
+    assert (tmp_path / "e.bin.json").read_text() == (tmp_path / "c.bin.json").read_text()
+    recs = fmt.read(n1)
+    assert len(recs) > 0 and all(abs(int(s)) <= 2000 for s in recs["score"])
+
+
+@needs_datagen
+def test_gen_refuses_an_unknown_eval(tmp_path):
+    r = subprocess.run([str(DATAGEN), "gen", "--out", str(tmp_path / "x.bin"), "--seed", "1",
+                        "--games", "1", "--eval", "hce"], capture_output=True, text=True)
+    assert r.returncode == 2
+    assert not (tmp_path / "x.bin").exists()

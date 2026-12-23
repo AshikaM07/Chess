@@ -119,3 +119,33 @@ def test_status_write_waits_for_a_reader(tmp_path):
             except PermissionError:
                 raised = True
         assert raised
+
+
+def _worker_args(monkeypatch, tmp_path, cfg):
+    seen = {}
+
+    class FakePopen:
+        def __init__(self, args, **kw):
+            seen["args"] = args
+
+    monkeypatch.setattr(dg.psutil, "Popen", FakePopen)
+    dg.start_worker(tmp_path, cfg, 3)
+    return seen["args"]
+
+
+BASE_CFG = {"binary": "datagen.exe", "seed": 2, "games_per_shard": 250, "nodes": 5000,
+            "hard_mult": 1, "hash_mb": 16}
+
+
+def test_workers_of_a_run_from_before_eval_get_no_eval_flag(monkeypatch, tmp_path):
+    # The "main" run's binary predates --eval and would refuse it.
+    args = _worker_args(monkeypatch, tmp_path, dict(BASE_CFG))
+    assert "--eval" not in args
+    assert args[args.index("--seed") + 1] == str(2 * 1_000_000 + 3)
+    args = _worker_args(monkeypatch, tmp_path, dict(BASE_CFG, eval="classic"))
+    assert "--eval" not in args
+
+
+def test_workers_of_an_nnue_run_search_with_the_net(monkeypatch, tmp_path):
+    args = _worker_args(monkeypatch, tmp_path, dict(BASE_CFG, eval="nnue"))
+    assert args[args.index("--eval") + 1] == "nnue"
