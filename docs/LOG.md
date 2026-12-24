@@ -7176,3 +7176,43 @@ Approved by the owner: hard surface, plugged in, Performance mode. Started
 
 **Sustained rate:** 1,618,345 positions/h over the 10 minutes to 11:10
 (20 shards, 472,944 positions). ETA 4 h 39 min.
+
+## 2026-12-24 — Experiment 2: "nnue1" finished: 8,006,426 positions
+
+**Timeline:**
+- 10:52 start. Paused by the throttle guard 23 times, about 5 minutes
+  each, from 11:23 to 15:14, as the laptop warmed up. The rate fell from
+  1.6-1.8M positions/h to about 650k/h by 15:00.
+- 15:31 stopped by the owner at 4,220,059 positions (186 shards); the 2
+  shards in progress were discarded.
+- 20:45 restarted (same settings; continued at shard 186). No pauses;
+  about 1.4-1.65M positions/h.
+- 23:27 done: 8,006,426 positions in 353 shards (88,250 games), 250 MB.
+  Laptop time running: about 7 h 20 min.
+- Second prediction miss, the other way: about 23 h predicted from the
+  December rate; the speed was the laptop's state (entry above).
+
+**Whole run vs its first 6 shards:**
+
+| | first 6 shards | all 353 shards |
+|---|---|---|
+| Nodes per move played | 5,118 | 5,119 |
+| Plies per game | 136.3 | 136.8 |
+| Kept per game | 90.5 | 90.7 |
+| Keep ratio | 66.3% | 66.3% |
+| Dropped: early / in check / not quiet / mate / score | 5.9 / 9.6 / 15.9 / 1.9 / 0.5% | 5.8 / 9.6 / 15.9 / 1.9 / 0.5% |
+| White / draw / Black | | 37.2 / 32.5 / 30.3% |
+| Decisive | 66.9% | 67.5% |
+| Opening retries per game | 0.23 | 0.23 |
+
+**Checks:**
+- Every shard's .json: 250 games, eval nnue, net ply-75ffcda4.nnue.
+- Records read from the .bin files = the .json totals (8,006,426).
+- No shard has more than 250 games detected.
+- No .tmp left. supervisor.err is empty.
+- V_new (every 20th shard: 19, 39, … 339): 17 shards, 4,250 games,
+  387,775 positions before removing positions that also appear in
+  training.
+
+**Next (owner's OK first):** the 6 training runs and the one-net
+selection, by the written rule.
