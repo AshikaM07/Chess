@@ -7125,3 +7125,54 @@ checks); finished at the cap, 22:26.**
     small sample).
 - The selection rule for the one net to match is in DESIGN.md (experiment
   2), written before any training.
+
+## 2026-12-24 — Experiment 2: "nnue1" started; the 4× speed is the laptop, not the settings
+
+Approved by the owner: hard surface, plugged in, Performance mode. Started
+10:52.
+- `datagen.py start --run nnue1 --positions 8000000 --threads 2 --seed 3
+  --eval nnue`, binary from efd1506 (no engine changes outstanding).
+- Seed 3: pilot 1, main 2, so no shared games.
+
+**Whole games per shard (checked first):**
+- datagen writes a game's positions only when the game ends, and renames a
+  shard only when all 250 games are done.
+- The split is by shard, so V_new and training share no game.
+- On two NNUE test shards: 1,315 of 1,315 records, 12 of 12 games found
+  whole.
+- Positions that appear in both are also dropped from validation by the
+  loader; across sources when training mixes the runs.
+
+**First 6 shards, nnue1 vs main's first 6 (1,500 games each):**
+
+| | main (classic) | nnue1 (NNUE) |
+|---|---|---|
+| nodes_per_move / hard_mult / random plies / book / hash | 5,000 / 1 / 8 / no / 16 MB | same |
+| Nodes per move played | 5,121 | 5,118 |
+| Plies per game | 131.9 | 136.3 |
+| Kept per game | 84.8 | 90.5 |
+| Keep ratio | 64.2% | 66.3% |
+| Dropped: early / in check / not quiet / mate / score | 6.1 / 10.2 / 16.6 / 2.1 / 0.9% | 5.9 / 9.6 / 15.9 / 1.9 / 0.5% |
+| Decisive / adjudicated wins / adjudicated draws | 70.9 / 20.6 / 0.5% | 66.9 / 18.3 / 0.4% |
+| Opening retries per game | 0.22 | 0.23 |
+| Depth within 5,000 nodes (fresh table, ~550 positions from shard 0; a proxy: datagen doesn't record depth) | 5.39 | 5.61 |
+
+- Settings and the node limit match: NNUE mode stops at the same 5,000
+  nodes.
+- Depth with the other eval on the same positions: classic on nnue1's
+  5.49, NNUE on main's 5.59. So the +0.2 ply is the eval, not the
+  positions.
+
+**Why 4× faster:**
+- The old run's own datagen binary and today's, in classic mode, seed 77,
+  6 games: the same positions and nodes, both about 1.4-1.75M nodes/s on
+  one thread today. So the binary didn't change speed.
+- In December's runs a worker searched about 350,000 nodes/s (the pilot:
+  414k-634k). Today it's about 1.6M.
+- The difference is the laptop's state then: the data runner never
+  required Performance mode (sprt.sh does). Not measured then; most
+  likely.
+- First prediction miss: 300,000-380,000 positions/h predicted.
+
+**Sustained rate:** 1,618,345 positions/h over the 10 minutes to 11:10
+(20 shards, 472,944 positions). ETA 4 h 39 min.
