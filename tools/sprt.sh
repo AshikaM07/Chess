@@ -33,19 +33,21 @@
 #     SPRT_ALLOW_BATTERY=1.
 #   - Throttling guard, mid-run: the base engine's own nodes/second in
 #     the match games (tools/match_nps.py, from the PGN's per-move node
-#     counts). The baseline is taken once the machine has been under match
-#     load for SPRT_WARMUP_S seconds (default 600), over the last 50 games
-#     finished by then -- not from the cool machine: sustained speed on
-#     this laptop is about 60-75% of cool speed, so a cool baseline
-#     stopped every long match and protected nothing (docs/LOG.md,
-#     futility). Then every 500 games, the same over the latest 500. After
-#     two consecutive samples more than 10% below the baseline the match
-#     is stopped and marked invalid (one low sample can be a brief dip
-#     that recovers; a real throttle stays down). ONE baseline per match:
+#     counts). Warm-up: no baseline until the match has run
+#     SPRT_WARMUP_S seconds (default 1800) AND SPRT_WARMUP_GAMES games
+#     (default 200), whichever comes later; the baseline is then the next
+#     50 games -- not the cool machine: sustained speed on this laptop is
+#     about 60-75% of cool speed, so a cool baseline stopped every long
+#     match and protected nothing (docs/LOG.md, futility; 2026-12-26).
+#     Then every 500 games, the same over the games since the last sample.
+#     A sample under SPRT_LOW_PCT (default 85) percent of the baseline is
+#     low; two low samples in a row stop the match and mark it invalid (one
+#     low sample can be a brief dip that recovers; a real throttle stays
+#     down). ONE baseline per match:
 #     it, the low-sample count and the last sample's game are kept in
 #     .guard_state, and SPRT_RESUME=1 carries them on (the first sample after
-#     a resume spans the stop). Only a match that stopped before its baseline
-#     was taken gets one after the resume. Policy: docs/DESIGN.md, "The
+#     a resume spans the stop). A match that stopped before its baseline
+#     was taken does its warm-up again after the resume. Policy: docs/DESIGN.md, "The
 #     throttle guard". A thermally throttled run once lost over a ply
 #     of depth halfway through with no time losses at all (docs/LOG.md).
 #     The guard used to time a separate `bench` run instead; on this
@@ -173,7 +175,10 @@ else
 fi
 FASTCHESS_PID=$!
 START_TIME=$(date +%s)
-WARMUP_S="${SPRT_WARMUP_S:-600}"
+WARMUP_S="${SPRT_WARMUP_S:-1800}"
+WARMUP_GAMES="${SPRT_WARMUP_GAMES:-200}"
+LOW_PCT="${SPRT_LOW_PCT:-85}"
+WARM_AT=""  # the game at which the warm-up ended; the baseline is the next 50
 
 BASELINE_NPS=""
 NEXT_CHECK=50
@@ -222,9 +227,15 @@ while kill -0 "$FASTCHESS_PID" 2>/dev/null; do
     fi
     FINISHED=$(( $(pgn_games) - PGN_START ))
     if [ -z "$BASELINE_NPS" ]; then
-        # Baseline: the warmed-up machine's speed, over the last 50 games
-        # finished once it has been under load for WARMUP_S seconds.
-        if [ $(( $(date +%s) - START_TIME )) -ge "$WARMUP_S" ] && [ "$FINISHED" -ge 50 ]; then
+        # Baseline: the warmed-up machine's speed, over the 50 games after
+        # the warm-up (WARMUP_S seconds and WARMUP_GAMES games, both).
+        if [ -z "$WARM_AT" ] && [ $(( $(date +%s) - START_TIME )) -ge "$WARMUP_S" ] \
+            && [ "$FINISHED" -ge "$WARMUP_GAMES" ]; then
+            WARM_AT=$FINISHED
+            echo "throttle guard: warm-up done at game $((PGN_START + WARM_AT)) after" \
+                 "$(( $(date +%s) - START_TIME ))s; baseline over the next 50 games"
+        fi
+        if [ -n "$WARM_AT" ] && [ "$FINISHED" -ge $((WARM_AT + 50)) ]; then
             if ! power_ok; then
                 echo "ABORT: power preconditions changed mid-run at game $FINISHED:"
                 echo "$POWER_REPORT" | sed 's/^/  /'
@@ -233,9 +244,9 @@ while kill -0 "$FASTCHESS_PID" 2>/dev/null; do
                 ABORTED=1
                 break
             fi
-            BASELINE_NPS="$(match_nps $((FINISHED - 50)) "$FINISHED")"
+            BASELINE_NPS="$(match_nps "$WARM_AT" "$FINISHED")"
             echo "throttle guard: baseline $BASELINE_NPS nps ($GUARD_ENGINE engine, in-game) over games" \
-                 "$((FINISHED - 50))-$FINISHED, after ${WARMUP_S}s of load"
+                 "$((PGN_START + WARM_AT))-$((PGN_START + FINISHED))"
             [ "${BASELINE_NPS:-0}" -gt 0 ] || { echo "throttle guard: no node counts in the PGN" >&2; BASELINE_NPS=""; }
             LAST_CHECK=$FINISHED
             NEXT_CHECK=$((FINISHED + GUARD_EVERY))
@@ -253,13 +264,13 @@ while kill -0 "$FASTCHESS_PID" 2>/dev/null; do
         NPS="$(match_nps "$LAST_CHECK" "$FINISHED")"
         echo "throttle guard: $NPS nps over games $((PGN_START + LAST_CHECK))-$((PGN_START + FINISHED))" \
              "($((100 * NPS / BASELINE_NPS))% of baseline)"
-        if [ $((NPS * 10)) -lt $((BASELINE_NPS * 9)) ]; then
+        if [ $((NPS * 100)) -lt $((BASELINE_NPS * LOW_PCT)) ]; then
             LOW_SAMPLES=$((LOW_SAMPLES + 1))
         else
             LOW_SAMPLES=0
         fi
         if [ "$LOW_SAMPLES" -ge 2 ]; then
-            echo "ABORT: in-game speed more than 10% below the baseline twice in a row --" \
+            echo "ABORT: in-game speed under ${LOW_PCT}% of the baseline twice in a row --" \
                  "machine throttling. This run is invalid; fix cooling/concurrency and rerun."
             kill "$FASTCHESS_PID" 2>/dev/null || true
             ABORTED=1

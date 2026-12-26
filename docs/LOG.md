@@ -7364,3 +7364,22 @@ check doesn't start.
 **Going forward:** DESIGN.md, "The throttle guard: one policy for every
 match". The same thresholds, one baseline per match, and a resume keeps
 the baseline and the low-sample count (sprt.sh's .guard_state).
+
+## 2026-12-26 — Owner's decision: the ply-432d1a6d SPRT is **invalid**; H1 not accepted
+
+The owner's decision, after the entry above: under the rule the 512 SPRT
+was judged by, one baseline per match, this run would have been stopped as
+invalid at game 1,052 (69%, 69%). So it's **invalid, and the H1 at 1,554
+games is not accepted.** Its numbers stay in this log for the record (+40.0
+± 14.1, LLR 2.97), but they aren't a result. Nothing was shipped.
+
+**The guard policy is set before the rerun** (DESIGN.md, "The throttle
+guard"; sprt.sh defaults):
+- No baseline until the match has run 30 minutes and 200 games, whichever
+  comes later. The baseline is then the next 50 games.
+- A sample every 500 games. Under 85% of the baseline is low. Two low
+  samples in a row make the match invalid.
+- One baseline per match, carried across resumes.
+
+**Next:** a fresh rerun, ply-432d1a6d vs ply-75ffcda4, 10+0.1, [0, 5],
+cap 3,000, under this policy (approved).

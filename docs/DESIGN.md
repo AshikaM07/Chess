@@ -3746,35 +3746,38 @@ times k; the first layer untouched):
 
 ### The throttle guard: one policy for every match (2026-12-26)
 
-Written after the owner asked why the 512 SPRT was invalidated at 72% /
-66% of its baseline while the ply-432d1a6d SPRT reached 69% and wasn't
-(LOG.md, 2026-12-26). The thresholds are sprt.sh's, unchanged; what's new
-is that a resume no longer resets them.
+Decided by the owner on 2026-12-26, before the rerun of the ply-432d1a6d
+SPRT, after the first run turned out to have been treated differently from
+the 512 SPRT (LOG.md, 2026-12-26). sprt.sh applies it; the numbers are its
+defaults (SPRT_WARMUP_S, SPRT_WARMUP_GAMES, SPRT_LOW_PCT).
 
-1. **Baseline:** the guarded engine's (base's, by default) in-game nodes/s
-   from the PGN's node counts, over the last 50 games finished once the
-   match has run 600 s under load. Taken once per match.
-2. **Samples:** then every 500 games, the same measure over the games
+1. **Warm-up:** no baseline until the match has run **30 minutes and 200
+   games**, whichever comes later.
+2. **Baseline:** the guarded engine's (base's, by default) in-game
+   nodes/s, from the PGN's node counts, over the **next 50 games**. Taken
+   once per match.
+3. **Samples:** then every **500 games**, the same measure over the games
    since the last sample.
-3. **Low:** a sample more than 10% below the baseline (under 90%). A
-   sample at 90% or more resets the count.
-4. **Invalid:** two low samples in a row. The match stops and is logged
+4. **Low:** a sample **under 85%** of the baseline. A sample at 85% or more
+   resets the count.
+5. **Invalid:** **two low samples in a row.** The match stops and is logged
    as invalid; it isn't resumed. The owner decides on a rerun.
-5. **Resume (after a power or suspend stop, or the owner's pause):** the
+6. **Resume** (after a power or suspend stop, or the owner's pause): the
    match keeps its baseline, its low-sample count and its last sample's
    game (sprt.sh's .guard_state). The first sample after the resume spans
-   the stop. Only a match that stopped before its baseline was taken gets
-   a baseline after the resume.
-6. **The same in every match:** SPRTs, phone-speed checks and gauntlet
-   chunks, whatever the result so far. Any change to these numbers is
-   written here before the match it applies to, never during or after
-   one.
+   the stop. A match that stopped before its baseline was taken does its
+   warm-up again after the resume.
+7. **The same in every match:** SPRTs, phone-speed checks and gauntlet
+   chunks, whatever the result so far. A match of fewer than about 250
+   games ends before it has a baseline: it's guarded only by the power,
+   suspend and time-loss checks. Any change to these numbers is written
+   here before the match it applies to, never during or after one.
 
-**Known consequence:** on this laptop the 600 s baseline has been 1.99-2.12M
-nodes/s, and hours of load have settled at about 1.4M (66-71%). Under this
-policy a long match will be stopped as invalid unless the laptop holds its
-early speed (the 128 SPRT held 90-100% for 3,000 games). Cooling is the
-fix; changing the thresholds is for the owner to decide, in advance.
+**Superseded:** until 2026-12-26 the baseline came after 600 s and 50
+games, a sample under 90% was low, and a resume took a new baseline. On
+this laptop that 600 s baseline was 1.99-2.12M nodes/s, while hours of
+load settled at about 1.4M (66-71%). The longer warm-up is meant to
+measure the settled speed instead.
 
 ## Experiments (Weeks 9-10)
 
