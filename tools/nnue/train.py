@@ -3,6 +3,10 @@
 
     python tools/nnue/train.py --data pilot --name pilot-tiny --epochs 20
     python tools/nnue/train.py --data main --name main-l0.1 --lam 0.1 --epochs 60 --patience 5
+    python tools/nnue/train.py --data main+nnue1 --name both-l0.5 --lam 0.5 --epochs 60 --patience 5
+
+--data a+b: the runs are pooled, each split into training and validation on
+its own (dataset.load_run), duplicates removed across all of them.
 
 --patience N: early stopping, after N epochs without a better validation
 loss; the best epoch's weights are the ones saved and exported.
@@ -130,7 +134,8 @@ def evaluate_loss(model, data, lam, batch):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", required=True, help="run name in chess-data/nnue/data")
+    ap.add_argument("--data", required=True,
+                    help='run name in chess-data/nnue/data; "a+b" pools runs (each split on its own)')
     ap.add_argument("--name", required=True)
     ap.add_argument("--epochs", type=int, default=20)
     ap.add_argument("--lam", type=float, default=0.1)
@@ -156,7 +161,7 @@ def main():
     dev = torch.device("cuda")
 
     t0 = time.time()
-    tr, va, info = dataset.load_run_cached(str(CHESS_DATA / "nnue" / "data" / a.data),
+    tr, va, info = dataset.load_run_cached(dataset.run_dirs(str(CHESS_DATA / "nnue" / "data"), a.data),
                                            str(CHESS_DATA / "nnue" / "cache"), a.val_every)
     print(f"data: {info['train_kept']:,} train / {info['val_kept']:,} validation positions "
           f"({info['train_records']:,} / {info['val_records']:,} before duplicates), {time.time() - t0:.1f} s")

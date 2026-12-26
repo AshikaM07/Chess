@@ -82,9 +82,8 @@ def float_eval_cp(model: Net, stm: np.ndarray, nstm: np.ndarray, batch=65536) ->
 
 def validation(data: str, val_every: int):
     """The validation split only, from the sweep's cache (built by train.py)."""
-    run_dir = CHESS_DATA / "nnue" / "data" / data
-    files = dataset.shard_files(str(run_dir))
-    path = CHESS_DATA / "nnue" / "cache" / f"{data}-{len(files)}shards-val{val_every}.npz"
+    dirs = dataset.run_dirs(str(CHESS_DATA / "nnue" / "data"), data)  # "main" or "main+nnue1"
+    path = Path(dataset.cache_path(dirs, str(CHESS_DATA / "nnue" / "cache"), val_every))
     if not path.exists():
         sys.exit(f"no cache {path}: train a net on this data first")
     z = np.load(path, allow_pickle=False)

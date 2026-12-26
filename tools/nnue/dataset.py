@@ -133,19 +133,32 @@ def make_split(recs: np.ndarray) -> Split:
     return Split(recs, stm, nstm, score.astype(np.float32), result.astype(np.float32))
 
 
-def load_run_cached(run_dir: str, cache_dir: str, val_every: int = 20):
-    """load_run, saved once per (complete shards, val_every) in cache_dir, so
-    a sweep decodes the data once. The cache's name has the shard count."""
-    files = shard_files(run_dir)
-    name = f"{os.path.basename(os.path.normpath(run_dir))}-{len(files)}shards-val{val_every}.npz"
-    path = os.path.join(cache_dir, name)
+def run_dirs(data_dir: str, data: str) -> list[str]:
+    """--data "main" or "main+nnue1": the run directories, in order."""
+    return [os.path.join(data_dir, name) for name in data.split("+")]
+
+
+def cache_path(dirs: list[str], cache_dir: str, val_every: int = 20) -> str:
+    """One run: "<run>-<N>shards-val<k>.npz" (as before); several:
+    "<a>+<b>-<Na>+<Nb>shards-val<k>.npz"."""
+    names = "+".join(os.path.basename(os.path.normpath(d)) for d in dirs)
+    counts = "+".join(str(len(shard_files(d))) for d in dirs)
+    return os.path.join(cache_dir, f"{names}-{counts}shards-val{val_every}.npz")
+
+
+def load_run_cached(run_dir, cache_dir: str, val_every: int = 20):
+    """load_run, saved once per (runs, complete shards, val_every) in
+    cache_dir, so a sweep decodes the data once. run_dir is one directory
+    or a list of them (combined runs)."""
+    dirs = [run_dir] if isinstance(run_dir, str) else list(run_dir)
+    path = cache_path(dirs, cache_dir, val_every)
     if os.path.exists(path):
         z = np.load(path, allow_pickle=False)
         info = json.loads(str(z["info"]))
         sp = [Split(z[f"{k}_records"].view(packed.RECORD).ravel(), z[f"{k}_stm"], z[f"{k}_nstm"],
                     z[f"{k}_score"], z[f"{k}_result"]) for k in ("train", "val")]
         return sp[0], sp[1], info
-    tr, va, info = load_run(run_dir, val_every)
+    tr, va, info = load_run(dirs if len(dirs) > 1 else dirs[0], val_every)
     os.makedirs(cache_dir, exist_ok=True)
     arrays = {"info": np.array(json.dumps(info))}
     for k, sp in (("train", tr), ("val", va)):
@@ -158,23 +171,44 @@ def load_run_cached(run_dir: str, cache_dir: str, val_every: int = 20):
     return tr, va, info
 
 
-def load_run(run_dir: str, val_every: int = 20):
-    """(train, validation, info). Validation: shards val_every-1,
-    2*val_every-1, ...; at least the last shard when there are fewer."""
+def split_files(run_dir: str, val_every: int = 20):
+    """(training shards, validation shards) of one run. Validation: shards
+    val_every-1, 2*val_every-1, ...; at least the last shard when there
+    are fewer."""
     files = shard_files(run_dir)
     if len(files) < 2:
         raise ValueError(f"{run_dir}: need at least 2 complete shards, found {len(files)}")
     val_idx = set(range(val_every - 1, len(files), val_every)) or {len(files) - 1}
-    tr_files = [f for i, f in enumerate(files) if i not in val_idx]
-    va_files = [f for i, f in enumerate(files) if i in val_idx]
+    return ([f for i, f in enumerate(files) if i not in val_idx],
+            [f for i, f in enumerate(files) if i in val_idx])
+
+
+def load_run(run_dir, val_every: int = 20):
+    """(train, validation, info). run_dir is one directory or a list of
+    them: each run is split on its own (split_files), then the training
+    shards of all runs are pooled, and so are the validation shards.
+    Duplicates are removed across the pool: a validation position that is
+    in any run's training is dropped. Shard names in info carry their run's
+    name when there are several runs."""
+    dirs = [run_dir] if isinstance(run_dir, str) else list(run_dir)
+    tr_files, va_files = [], []
+    for d in dirs:
+        t, v = split_files(d, val_every)
+        tr_files += t
+        va_files += v
+
+    def label(f):
+        return os.path.basename(f) if len(dirs) == 1 else \
+            f"{os.path.basename(os.path.dirname(f))}/{os.path.basename(f)}"
+
     tr = np.concatenate([np.asarray(packed.read(f)) for f in tr_files])
     va = np.concatenate([np.asarray(packed.read(f)) for f in va_files])
     tr_keys, va_keys = dedup_keys(tr), dedup_keys(va)
     tr_idx = first_unique(tr_keys)
     va_idx = first_unique(va_keys, exclude=tr_keys[tr_idx])
     info = {
-        "train_shards": [os.path.basename(f) for f in tr_files],
-        "val_shards": [os.path.basename(f) for f in va_files],
+        "train_shards": [label(f) for f in tr_files],
+        "val_shards": [label(f) for f in va_files],
         "train_records": len(tr), "train_kept": int(len(tr_idx)),
         "val_records": len(va), "val_kept": int(len(va_idx)),
         "val_games_recorded": sum(json.load(open(f + ".json"))["games"] for f in va_files),

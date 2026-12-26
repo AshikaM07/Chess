@@ -194,6 +194,51 @@ def test_cached_load_equals_a_fresh_one(tmp_path):
 
 
 @needs_build
+def test_pooled_runs_split_each_run_and_dedup_across_runs(tmp_path):
+    runs = []
+    for r, seeds in (("a", (400, 401, 402)), ("b", (500, 400, 501))):
+        d = tmp_path / r
+        d.mkdir()
+        for i, seed in enumerate(seeds):
+            # b's shard 1 (training) repeats a's shard 0 (training): pooled,
+            # those positions are kept once. b's last shard is validation.
+            run(DATAGEN, "gen", "--out", d / f"shard_{i:05d}.bin", "--seed", seed, "--games", 2, "--nodes", 200)
+        runs.append(str(d))
+    # Pooled validation = each run's own validation shard (its last, here),
+    # never a training shard of either run.
+    tr, va, info = dataset.load_run(runs, val_every=20)
+    assert info["val_shards"] == ["a/shard_00002.bin", "b/shard_00002.bin"]
+    assert info["train_shards"] == ["a/shard_00000.bin", "a/shard_00001.bin",
+                                    "b/shard_00000.bin", "b/shard_00001.bin"]
+    tr_keys = dataset.dedup_keys(tr.records)
+    assert len(set(tr_keys.tolist())) == len(tr_keys)  # the repeated shard kept once
+    assert not np.isin(dataset.dedup_keys(va.records), tr_keys).any()
+    singles = [dataset.load_run(d, val_every=20)[2] for d in runs]
+    assert info["train_records"] == sum(s["train_records"] for s in singles)
+    assert info["train_kept"] < sum(s["train_kept"] for s in singles)
+
+    # A validation position of one run that is in the other run's training
+    # is dropped too.
+    c = tmp_path / "c"
+    c.mkdir()
+    for i, seed in enumerate((600, 400)):  # c's validation shard = a's shard 0
+        run(DATAGEN, "gen", "--out", c / f"shard_{i:05d}.bin", "--seed", seed, "--games", 2, "--nodes", 200)
+    _, va_c, info_c = dataset.load_run([runs[0], str(c)], val_every=20)
+    assert info_c["val_shards"] == ["a/shard_00002.bin", "c/shard_00001.bin"]
+    a0 = dataset.dedup_keys(np.asarray(packed.read(tmp_path / "a" / "shard_00000.bin")))
+    assert info_c["val_records"] > info_c["val_kept"]
+    assert not np.isin(dataset.dedup_keys(va_c.records), a0).any()  # c's validation all gone
+
+    # The cache: one file per pooled set, named after both runs.
+    cache = tmp_path / "cache"
+    got = dataset.load_run_cached(runs, str(cache), val_every=20)
+    again = dataset.load_run_cached(runs, str(cache), val_every=20)
+    assert [p.name for p in cache.glob("*.npz")] == ["a+b-3+3shards-val20.npz"]
+    assert got[2] == again[2] == info
+    assert dataset.run_dirs("X", "a+b") == [os.path.join("X", "a"), os.path.join("X", "b")]
+
+
+@needs_build
 def test_game_ids_find_every_game(tmp_path):
     files = []
     for i, games in enumerate((7, 5)):
