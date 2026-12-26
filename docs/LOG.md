@@ -7277,3 +7277,40 @@ train.log).
 
 **Next:** the SPRT of ply-432d1a6d vs ply-75ffcda4, 10+0.1, [0, 5], cap
 3,000, after the owner's OK.
+
+## 2026-12-26 — SPRT ply-432d1a6d vs ply-75ffcda4: **H1 accepted** at 1,554 games
+
+Approved by the owner. new = ply-432d1a6d (nnue1-l0.5, bench 232118),
+base = ply-75ffcda4 (bench 246993), both built at 96d4b90 (only the net
+differs); 10+0.1, [0, 5], cap 3,000, openings_balanced.epd, concurrency
+2, Idle priority, in chess-data/sprt/exp2-n432.
+
+| | |
+|---|---|
+| Games | 1,554 (+629 −451 =474), 55.7% |
+| Elo | +40.0 ± 14.1 (nElo +49.5 ± 17.3) |
+| Pentanomial (0-2) | 60 / 129 / 286 / 177 / 125 |
+| LLR | 2.97 (−2.94, 2.94): H1 |
+| Time losses | 0 |
+| Playing time | 3 h 44 min |
+
+**Stops and guards:**
+- 12:31 start. Throttle guard baseline 1,992,365 nps (games 0-50); over
+  games 50-552, 1,393,670 nps (69%): one low sample (the guard stops on
+  two).
+- 15:23 power guard stop at game 668 (on battery, Kernel-Power 105 at
+  79% charge, as in experiment 1). Part 1 logs: sprt.part1.log,
+  runner.part1.out.
+- 15:38 resumed (SPRT_RESUME=1, after two mains checks). New baseline
+  1,363,327 nps; games 50-550 of the resumed part at 102%. So the second
+  part ran warm the whole time, at about the speed the first part ended
+  at. Both engines share the conditions; recorded, not hidden.
+- Per 500 games (new's score): 56.3%, 58.2%, 52.3%, then 59.3% over the
+  last 54. Depth about 14 ply, 0.19 s a move throughout.
+
+**Predictions:** DESIGN.md's experiment 2 SPRT predictions are checked in
+the experiment 2 summary when it closes. The measured gain is from
+self-play against our own previous net only; it isn't an Elo claim.
+
+**Next (owner's OK first):** the 1+0.01 phone-speed check; then ship
+ply-432d1a6d everywhere with bench 232118 and the budgets by the rule.
