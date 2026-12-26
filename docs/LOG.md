@@ -7314,3 +7314,53 @@ self-play against our own previous net only; it isn't an Elo claim.
 
 **Next (owner's OK first):** the 1+0.01 phone-speed check; then ship
 ply-432d1a6d everywhere with bench 232118 and the budgets by the rule.
+
+## 2026-12-26 — The throttle guard: the 512 SPRT and the ply-432d1a6d SPRT weren't treated alike
+
+The owner asked why the 512 SPRT was invalidated at 72% / 66% speed while
+this one reached 69% and wasn't stopped. The answer, from sprt.sh and both
+runs' logs:
+
+**The rule as built (the same script in both runs):**
+- Baseline: the base engine's in-game nodes/s over the last 50 games
+  finished after 600 s of load.
+- A sample every 500 games. Low = under 90% of the baseline. Two low
+  samples in a row stop the match as invalid.
+- **On a resume the guard started from scratch:** a new baseline from
+  the first 50 games after the resume, and the low-sample count back to
+  0. Nothing was carried over.
+
+**So the rule was applied identically, but its effect was not:**
+- 512 (one part, no stops): baseline 2,123,557; samples 98%, **72%**,
+  **66%**. Stopped as invalid at 1,551 games.
+- ply-432d1a6d, part 1: baseline 1,992,365; games 50-552 at **69%** (one
+  low sample). The power guard stopped it at game 668 before the second
+  sample.
+- Part 2 (resumed 15:38): a new baseline, 1,363,327, taken from the warm
+  laptop. Measured against that, it ran at 102%. Against part 1's
+  baseline, the same games ran at 68-71%.
+- **Measured against one baseline for the whole match, as the 512 run
+  was, this run would have been invalid:** games 552-1052 ran at
+  1,372,364 nps, 69% of the baseline. That's the second low sample in a
+  row, so the guard would have stopped it at game 1,052. The LLR was
+  about 2.58 then (+51 Elo, nElo +64), short of the 2.94 pass line. The
+  H1 at game 1,554 came only because the resume re-baselined.
+- In absolute terms, nearly all of this match after game 50 ran at
+  1.37-1.43M nodes/s, the same speed as the 512 run's "throttled"
+  stretch (1.54M, then 1.40M). Both engines share the speed, and there
+  were no time losses. Depth by 500 games was 14.24, 14.01, 14.08, so
+  it held. But the rule invalidates on a drop from the match's own
+  baseline, not on an absolute speed, and this run had that drop.
+- The 128 SPRT also re-baselined at each of its 4 resumes (1.35-1.36M vs
+  1.45M). Against its first baseline throughout, its samples are 98, 100,
+  97, 93, 90 and 93%. None is low, so its result stands either way.
+
+**This was my mistake:** I reported the 69% sample, then resumed under the
+re-baselining. I didn't point out that the resume reset the guard, or that
+this treated the run differently from the 512 run. The owner decides
+whether this H1 stands. Until then, nothing is shipped and the phone-speed
+check doesn't start.
+
+**Going forward:** DESIGN.md, "The throttle guard: one policy for every
+match". The same thresholds, one baseline per match, and a resume keeps
+the baseline and the low-sample count (sprt.sh's .guard_state).

@@ -41,7 +41,12 @@
 #     futility). Then every 500 games, the same over the latest 500. After
 #     two consecutive samples more than 10% below the baseline the match
 #     is stopped and marked invalid (one low sample can be a brief dip
-#     that recovers; a real throttle stays down). A thermally throttled run once lost over a ply
+#     that recovers; a real throttle stays down). ONE baseline per match:
+#     it, the low-sample count and the last sample's game are kept in
+#     .guard_state, and SPRT_RESUME=1 carries them on (the first sample after
+#     a resume spans the stop). Only a match that stopped before its baseline
+#     was taken gets one after the resume. Policy: docs/DESIGN.md, "The
+#     throttle guard". A thermally throttled run once lost over a ply
 #     of depth halfway through with no time losses at all (docs/LOG.md).
 #     The guard used to time a separate `bench` run instead; on this
 #     hybrid CPU that measured which core the bench landed on, and stopped
@@ -154,7 +159,7 @@ if [ "${SPRT_RESUME:-0}" = "1" ]; then
     echo "resuming from config.json ($PGN_START games already in $PGN_FILE)"
     fast-chess -config file=config.json > "$LOG_FILE" 2>&1 &
 else
-    for f in config.json "$PGN_FILE"; do [ -f "$f" ] && mv -f "$f" "$f.prev"; done
+    for f in config.json "$PGN_FILE" .guard_state; do [ -f "$f" ] && mv -f "$f" "$f.prev"; done
     PGN_START=0
     fast-chess \
         -engine cmd="$NEW_ENGINE" name=new ${SPRT_NEW_OPTS:-} \
@@ -175,6 +180,18 @@ NEXT_CHECK=50
 LAST_CHECK=0
 LOW_SAMPLES=0
 ABORTED=0
+# The match's guard state (game numbers are absolute, in the PGN):
+# "baseline low_samples last_check".
+save_guard_state() {
+    echo "$BASELINE_NPS $LOW_SAMPLES $((PGN_START + LAST_CHECK))" > .guard_state
+}
+if [ "${SPRT_RESUME:-0}" = "1" ] && [ -f .guard_state ]; then
+    read -r BASELINE_NPS LOW_SAMPLES SAVED_CHECK < .guard_state
+    LAST_CHECK=$((SAVED_CHECK - PGN_START))
+    NEXT_CHECK=$((LAST_CHECK + GUARD_EVERY))
+    echo "throttle guard: the match's baseline $BASELINE_NPS nps kept; $LOW_SAMPLES low sample(s) so far;" \
+         "next sample over games $SAVED_CHECK-$((SAVED_CHECK + GUARD_EVERY))"
+fi
 LAST_TICK=$(date +%s)
 while kill -0 "$FASTCHESS_PID" 2>/dev/null; do
     sleep 20
@@ -222,6 +239,7 @@ while kill -0 "$FASTCHESS_PID" 2>/dev/null; do
             [ "${BASELINE_NPS:-0}" -gt 0 ] || { echo "throttle guard: no node counts in the PGN" >&2; BASELINE_NPS=""; }
             LAST_CHECK=$FINISHED
             NEXT_CHECK=$((FINISHED + GUARD_EVERY))
+            [ -n "$BASELINE_NPS" ] && save_guard_state
         fi
     elif [ "$FINISHED" -ge "$NEXT_CHECK" ]; then
         if ! power_ok; then
@@ -233,7 +251,8 @@ while kill -0 "$FASTCHESS_PID" 2>/dev/null; do
             break
         fi
         NPS="$(match_nps "$LAST_CHECK" "$FINISHED")"
-        echo "throttle guard: $NPS nps over games $LAST_CHECK-$FINISHED ($((100 * NPS / BASELINE_NPS))% of baseline)"
+        echo "throttle guard: $NPS nps over games $((PGN_START + LAST_CHECK))-$((PGN_START + FINISHED))" \
+             "($((100 * NPS / BASELINE_NPS))% of baseline)"
         if [ $((NPS * 10)) -lt $((BASELINE_NPS * 9)) ]; then
             LOW_SAMPLES=$((LOW_SAMPLES + 1))
         else
@@ -248,6 +267,7 @@ while kill -0 "$FASTCHESS_PID" 2>/dev/null; do
         fi
         LAST_CHECK=$FINISHED
         NEXT_CHECK=$((NEXT_CHECK + GUARD_EVERY))
+        save_guard_state
     fi
 done
 wait "$FASTCHESS_PID" 2>/dev/null || true

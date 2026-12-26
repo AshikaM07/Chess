@@ -3744,6 +3744,38 @@ times k; the first layer untouched):
   games at 1+0.01, to see whether NNUE still helps at speeds like a
   phone's. Logged. Asked first.
 
+### The throttle guard: one policy for every match (2026-12-26)
+
+Written after the owner asked why the 512 SPRT was invalidated at 72% /
+66% of its baseline while the ply-432d1a6d SPRT reached 69% and wasn't
+(LOG.md, 2026-12-26). The thresholds are sprt.sh's, unchanged; what's new
+is that a resume no longer resets them.
+
+1. **Baseline:** the guarded engine's (base's, by default) in-game nodes/s
+   from the PGN's node counts, over the last 50 games finished once the
+   match has run 600 s under load. Taken once per match.
+2. **Samples:** then every 500 games, the same measure over the games
+   since the last sample.
+3. **Low:** a sample more than 10% below the baseline (under 90%). A
+   sample at 90% or more resets the count.
+4. **Invalid:** two low samples in a row. The match stops and is logged
+   as invalid; it isn't resumed. The owner decides on a rerun.
+5. **Resume (after a power or suspend stop, or the owner's pause):** the
+   match keeps its baseline, its low-sample count and its last sample's
+   game (sprt.sh's .guard_state). The first sample after the resume spans
+   the stop. Only a match that stopped before its baseline was taken gets
+   a baseline after the resume.
+6. **The same in every match:** SPRTs, phone-speed checks and gauntlet
+   chunks, whatever the result so far. Any change to these numbers is
+   written here before the match it applies to, never during or after
+   one.
+
+**Known consequence:** on this laptop the 600 s baseline has been 1.99-2.12M
+nodes/s, and hours of load have settled at about 1.4M (66-71%). Under this
+policy a long match will be stopped as invalid unless the laptop holds its
+early speed (the 128 SPRT held 90-100% for 3,000 games). Cooling is the
+fix; changing the thresholds is for the owner to decide, in advance.
+
 ## Experiments (Weeks 9-10)
 
 One change each, each SPRT-tested at the same settings and logged whatever
