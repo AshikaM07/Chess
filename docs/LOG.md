@@ -7216,3 +7216,64 @@ Approved by the owner: hard surface, plugged in, Performance mode. Started
 
 **Next (owner's OK first):** the 6 training runs and the one-net
 selection, by the written rule.
+
+## 2026-12-26 — Experiment 2 trained: six nets, the rule picks nnue1-l0.5 (ply-432d1a6d)
+
+Approved by the owner. Plugged in. Same settings as experiment 1: 60
+epochs, early stop after 5 without a better validation loss, batch
+16,384, lr 0.001, seed 1, every 20th shard validation. Calibrated as
+ply-75ffcda4. Code: `train.py --data main+nnue1` (108495f). Scoring and
+logs: chess-data/nnue/exp2 (exp2.py, leakcheck.json, compare.*.json,
+train.log).
+
+**Leakage check, before training:**
+- V_old = main's 19 validation shards, V_new = nnue1's 17. Each keeps a
+  position once and drops any position in either run's training shards.
+- V_old: 354,853 positions as in experiment 1, 354,136 after also removing
+  nnue1's training positions (4,748 games). V_new: 344,503 (4,249 games).
+- Training on nnue1: 336 shards, 6,917,252 positions; on main+nnue1: 709
+  shards, 13,906,494. For both: no V shard among the training shards, 0
+  V_old and 0 V_new positions in training, no duplicates in training.
+
+**The six nets (after calibration; loss against the game result, λ = 1):**
+
+| Net | Data | λ | H | V_old | V_new | S | S − best (95%) | Epoch | Train | GPU max |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **ply-432d1a6d** | nnue1 | 0.5 | 256 | 0.098407 | **0.086851** | **0.092629** | best | 3 | 51 s | 71 °C |
+| ply-4829007f | nnue1 | 0.25 | 256 | **0.098279** | 0.087340 | 0.092810 | +0.000180 (+0.000016, +0.000342) | 4 | 54 s | 72 °C |
+| ply-454ef5f8 | 16M | 0.5 | 256 | 0.099212 | 0.087834 | 0.093523 | +0.000894 (+0.000694, +0.001086) | 3 | 97 s | 75 °C |
+| ply-60fd858a | 16M | 0.5 | 512 | 0.099372 | 0.087968 | 0.093670 | +0.001041 (+0.000840, +0.001241) | 2 | 145 s | 81 °C |
+| ply-c352be8f | 16M | 0.5 | 128 | 0.099317 | 0.088048 | 0.093683 | +0.001053 (+0.000848, +0.001247) | 3 | 63 s | 74 °C |
+| ply-b6e62e61 | 16M | 0.25 | 256 | 0.099381 | 0.088343 | 0.093862 | +0.001233 (+0.000975, +0.001475) | 8 | 152 s | 77 °C |
+| *ply-75ffcda4 (shipped, record)* | *main* | *0.5* | *256* | *0.101001* | *0.091225* | *0.096113* | *+0.003484 (+0.003196, +0.003760)* | | | |
+
+- λ for 128 / 512: on the 16M, 256 at λ 0.5 has the lower S (0.093523 vs
+  0.093862).
+- Bootstrap: stratified by set, paired, over games, 2,000 resamples, seed 1.
+  No interval includes 0, so no ties: **the pick is ply-432d1a6d** (256,
+  nnue1 alone, λ 0.5).
+- Checks, all six pass: C++ = exact integer reference (AVX2), colour
+  symmetry 1,000 / 1,000, export margins (accumulator headroom ×8.5 to
+  ×11.5). C++ vs PyTorch: mean 2.7-4.3 cp, max 14-22 cp. The pick's 4.2 /
+  22.0 cp is the highest of the six, above experiment 1's 3.1 / 14.8; the
+  integers match the reference exactly, so it's quantization rounding.
+- Calibration k: 0.72-0.87, against 0.68 for ply-75ffcda4.
+- One caveat: early stopping chooses the epoch on each run's own
+  validation. For the nnue1 nets that's V_new, so the epoch was picked on
+  V_new (as ply-75ffcda4's was on V_old). The pick also has the lower V_old
+  loss than every 16M net, which no stopping choice explains.
+
+**Predictions vs results:**
+- Combined 16M lowest on both sets (70%): **missed**. The 8M of NNUE data
+  alone is lower on both, V_old included, by 0.0008-0.0009.
+- New 8M beats old 8M on V_new (60%): hit. On V_old (40%): hit
+  (0.098407 vs 0.101001).
+- Best λ on 16M is 0.25 (50%): missed, 0.5.
+- 512 beats 256 on the 16M beyond noise (30%): missed, 512 is 0.000147
+  higher.
+- A likely reason (not tested): the NNUE engine's search scores are a
+  better training target than the classic engine's, and mixing in the
+  classic data dilutes them.
+
+**Next:** the SPRT of ply-432d1a6d vs ply-75ffcda4, 10+0.1, [0, 5], cap
+3,000, after the owner's OK.
