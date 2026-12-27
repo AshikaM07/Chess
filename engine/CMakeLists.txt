@@ -61,7 +61,7 @@ target_link_libraries(engine_core PUBLIC Threads::Threads)
 set(PLY_NNUE_HIDDEN 256 CACHE STRING "NNUE hidden layer size (256; 128 or 512 for experiments)")
 target_compile_definitions(engine_core PUBLIC PLY_NNUE_HIDDEN=${PLY_NNUE_HIDDEN})
 math(EXPR PLY_NET_EXPECTED "8 + 6 * 4 + (768 * ${PLY_NNUE_HIDDEN} + 3 * ${PLY_NNUE_HIDDEN}) * 2 + 4")  # NNUE::kFileBytes
-set(PLY_NET "${CMAKE_CURRENT_SOURCE_DIR}/nets/ply-75ffcda4.nnue" CACHE FILEPATH "The embedded NNUE net (empty: none)")
+set(PLY_NET "${CMAKE_CURRENT_SOURCE_DIR}/nets/ply-432d1a6d.nnue" CACHE FILEPATH "The embedded NNUE net (empty: none)")
 if(PLY_NET)
 file(SIZE "${PLY_NET}" PLY_NET_SIZE)
 if(NOT PLY_NET_SIZE EQUAL PLY_NET_EXPECTED)

@@ -19,7 +19,7 @@ namespace {
 // The bench numbers: every build must give exactly these (classic is the
 // number every commit message carries).
 constexpr uint64_t kClassicBench = 289924;
-constexpr uint64_t kNnueBench = 246993;
+constexpr uint64_t kNnueBench = 232118;
 
 uint64_t xorshift(uint64_t &s) {
     s ^= s << 13;
@@ -44,7 +44,7 @@ void expectFresh(const BitBoard &b, const char *where) {
 TEST(NnueSearch, EmbeddedNetLoads) {
     REQUIRE_SHIPPED_NET();
     ASSERT_NE(NNUE::embedded(), nullptr);
-    EXPECT_STREQ(NNUE::embeddedName(), "ply-75ffcda4.nnue");
+    EXPECT_STREQ(NNUE::embeddedName(), "ply-432d1a6d.nnue");
     EXPECT_EQ(NNUE::embedded(), NNUE::embedded());  // parsed once
 }
 

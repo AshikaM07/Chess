@@ -7408,3 +7408,32 @@ guard"), with the same binaries as the invalid run (ply-432d1a6d, bench
 
 **Next:** the 1+0.01 phone-speed check, after the owner's OK. Then ship.
 Logs: chess-data/sprt/exp2-n432-rerun (part 1, part 2, final).
+
+## 2026-12-27 — Phone-speed check (1+0.01): ply-432d1a6d ahead; it ships
+
+Approved by the owner. ply-432d1a6d vs ply-75ffcda4, the SPRT rerun's
+binaries, **1+0.01, 1,000 games** (fixed), openings_balanced.epd, 2 cores,
+Idle, plugged in, the usual guards and lock. The ship rule was written
+before it (DESIGN.md): only a 95% interval entirely below 0 stops the ship.
+
+| | |
+|---|---|
+| Elo (self-play against our own previous net) | **+31.0 ± 19.3** (nElo +34.9 ± 21.5), LOS 99.9% |
+| W / L / D | 395 / 306 / 299 (54.5%) |
+| Pentanomial (0-2) | 63 / 82 / 143 / 127 / 85 |
+| Time losses | **0** |
+| Depth by 500 games | 9.36, 9.45; 0.019 s a move |
+| Nodes/s in the games | ply-432d1a6d 1,355,709; ply-75ffcda4 1,364,556 |
+| Throttle guard | no baseline: the match took 26 minutes, under the 30-minute warm-up (DESIGN.md rule 7) |
+
+Predicted: positive, +10 to +35 (70%). It was positive, inside that range.
+By block: 52.5% (games 0-499), 56.4% (500-999). Same net size, so the
+speed is the same (−0.6%, within noise).
+
+**Shipped:** ply-432d1a6d is the embedded net (engine/nets, CMake
+PLY_NET) for native, Android and the website's ply.wasm. Bench with the
+default NNUE eval: **232118** (was 246993); classic stays 289924. id name
+"Ply (net 432d1a6d)". Local: unit tests 140/140, both bench numbers, web
+tests for the net name and the bench page. The Android and WASM checks run
+in CI. Budgets: the net is the same size (394,788 bytes); ply.wasm and the
+page budgets get re-set by the rule from CI's measured sizes.

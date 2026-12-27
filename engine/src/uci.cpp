@@ -302,7 +302,7 @@ bool handle(const std::string &line) {
     iss >> cmd;
 
     if (cmd == "uci") {
-        // The embedded net's tag in the name ("Ply (net 75ffcda4)"): a new net
+        // The embedded net's tag in the name ("Ply (net 432d1a6d)"): a new net
         // is a new name, everywhere the engine runs (DESIGN.md, "The net on
         // the website": versioning). A build without a net is plain "Ply".
         std::string netTag = NNUE::embedded() ? NNUE::embeddedName() : "";

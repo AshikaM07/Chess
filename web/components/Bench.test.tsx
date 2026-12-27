@@ -40,7 +40,7 @@ function fakeEngine(times: number[], nodes = 289924, evalLine: string | null = "
 describe("bench", () => {
     it("parseBench reads nodes and ms, and works out nodes per second", () => {
         expect(parseBench(summary(6726))).toEqual({ nodes: 289924, ms: 6726, nps: 43105, evalName: "classic" });
-        expect(parseBench(summary(6726, 246993, "nnue ply-75ffcda4.nnue"))?.evalName).toBe("nnue");
+        expect(parseBench(summary(6726, 232118, "nnue ply-432d1a6d.nnue"))?.evalName).toBe("nnue");
         // An engine from before the Eval option prints no Eval line: classic.
         expect(parseBench(summary(6726, 289924, null))?.evalName).toBe("classic");
         expect(parseBench(["Nodes searched  : 5"])).toBeNull();
@@ -62,15 +62,15 @@ describe("bench", () => {
     });
 
     it("the app's engine (nnue by default) is checked against the nnue number", async () => {
-        render(<Bench createEngine={fakeEngine([1000, 1000, 1000, 1000, 1000], 246993, "nnue ply-75ffcda4.nnue")} />);
+        render(<Bench createEngine={fakeEngine([1000, 1000, 1000, 1000, 1000], 232118, "nnue ply-432d1a6d.nnue")} />);
         const run = screen.getByRole("button", { name: "Run bench 5 times" });
         await waitFor(() => expect((run as HTMLButtonElement).disabled).toBe(false));
         await userEvent.click(run);
-        await waitFor(() => expect(screen.getByTestId("bench-result").textContent).toContain("nodes 246993 every run (nnue)"), { timeout: 3000 });
+        await waitFor(() => expect(screen.getByTestId("bench-result").textContent).toContain("nodes 232118 every run (nnue)"), { timeout: 3000 });
     });
 
     it("the classic number from an nnue engine is wrong", async () => {
-        render(<Bench createEngine={fakeEngine([1000, 1000, 1000, 1000, 1000], 289924, "nnue ply-75ffcda4.nnue")} />);
+        render(<Bench createEngine={fakeEngine([1000, 1000, 1000, 1000, 1000], 289924, "nnue ply-432d1a6d.nnue")} />);
         const run = screen.getByRole("button", { name: "Run bench 5 times" });
         await waitFor(() => expect((run as HTMLButtonElement).disabled).toBe(false));
         await userEvent.click(run);
@@ -103,7 +103,7 @@ describe("bench", () => {
                 if (m === "uci") emit(["id name Ply", "option name Eval type combo default nnue var classic var nnue", "uciok"]);
                 else if (m.startsWith("setoption name Eval value ")) evalNow = m.split(" ").at(-1)!;
                 else if (m === "isready") emit(["readyok"]);
-                else if (m === "bench") emit(summary(1000, evalNow === "nnue" ? 246993 : 289924, evalNow === "nnue" ? "nnue ply-75ffcda4.nnue" : "classic"));
+                else if (m === "bench") emit(summary(1000, evalNow === "nnue" ? 232118 : 289924, evalNow === "nnue" ? "nnue ply-432d1a6d.nnue" : "classic"));
             },
             addEventListener: (type: string, fn: never) => {
                 if (type === "message") listeners.push(fn);
@@ -115,7 +115,7 @@ describe("bench", () => {
         expect(nnue.getAttribute("aria-pressed")).toBe("true");  // WEB_EVAL
         const run = screen.getByRole("button", { name: "Run bench 5 times" });
         await userEvent.click(run);
-        await waitFor(() => expect(screen.getByTestId("bench-result").textContent).toContain("nodes 246993 every run (nnue)"), { timeout: 3000 });
+        await waitFor(() => expect(screen.getByTestId("bench-result").textContent).toContain("nodes 232118 every run (nnue)"), { timeout: 3000 });
         await userEvent.click(screen.getByRole("button", { name: "Classic" }));
         await userEvent.click(run);
         await waitFor(() => expect(screen.getByTestId("bench-result").textContent).toContain("nodes 289924 every run (classic)"), { timeout: 3000 });

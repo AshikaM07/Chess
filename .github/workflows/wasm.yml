@@ -208,7 +208,7 @@ jobs:
   # Ply for Android (DESIGN.md, "The Android app"): the engine built with
   # the NDK into libply.so (arm64-v8a, x86_64), its bridge and the app;
   # Kotlin unit tests, then on an Android 14 emulator bench through the
-  # bridge (exactly 246993 with the default nnue, 289924 with classic), the
+  # bridge (exactly 232118 with the default nnue, 289924 with classic), the
   # protocol checks, and the app itself.
   android:
     runs-on: ubuntu-latest

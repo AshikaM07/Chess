@@ -12,7 +12,7 @@ import java.util.Collections
 
 /**
  * The native engine through the bridge, on a device (DESIGN.md, "The Android
- * app"): bench must be exactly 246993 nodes (the default, nnue) and 289924 with
+ * app"): bench must be exactly 232118 nodes (the default, nnue) and 289924 with
  * classic, as natively and in WASM, and
  * tools/wasm/protocol.mjs's checks hold here too. One test: the engine is
  * one per process (libply.so's state), as in the app.
@@ -63,15 +63,15 @@ class NativeEngineProtocolTest {
         }
 
         // The embedded net is the default (DESIGN.md, "NNUE in the search"):
-        // bench is 246993, as natively and in WASM; classic stays 289924.
-        step("bench (default Eval nnue): exactly 246993 nodes") {
+        // bench is 232118, as natively and in WASM; classic stays 289924.
+        step("bench (default Eval nnue): exactly 232118 nodes") {
             assertTrue(snapshot().any { it == "option name Eval type combo default nnue var classic var nnue" })
             val t0 = System.nanoTime()
             val line = expect(Regex("^Nodes searched"), 1, 300_000, "bench") { bridge.send("bench") }
             val ms = (System.nanoTime() - t0) / 1e6
             val nodes = line.substringAfter(":").trim().toLong()
             Log.i(TAG, "PLYBENCH nnue nodes $nodes ms ${ms.toLong()} nps ${(nodes / (ms / 1000)).toLong()} abi ${android.os.Build.SUPPORTED_ABIS.first()}")
-            assertEquals(246993L, nodes)
+            assertEquals(232118L, nodes)
         }
 
         step("bench with Eval classic: exactly 289924 nodes") {
@@ -176,7 +176,7 @@ class NativeEngineProtocolTest {
                         Thread.sleep(20)
                         bridge.send("bench") // must stop the search first
                     }
-                    assertEquals("bench during a search", 246993L, line.substringAfter(":").trim().toLong())
+                    assertEquals("bench during a search", 232118L, line.substringAfter(":").trim().toLong())
                     continue
                 }
                 // Two searches, two bestmoves: the second "go" stops the first.

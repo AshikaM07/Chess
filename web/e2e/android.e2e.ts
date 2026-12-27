@@ -149,12 +149,12 @@ test("the update note when the app's version check finds a newer Ply", async ({ 
 
 // The fake bridge runs the website's ply.wasm, which has the net: the app's
 // page uses the engine's default (nnue), as the native app does (AppTest).
-test("/bench/ runs on the app's engine: 246993 nodes every run (nnue, the default)", async ({ page }) => {
+test("/bench/ runs on the app's engine: 232118 nodes every run (nnue, the default)", async ({ page }) => {
     test.setTimeout(180_000);
     await page.goto("/bench/");
     await expect(page.getByTestId("bench-build")).toContainText("Android app (native engine)");
     const run = page.getByRole("button", { name: "Run bench 5 times" });
     await expect(run).toBeEnabled({ timeout: 30_000 });
     await run.click();
-    await expect(page.getByTestId("bench-result")).toContainText("nodes 246993 every run (nnue)", { timeout: 150_000 });
+    await expect(page.getByTestId("bench-result")).toContainText("nodes 232118 every run (nnue)", { timeout: 150_000 });
 });

@@ -3998,6 +3998,11 @@ asked for first.
   Neutral (the interval includes 0): 25%. Clearly negative: 5%. Both nets
   are the same size, so speed doesn't separate them; only the eval does.
 
+*As built (2026-12-27):* the check gave +31.0 ± 19.3 (LOG.md), so
+ply-432d1a6d is the shipped net: engine/nets/ply-432d1a6d.nnue (CMake
+PLY_NET), embedded in native, Android and ply.wasm. NNUE bench **232118**,
+classic 289924. The old net's file left the repo; it stays in chess-data.
+
 ## Predictions
 
 | What | Prediction |

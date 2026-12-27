@@ -3,4 +3,4 @@
  * on About. lib/net.test.ts fails if the two differ, so a new net can't ship
  * with the old name here.
  */
-export const NET_NAME = "ply-75ffcda4.nnue";
+export const NET_NAME = "ply-432d1a6d.nnue";

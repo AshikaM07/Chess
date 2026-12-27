@@ -8,7 +8,7 @@ import styles from "./Bench.module.css";
 /** Bench's node count for each eval: the same on every build (native, WASM, Android).
  * The engine says which eval it ran ("Eval : classic", "Eval : nnue ply-<sha8>.nnue"):
  * the website's ply.wasm has no net yet (classic), the app's native engine defaults to nnue. */
-export const BENCH_NODES = { classic: 289924, nnue: 246993 } as const;
+export const BENCH_NODES = { classic: 289924, nnue: 232118 } as const;
 export type BenchEval = keyof typeof BENCH_NODES;
 
 export interface BenchRun {

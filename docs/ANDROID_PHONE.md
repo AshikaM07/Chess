@@ -67,7 +67,7 @@ Write down anything that looks wrong, with a screenshot if you can.
 ## 4. Speed: native vs WASM (median of 5 each)
 
 Both run bench five times and show the median nodes/s. The app has two
-evals: on its /bench/ page choose **NNUE** (the default, exactly 246993
+evals: on its /bench/ page choose **NNUE** (the default, exactly 232118
 nodes every run) or **Classic** (exactly 289924) before the runs. The
 website's engine is classic only for now (289924).
 
