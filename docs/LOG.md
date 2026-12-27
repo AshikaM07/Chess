@@ -7383,3 +7383,28 @@ guard"; sprt.sh defaults):
 
 **Next:** a fresh rerun, ply-432d1a6d vs ply-75ffcda4, 10+0.1, [0, 5],
 cap 3,000, under this policy (approved).
+
+## 2026-12-27 — Rerun: ply-432d1a6d vs ply-75ffcda4, 10+0.1 [0, 5]: **H1 accepted** at 1,648 games
+
+The fresh rerun under the written guard policy (DESIGN.md, "The throttle
+guard"), with the same binaries as the invalid run (ply-432d1a6d, bench
+232118; ply-75ffcda4, bench 246993), 2 cores, Idle priority.
+
+- **Result:** H1 accepted at 1,648 games. +638 −461 =549 (55.4%), Elo
+  +37.5 ± 13.7 (nElo +46.3 ± 16.8), LLR 2.95. Pentanomial [59, 161, 276,
+  200, 128]. No time losses. This is self-play against our own previous
+  net, not a rating.
+- **Stops (two, both resumed with one baseline):** the owner paused it at
+  440 games (2026-12-26 22:06) and it resumed the next day at 12:22. The
+  power guard stopped it at about game 739 (on battery) and it resumed at
+  14:12 after two mains-power checks.
+- **Throttle guard:** warm-up done at game 200 (3,035 s). Baseline
+  1,395,466 nodes/s over games 200-251, kept across both resumes. Samples:
+  103% (games 251-752, spanning both stops) and 97% (752-1251). None low.
+- **Depth by 500 games:** 14.42, 14.44, 14.05, 14.33 (the last block is
+  149 games). Time/move 0.187-0.191 s.
+- The score held in every stretch (54.9%, 55.2%, 55.6%, 56.7%), close to
+  the invalid run's +40.0.
+
+**Next:** the 1+0.01 phone-speed check, after the owner's OK. Then ship.
+Logs: chess-data/sprt/exp2-n432-rerun (part 1, part 2, final).
