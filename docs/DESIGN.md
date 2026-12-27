@@ -3986,6 +3986,18 @@ asked for first.
   plan's 65%: at 7M, width didn't help, and doubling data in chess NNUEs
   usually gives a few Elo, not tens). Most likely +3 to +15 Elo.
 
+*Phone-speed check for ply-432d1a6d (2026-12-27, written before it):*
+- ply-432d1a6d vs ply-75ffcda4, **1+0.01, 1,000 games fixed** (no SPRT
+  stop), the SPRT's binaries, openings_balanced.epd, 2 cores, Idle,
+  plugged in, the usual guards and lock, and the written throttle policy.
+- **The ship rule, read before the result:** *clearly negative* means
+  the upper end of the 95% Elo interval is below 0. Anything else is
+  positive or neutral, and ply-432d1a6d ships to native, Android and the
+  website (bench 232118, budgets by the rule).
+- **Prediction:** positive, smaller than at 10+0.1: +10 to +35 Elo, 70%.
+  Neutral (the interval includes 0): 25%. Clearly negative: 5%. Both nets
+  are the same size, so speed doesn't separate them; only the eval does.
+
 ## Predictions
 
 | What | Prediction |
