@@ -4003,6 +4003,93 @@ ply-432d1a6d is the shipped net: engine/nets/ply-432d1a6d.nnue (CMake
 PLY_NET), embedded in native, Android and ply.wasm. NNUE bench **232118**,
 classic 289924. The old net's file left the repo; it stays in chess-data.
 
+### Experiment 3 in detail: king-bucketed inputs (2026-12-27, before any code)
+
+**What experiments 1 and 2 change.** At 7M positions, a wider net (512)
+didn't help. The NNUE data did, and adding the classic 8M to it made the
+net worse (S 0.093523 against 0.092629). King buckets add 4× the input
+weights, like 512 adds width, so data is the risk. The plan therefore
+trains first on the data we have and asks the validation loss before any
+match or any new data.
+
+**Design.**
+- 4 buckets by the perspective's own king square, after the usual
+  mirroring for Black: rank 1 queenside (files a-d), rank 1 kingside
+  (e-h), ranks 2-3, ranks 4-8. Inputs: 4 × 768 = 3,072 a side. No
+  horizontal mirroring at first (it changes the feature set when the king
+  crosses the d/e line, a second refresh trigger; measured later if
+  buckets help).
+- A king move into another bucket refreshes that side's accumulator from
+  the board (no refresh cache at first; its cost is measured). Every other
+  move updates incrementally as now. The other side's accumulator isn't
+  touched.
+- A build option, `PLY_NNUE_BUCKETS` (1 by default, 4 for the
+  experiment), like `PLY_NNUE_HIDDEN`. The file header records the bucket
+  count, and the engine refuses a net with the wrong one. The default
+  build, its net and its bench don't change unless a bucketed net wins.
+- Training: the cached feature indices (int16, 32 a side) stay as they
+  are. The bucket is added on the GPU from the king's own feature in each
+  row, so **no new feature cache** (nnue1's is 1.22 GB).
+
+**Code (about 2-3 sessions, all tested before any training):**
+- Engine: the feature index with the bucket; the refresh on a bucket
+  change, in make and unmake; the header field; AVX2, NEON, WASM SIMD and
+  scalar unchanged in shape (only the input rows grow).
+- Python: the bucketed feature transformer in train.py, export.py's
+  header, the reference evaluator, compare.py and sanity.py.
+- Tests: incremental = refresh over random games, including every king
+  bucket crossing and castling; AVX2 = scalar on random bucketed nets;
+  export round trip; bucket 1 = today's net byte for byte. CI covers NEON,
+  WASM and the Android emulator.
+
+**Data:** none new for the first stage. nnue1 alone (6.9M training
+positions), the same split, V_old and V_new as experiment 2, the leakage
+check rerun.
+
+**GPU:** two runs, λ 0.5 and 0.25 (λ 0.5 won both earlier sweeps). A
+256 run on nnue1 took about 1.5-2.5 min; 4× input weights make the
+optimizer's input step heavier: **about 3-6 min a run**, under 15 min in
+all, with calibration. GPU temperature logged, as before.
+
+**CPU:**
+- The leakage check, calibration, compare and sanity: minutes.
+- A speed check: bench nodes/s, bucketed vs ply-432d1a6d, one thread,
+  twice each. A few minutes.
+- If it earns a match: SPRT vs ply-432d1a6d, 10+0.1, [0, 5], cap 3,000,
+  2 cores, Idle, the written guard policy: **about 7-13 h** (one or two
+  nights). Then the 1+0.01 phone-speed check: about 30 min.
+- If buckets need more data (below): a second NNUE data run with
+  ply-432d1a6d, 8M positions, 2 threads, Idle: **about 18-23 h of
+  running**, more with pauses. 256 MB of shards, 1.2 GB of cache.
+
+**Gate before any match** (new, because of 512): the bucketed net's S must
+be lower than ply-432d1a6d's **beyond noise** (the paired bootstrap's 95%
+interval excludes 0). If not, there's no SPRT: the result is logged, and
+the owner decides whether to make the second NNUE data run and retrain
+(both runs then on 16M NNUE positions, the 256 retrained on the same data
+so the comparison is fair).
+
+**Net size and budgets:** 3,072 × 256 int16 input weights: about 1.58 MB
+a net (now 394,788 B). ply.wasm about 1.83 MB (about 0.9 MB gzip, now
+307.6 KB), the APK about +1.2 MB, engine-ready at 4× slowdown about +0.3-
+0.6 s (now 815 ms, budget 2,000). The website's budgets are **the owner's
+decision before the website takes it**; native and Android could ship
+first.
+
+**Speed:** about −5 to −15% nodes/s natively (refreshes on bucket
+changes, more in endgames where the king walks; the larger input rows
+cost cache).
+
+**Predictions:**
+- Bucketed S beats ply-432d1a6d's beyond noise on nnue1 alone: **40%**.
+- If it does, SPRT H1: 55%; most likely +5 to +20 Elo.
+- If it doesn't, 16M NNUE positions make it beat a 256 retrained on the
+  same 16M: 50%.
+- Speed: −5 to −15% bench nodes/s.
+
+**Owner's OK needed before:** the training runs; the SPRT; the phone-speed
+check; the second data run; the website's budgets.
+
 ## Predictions
 
 | What | Prediction |
