@@ -7437,3 +7437,12 @@ default NNUE eval: **232118** (was 246993); classic stays 289924. id name
 tests for the net name and the bench page. The Android and WASM checks run
 in CI. Budgets: the net is the same size (394,788 bytes); ply.wasm and the
 page budgets get re-set by the rule from CI's measured sizes.
+
+**CI on 56635e6 (the ship):** green. WASM bench = native (232118 NNUE,
+289924 classic), "Ply (net 432d1a6d)"; the Android emulator's bridge,
+protocol and app tests; deployed. ply.wasm **647,329 bytes** (307.6 KB
+gzip), the same size as with ply-75ffcda4. Engine ready at 4× CPU
+slowdown: median 815 ms (budget 2,000). **Budgets re-set by the rule**
+(measured + 5%): ply.wasm 678,607 → 679,695 bytes (+1,088: the old one
+was set from 646,292 bytes, before 1,037 bytes of later code); Play's
+total transfer 621.4 → 619.6 KB, Analysis's 613.8 → 612.0 KB.
