@@ -7815,3 +7815,47 @@ is using.
   The 200 MB probe .part is untouched.
 - Nothing trained; training waits for the owner.
 
+## 2026-12-28 — Phase 5 run 1 on the pilot data: **a pipeline pilot, not a result**
+
+- **What (the owner's OK):** run 1 of the matrix: no clock inputs, the
+  30 s filter on training positions, the 6×64 rating-conditioned CNN.
+  Pilot data from 2026-10 only: 8,872,704 training positions (627k
+  dropped by the filter) and 500,761 validation positions (5% of games,
+  split by game id). The 2026-11 test set was not read.
+  RTX 4050, plugged in, temperature guard on. `train_policy.py --data
+  pilot-2026-10 --name run1-pilot --filter30`.
+- **This is a pipeline pilot:** 10M positions instead of the full run's
+  60M, with settings fixed before training (DESIGN.md). It shows that
+  the data, the legal mask, the split and the reporting work. Its
+  accuracy is not a study result and is not compared with any paper.
+
+| Epoch | Train loss | Val loss | Val top-1 / 3 / 5 | Top-1 per band (1100 / 1300 / 1500 / 1700 / 1900) | Top-1, ≥ 30 s | GPU max | Time |
+|---|---|---|---|---|---|---|---|
+| 1 | 2.0052 | 1.8168 | 44.0 / 71.7 / 82.3% | 44.0 / 44.4 / 44.2 / 44.3 / 43.3 | 44.0% | 68 °C | 306 s |
+| 2 | 1.7429 | 1.7437 | 45.7 / 73.6 / 84.0% | 45.2 / 46.1 / 46.1 / 45.9 / 45.3 | 45.7% | 68 °C | 306 s |
+| 3 | 1.6646 | 1.7210 | 46.4 / 74.3 / 84.6% | 45.8 / 46.8 / 46.6 / 46.6 / 46.1 | 46.3% | 68 °C | 305 s |
+| 4 | 1.6180 | 1.7084 | 46.7 / 74.7 / 84.9% | 46.1 / 46.9 / 47.0 / 47.0 / 46.5 | 46.6% | 68 °C | 307 s |
+| 5 (kept) | 1.5849 | 1.7037 | 46.7 / 74.8 / 85.0% | 46.1 / 46.9 / 47.2 / 47.0 / 46.5 | 46.7% | 69 °C | 306 s |
+| 6 | 1.5596 | 1.7081 | 46.8 / 74.8 / 85.1% | 46.2 / 46.9 / 47.1 / 47.1 / 46.7 | 46.8% | 68 °C | 305 s |
+| 7 | 1.4793 | 1.7136 | 47.0 / 75.1 / 85.3% | 46.1 / 47.1 / 47.3 / 47.4 / 47.0 | 46.9% | 68 °C | 1728 s |
+
+- **Kept: epoch 5** (lowest validation loss, 1.7037). Validation top-1
+  46.7%, top-3 74.8%, top-5 85.0%. The bands are within 1.1 points of one
+  another (46.1-47.2%).
+- It stopped after epoch 7: two epochs without a new best (the learning
+  rate was cut by 0.3 after each). From epoch 4 on, training loss falls
+  while validation loss doesn't: overfitting on 10M positions. 8.5M of
+  the 9.0M weights are in the linear head.
+- **Alarm:** never near it (top-1 at most 47.4% in any band). GPU at most
+  69 °C.
+- **Time:** about 305 s an epoch (about 29k positions/s); 59.5 min in all.
+  **Epoch 7 shows 1,728 s:** Windows put the laptop into Modern Standby
+  from 20:41:15 to 21:05:09 while it was plugged in (System log, Kernel-Power
+  506/507). The GPU log has no samples in that gap. Training went on
+  afterwards; only the wall time is affected, not the numbers. Long runs
+  need the laptop kept awake; not changed without the owner.
+- **Files:** chess-data/human/runs/run1-pilot (settings.json,
+  epochs.jsonl, gpu.csv, train.log, epoch_01-07.pt, best.pt = epoch 5,
+  result.json).
+- Nothing else trained; the next step waits for the owner.
+
