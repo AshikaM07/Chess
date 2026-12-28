@@ -7729,3 +7729,38 @@ is using.
   9 MB of packages were downloaded for these checks. Nothing else
   changed; the pilot waits for the owner.
 
+## 2026-12-28 — Phase 5: IPv4 downloads and sampling across the month (code, no download)
+
+- **The owner's decisions:** force IPv4 inside fetch.py only; sample
+  frames at random across equal slices of each month with a fixed seed,
+  resumable per frame, with the seed and frame list recorded; keep the
+  cross-month leakage check by game id; the 200 MB probe stays a probe.
+- **Built (tools/human/fetch.py):**
+  - every curl call has -4;
+  - `sample` (plan from seed and month, shuffled slice order, frames
+    located by their size markers and kept on disk, sha256 and first
+    game's UTC date/time in sample.json, the cut games at each frame's
+    edges dropped, one human_extract stopping at its quotas);
+  - `leakage` (game ids shared by two outputs; exit 1 if any).
+  DESIGN.md has the rules and the sizes.
+- **Tests (tools/human, file:// server with a synthetic pzstd-layout file,
+  no network): 15/15** (7 new):
+  - curl is IPv4 only;
+  - the plan is fixed by seed and month, one start in each slice;
+  - the cut games are dropped;
+  - frames are found with markers split across reads, and nothing is
+    returned past the last frame;
+  - the sample reads exactly the planned frames' whole games, with sha256
+    recorded;
+  - **interrupted after 3 slices and resumed: shards and state
+    byte-identical to one uninterrupted run, only the 5 missing slices
+    downloaded**;
+  - another plan on the same output is refused; it stops at the quota
+    before the last slice;
+  - the leakage check finds 0 shared ids across months and all of them
+    for the same sample twice.
+- **One bug, found by the tests:** an exception mid-sample left
+  human_extract waiting on its input forever (the test hung). Fixed:
+  its input is always closed before waiting.
+- Nothing downloaded; the pilot sample waits for the owner.
+

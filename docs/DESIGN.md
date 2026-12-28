@@ -4564,6 +4564,62 @@ pass like 2026-10; time at the probe's 11.4 KB/s):
   pilot can differ from a whole month's. Recorded as a limitation for
   the technical note.
 
+*Sampling across the month (the owner's decision, 2026-12-28; built, not
+run).* The time-of-day bias above is removed by reading frames from the
+whole month instead of its first bytes:
+- **Why it works:** the monthly file is a run of independent zstd frames
+  (about 4.68 MB compressed, exactly 32 MiB of PGN, about 14,400 games
+  each), each after a 12-byte skippable frame that holds its size. A frame
+  decodes on its own (checked on one from 16 October).
+- **The draw** (`fetch.py sample`):
+  - The file is cut into `--slices` equal byte slices.
+  - In each slice, a start byte is drawn at random from
+    `random.Random("SEED:MONTH")`. The first `--frames-per-slice` marked
+    frames from there are taken.
+  - The same generator shuffles the order the slices are read in. If the
+    quotas fill before the last slice, the sample is still spread over the
+    month.
+  - Every hour of every day gets frames in proportion to its games, as a
+    random sample of the month's games would.
+- **Cost:** the bytes from the start byte to the first marker (on average
+  half a frame) are the tail of an earlier frame and are dropped. So a run
+  of k frames costs about k + 0.5 frames: about 50% extra for k = 1, 25%
+  for k = 2.
+- **Whole games only:** each frame's first and last games are cut off
+  (either may be cut by the frame's edges; the last one is dropped even
+  when complete). Two games out of about 14,400, unrelated to the moves.
+- **Reproducible and resumable:**
+  - NAME/sample.json holds the seed, slices, start bytes and order. For
+    each slice it lists its frames (offset, size, sha256, first game's UTC
+    date and time), and whether the slice is complete.
+  - Frames are kept in raw/frames/MONTH/, one file each, written before
+    sample.json names them. A rerun downloads only slices not yet
+    complete, and a run cut part way goes on from its next frame's known
+    offset.
+  - One human_extract reads the frames' games in the plan's order and
+    resumes by byte offset as before; the frames' sha256 is checked
+    before each read.
+  - A different seed, month, slice count or run length on the same
+    output is refused.
+- **IPv4:** every curl call in fetch.py has -4. No system setting changes.
+- **Leakage check:** `fetch.py leakage A B` lists the Lichess game ids
+  two outputs share. It must be none for the training sample and the test
+  sample (exit 1 otherwise). It runs before any training.
+- **The 200 MB probe stays a probe:** chess-data/human/probe-2026-10 is
+  never a training or test input. A sampled frame can lie in the same
+  first 200 MB of the file; it is then downloaded again as part of the
+  sample, like any other frame.
+- **Sizes** (1100 decides; about 14,400 games a frame):
+
+| Step | Frames needed | Plan (k = 2) | Expected download | Most it can download |
+|---|---|---|---|---|
+| Pilot, 2026-10 | about 160 | 100 slices | about 0.94 GB | 1.17 GB (all 100) |
+| Test, 2026-11 | about 40 | 25 slices | about 0.23 GB | 0.29 GB (all 25) |
+
+  The quotas stop it early, so the expected download is the frames
+  needed. With k = 1 (more spread, more waste) the pilot would be about
+  1.1 GB. At 0.43-2.0 MB/s over IPv4: pilot 8-37 min, test 2-9 min.
+
 ## Weeks 5-9: model and training (RTX 4050, 6 GB)
 
 **Inputs (planes from the side to move's view, the board mirrored for
