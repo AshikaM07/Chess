@@ -4135,6 +4135,24 @@ check; the second data run; the website's budgets.
 - **Not done yet:** the training runs (owner's OK), the speed check (it
   needs a trained net).
 
+**The selection rule for the two runs (the owner's, 2026-12-28, written
+before training):**
+1. Two 4-bucket nets on nnue1 only, λ 0.5 and λ 0.25, with experiment 2's
+   split, seed (1) and settings (60 epochs at most, patience 5), each
+   calibrated the same way. The leakage check is rerun first.
+2. Both are scored on V_old and V_new; S = ½·loss(V_old) + ½·loss(V_new),
+   the λ = 1 loss after calibration, as in experiment 2.
+3. **Exactly one goes on: the lower S.** No tie rule; the other is
+   reported and dropped.
+4. **The gate:** that net passes only if its S is lower than
+   ply-432d1a6d's **and** the stratified paired bootstrap's 95% interval
+   of the difference (2,000 resamples, seed 1) excludes 0.
+5. Fail: logged as "failed at the pre-registered validation gate; no
+   SPRT". Pass: the match only after the owner's OK.
+6. Reported either way: the full table, both nets' checks (export
+   margins, C++ = reference, C++ vs PyTorch, sanity), the verdict, and the
+   bucketed engine's nodes/s against ply-432d1a6d's.
+
 ## Predictions
 
 | What | Prediction |
