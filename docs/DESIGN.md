@@ -4153,6 +4153,13 @@ before training):**
    margins, C++ = reference, C++ vs PyTorch, sanity), the verdict, and the
    bucketed engine's nodes/s against ply-432d1a6d's.
 
+*Result (2026-12-28):* **failed at the pre-registered validation gate; no
+SPRT.** The pick (λ 0.25, ply-74747772) had S 0.093243 against
+ply-432d1a6d's 0.092629: worse, +0.000614 [+0.000414, +0.000819]. Better
+on training data, worse on validation: 4× the input weights overfit 6.9M
+positions. Speed −2% (noise). LOG.md has the table and checks. The code
+stays behind PLY_NNUE_BUCKETS = 1.
+
 ## Predictions
 
 | What | Prediction |

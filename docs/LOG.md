@@ -7468,3 +7468,60 @@ file format and ply-432d1a6d as they were.
 
 **Next:** the two training runs (λ 0.5 and 0.25, nnue1 only), after the
 owner's OK.
+
+## 2026-12-28 — Experiment 3: king buckets **failed at the pre-registered validation gate; no SPRT**
+
+Approved by the owner; rule written first (DESIGN.md, 6cc315f). Leakage
+check rerun first: nnue1's 336 training shards (6,917,252 positions) hold
+no V_old / V_new shard or position, no own-validation position, no
+duplicates (chess-data/nnue/exp3/leakcheck.json). Two 4-bucket nets
+(hidden 256) on nnue1 alone, experiment 2's split, seed 1, 60 epochs at
+most, patience 5; laptop plugged in. Each took about a minute (8 s an
+epoch); GPU 47 → 58 °C.
+
+| Net (calibrated) | λ | Best epoch | V_old | V_new | **S** | S − ply-432d1a6d's (95% CI) |
+|---|---|---|---|---|---|---|
+| ply-432d1a6d (shipped, plain) | 0.5 | 3 | 0.098407 | 0.086851 | **0.092629** | — |
+| nnue1-b4-l0.25 (ply-74747772), **the pick** | 0.25 | 4 | 0.098820 | 0.087666 | **0.093243** | +0.000614 [+0.000414, +0.000819] |
+| nnue1-b4-l0.5 (ply-3dc3eecf) | 0.5 | 3 | 0.099527 | 0.087798 | 0.093662 | +0.001033 [+0.000852, +0.001220] |
+
+(λ = 1 loss after calibration; factors 0.860 and 0.735. Stratified paired
+bootstrap, 2,000 resamples, seed 1.)
+
+**Verdict:** the lower-S bucketed net (λ 0.25) is **worse** than
+ply-432d1a6d on both sets, and the interval excludes 0 on the wrong side.
+It fails the gate. Per the owner's decision: **experiment 3 failed at the
+pre-registered validation gate; no SPRT.** No second data run unless the
+owner asks. Nothing changes in any build.
+
+**Why, as far as the numbers say:** at the best epoch the bucketed nets
+fit the training data better than the plain ones (λ 0.5: train 0.02012
+against 0.02146) and the validation data worse (0.02402 against 0.02316);
+same at λ 0.25. Four times the input weights on the same 6.9M positions
+overfit, as the 512 net did. Both stopped at the same epochs as the plain
+runs (3 and 4).
+
+**Checks (both nets):**
+- Export margins: accumulator headroom ×12.75 (λ 0.5) and ×11.87 (λ 0.25);
+  output ×434 and ×516.
+- C++ = the exact integer reference, and AVX2 = scalar, on every position.
+- C++ vs PyTorch: λ 0.25 mean 2.72 cp, max 13.7 (inside compare.py's
+  prediction); **λ 0.5 mean 4.69, max 21.0: outside it** (≤ 3 / ≤ 15),
+  like ply-432d1a6d's own 4.21 / 22.0.
+- Sanity: colour symmetry 1000 of 1000; correlation with the search score
+  0.964 (λ 0.25), 0.950 (λ 0.5).
+- With ply-74747772 embedded in a 4-bucket build: the board stack equals a
+  refresh, attached mid-game, search = reference (11 passed; the two
+  shipped-net tests skip). Its bench: 241491 nodes.
+
+**Speed** (bench, one thread, twice each, alternating): plain ply-432d1a6d
+1,154,815 and 1,132,282 nodes/s; bucketed 1,078,084 and 1,161,014. Means
+1.144M against 1.120M: **−2.1%**, within the run-to-run noise.
+
+**Predictions:** bucketed S beats the shipped net beyond noise, 40%: it
+didn't. Speed −5 to −15%: measured −2%, inside noise (missed, on the good
+side: four buckets change rarely in the bench positions).
+
+Files: chess-data/nnue/exp3 (leakcheck, train.log, compare.json, losses,
+errors), nets/nnue1-b4-*, builds/b4 and b4-n747. The code stays in the
+repo behind PLY_NNUE_BUCKETS (default 1); CI keeps testing it.
