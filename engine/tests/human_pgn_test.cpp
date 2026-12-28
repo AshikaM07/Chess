@@ -9,6 +9,9 @@
 
 #include "../src/packed.h"
 #include "human_pgn.h"
+#include "human_prep.h"
+
+#include <algorithm>
 
 namespace {
 
@@ -211,3 +214,93 @@ TEST(HumanPgn, ReaderSplitsGamesAndDropsATruncatedLastOne) {
 }
 
 }  // namespace
+
+// ---- human_prep: the model's input, from the side to move's view ----
+
+TEST(HumanPrep, PolicyIndexMirrorsForBlackAndCodesUnderpromotions) {
+    EXPECT_EQ(Human::policyIndex(12, 28, 0, false), 12 * 64 + 28);  // e2e4
+    EXPECT_EQ(Human::policyIndex(52, 36, 0, true), 12 * 64 + 28);   // e7e5 is e2e4 mirrored
+    EXPECT_EQ(Human::policyIndex(54, 63, 4, false), 54 * 64 + 63);  // g7h8=Q: a plain from-to
+    EXPECT_EQ(Human::policyIndex(54, 63, 1, false), 4096 + (6 * 3 + 2) * 3 + 0);  // g7h8=N
+    EXPECT_EQ(Human::policyIndex(9, 0, 3, true), 4096 + (1 * 3 + 0) * 3 + 2);    // b2a1=R by Black
+    EXPECT_LT(Human::policyIndex(7 * 8 + 7 - 8, 63, 3, false), Human::kPolicySize);
+}
+
+TEST(HumanPrep, BoardsMovesAndLegalListsFromTheMoversView) {
+    Human::Filter all;
+    all.skipPlies = 0;
+    const Human::Game g = read1(game());
+    Human::HeaderInfo info;
+    ASSERT_EQ(Human::checkHeaders(g.headers, all, info), Human::Reason::OK);
+    std::vector<Human::Record> recs;
+    ASSERT_EQ(Human::extractGame(g, info, all, recs), Human::Reason::OK);
+    std::vector<std::string> seen;
+    std::vector<Human::PrepRecord> prep(recs.size());
+    std::vector<std::vector<uint16_t>> legal(recs.size());
+    for (size_t i = 0; i < recs.size(); i++) ASSERT_TRUE(Human::prepare(recs[i], seen, prep[i], legal[i])) << i;
+    auto g16 = [](const Human::PrepRecord &r, int at) { return r[at] | r[at + 1] << 8; };
+
+    // The start: White's view is the board itself.
+    const Human::PrepRecord &s = prep[0];
+    EXPECT_EQ(s[0], 4);    // own rook a1
+    EXPECT_EQ(s[4], 6);    // own king e1
+    EXPECT_EQ(s[12], 1);   // own pawn e2
+    EXPECT_EQ(s[60], 12);  // the opponent's king e8
+    EXPECT_EQ(s[64], 15);
+    EXPECT_EQ(s[85], 20);
+    EXPECT_EQ(legal[0].size(), 20u);
+    EXPECT_EQ(g16(s, 68), 12 * 64 + 28);  // 1. e4
+    EXPECT_EQ(s[84] & 4, 0);
+    EXPECT_EQ(g16(s, 70), 1290);
+    EXPECT_EQ(g16(s, 74), 180);
+    EXPECT_EQ(std::string(s.begin() + 88, s.end()), "abcdefgh");
+
+    // After 1. e4, Black to move: mirrored, colours swapped.
+    const Human::PrepRecord &b = prep[1];
+    EXPECT_EQ(b[84] & 4, 4);
+    EXPECT_EQ(b[4], 6);    // Black's king (e8) is the mover's king on "e1"
+    EXPECT_EQ(b[36], 7);   // White's e4 pawn, mirrored to e5, is the opponent's
+    EXPECT_EQ(b[12], 1);   // Black's e7 pawn is the mover's "e2" pawn
+    EXPECT_EQ(g16(b, 68), 11 * 64 + 27);  // 1... d5 = d7d5 mirrored to d2d4
+    EXPECT_EQ(g16(b, 70), 1340);
+
+    // Every played move is in its own legal list; no list repeats a move.
+    for (size_t i = 0; i < recs.size(); i++) {
+        std::vector<uint16_t> l = legal[i];
+        EXPECT_NE(std::find(l.begin(), l.end(), g16(prep[i], 68)), l.end()) << i;
+        std::sort(l.begin(), l.end());
+        EXPECT_EQ(std::adjacent_find(l.begin(), l.end()), l.end()) << i;
+        EXPECT_EQ(prep[i][85], legal[i].size());
+    }
+    // 3. exf6 en passant (ply 5, White): f-file target.
+    EXPECT_EQ(prep[4][65], 6);
+    // 5. gxh8=Q (ply 9): g7h8 as a plain from-to.
+    EXPECT_EQ(g16(prep[8], 68), 54 * 64 + 63);
+    // 7... O-O-O (ply 14, Black): e8c8 mirrored to e1c1.
+    EXPECT_EQ(g16(prep[13], 68), 4 * 64 + 2);
+    for (const auto &p : prep) EXPECT_EQ(p[66], 0);  // nothing repeats in this game
+}
+
+TEST(HumanPrep, RepetitionFlag) {
+    Human::Filter all;
+    all.skipPlies = 0;
+    const std::string moves =
+        "1. Nf3 { [%clk 0:03:00] } 1... Nf6 { [%clk 0:03:00] } 2. Ng1 { [%clk 0:02:58] } 2... Ng8 { [%clk 0:02:59] } "
+        "3. Nf3 { [%clk 0:02:55] } 3... e5 { [%clk 0:02:57] } 1-0";
+    const Human::Game g = read1(game(headers(), moves));
+    Human::HeaderInfo info;
+    ASSERT_EQ(Human::checkHeaders(g.headers, all, info), Human::Reason::OK);
+    std::vector<Human::Record> recs;
+    ASSERT_EQ(Human::extractGame(g, info, all, recs), Human::Reason::OK);
+    ASSERT_EQ(recs.size(), 6u);
+    std::vector<std::string> seen;
+    std::vector<int> rep;
+    for (const auto &r : recs) {
+        Human::PrepRecord p;
+        std::vector<uint16_t> l;
+        ASSERT_TRUE(Human::prepare(r, seen, p, l));
+        rep.push_back(p[66]);
+    }
+    // Before 3. Nf3 the start position is back; before 3... e5, the one after 1. Nf3.
+    EXPECT_EQ(rep, (std::vector<int>{0, 0, 0, 0, 1, 1}));
+}

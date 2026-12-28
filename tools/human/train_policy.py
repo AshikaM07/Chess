@@ -1,0 +1,220 @@
+"""Train the human-move model (DESIGN.md, Phase 5, "Weeks 5-9").
+
+    python tools/human/train_policy.py --data pilot-2026-10 --name run1-pilot --filter30
+
+--data: a human_prep output in chess-data/human/prep/. Validation is 5% of
+its GAMES (policy.validation_mask); the test month is never read here.
+Run 1 is --filter30 (training positions with under 30 s left before the
+move dropped) and no --clock. Every epoch: train loss, and on ALL
+validation positions (the same for every run) the loss and top-1/3/5
+overall and per band, plus top-1 on the >= 30 s subset; the GPU's highest
+temperature; the time. The epoch with the lowest validation loss is kept
+(best.pt); training stops after --patience epochs without a new best (the
+learning rate is cut by 0.3 at each). Stops at once if the GPU reaches 87 C
+(train.py's guard), pauses on battery, and stops with exit 2 if any
+validation top-1 passes 65% (the owner's leakage alarm).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+import psutil
+import torch
+import torch.nn.functional as F
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "nnue"))
+import policy  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+CHESS_DATA = Path(os.environ.get("PLY_DATA", ROOT.parent / "chess-data"))
+ALARM_TOP1 = 0.65
+
+
+def wait_for_power(say=print):
+    paused = False
+    while True:
+        b = psutil.sensors_battery()
+        if b is None or b.power_plugged:
+            break
+        if not paused:
+            say("on battery: training paused (checking every minute)")
+            paused = True
+        time.sleep(60)
+    if paused:
+        say("on mains power: resuming")
+
+
+def evaluate(model, data, idx, clock, batch=4096):
+    """Loss and top-1/3/5 on idx, overall and per band; top-1 with >= 30 s."""
+    model.eval()
+    n = len(idx)
+    band = data.prep[idx, 67].long()
+    tm = data.u16(74, idx)
+    hits = torch.zeros(3, n, device=idx.device)
+    loss = torch.zeros(n, device=idx.device)
+    with torch.no_grad():
+        for i in range(0, n, batch):
+            j = idx[i:i + batch]
+            with torch.autocast("cuda", dtype=torch.bfloat16, enabled=j.is_cuda):
+                y = model(policy.planes(data, j, clock))
+            y = y.float() + policy.legal_mask(data, j)
+            t = data.u16(68, j)
+            loss[i:i + batch] = F.cross_entropy(y, t, reduction="none")
+            top = y.topk(5, dim=1).indices
+            hit = top == t.unsqueeze(1)
+            for k, kk in enumerate((1, 3, 5)):
+                hits[k, i:i + batch] = hit[:, :kk].any(1).float()
+    model.train()
+    out = {"loss": float(loss.mean()), "n": n}
+    for k, kk in enumerate((1, 3, 5)):
+        out[f"top{kk}"] = float(hits[k].mean())
+    out["bands"] = {}
+    for b, centre in enumerate(policy.BANDS):
+        m = band == b
+        if m.any():
+            out["bands"][str(centre)] = {"n": int(m.sum()), "loss": float(loss[m].mean()),
+                                         **{f"top{kk}": float(hits[k][m].mean()) for k, kk in enumerate((1, 3, 5))}}
+    m30 = tm >= 30
+    out["top1_30s_plus"] = float(hits[0][m30].mean()) if m30.any() else None
+    out["n_30s_plus"] = int(m30.sum())
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", required=True)
+    ap.add_argument("--name", required=True)
+    ap.add_argument("--filter30", action="store_true", help="drop training positions with under 30 s left")
+    ap.add_argument("--clock", action="store_true", help="feed the four clock inputs")
+    ap.add_argument("--blocks", type=int, default=6)
+    ap.add_argument("--filters", type=int, default=64)
+    ap.add_argument("--epochs", type=int, default=12)
+    ap.add_argument("--patience", type=int, default=2)
+    ap.add_argument("--batch", type=int, default=1024)
+    ap.add_argument("--lr", type=float, default=1e-3)
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--max-train", type=int, default=0, help="for tests: use only the first N training positions")
+    ap.add_argument("--cpu", action="store_true", help="for tests")
+    a = ap.parse_args()
+
+    if not a.cpu:
+        b = psutil.sensors_battery()
+        if b is not None and not b.power_plugged:
+            sys.exit("on battery: training runs only plugged in")
+        if not torch.cuda.is_available():
+            sys.exit("no CUDA GPU")
+    out = CHESS_DATA / "human" / "runs" / a.name
+    if out.exists():
+        sys.exit(f"{out} exists: choose another --name")
+    out.mkdir(parents=True)
+    psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 10)
+    torch.set_num_threads(1)
+    torch.manual_seed(a.seed)
+    dev = torch.device("cpu" if a.cpu else "cuda")
+    log = open(out / "train.log", "a")
+
+    def say(msg):
+        line = f"{time.strftime('%H:%M:%S')} {msg}"
+        print(line, flush=True)
+        log.write(line + "\n")
+        log.flush()
+
+    t0 = time.time()
+    data = policy.load(CHESS_DATA / "human" / "prep" / a.data, dev)
+    val = policy.validation_mask(data)
+    tm = data.u16(74)
+    train_m = ~val & ((tm >= 30) if a.filter30 else torch.ones_like(val))
+    tr_idx = torch.nonzero(train_m).squeeze(1)
+    va_idx = torch.nonzero(val).squeeze(1)
+    if a.max_train:
+        tr_idx = tr_idx[:a.max_train]
+    settings = {**vars(a), "positions": len(data), "train": len(tr_idx), "val": len(va_idx),
+                "train_dropped_by_filter": int((~val).sum()) - len(tr_idx) if not a.max_train else None,
+                "val_games_share": "5% of games (hash of the Lichess id)", "planes": policy.PLANES,
+                "policy": policy.POLICY}
+    (out / "settings.json").write_text(json.dumps(settings, indent=1))
+    say(f"data: {len(data):,} positions; train {len(tr_idx):,}, validation {len(va_idx):,} "
+        f"({time.time() - t0:.0f} s)")
+
+    model = policy.Net(a.blocks, a.filters).to(dev)
+    say(f"model {a.blocks}x{a.filters}: {sum(p.numel() for p in model.parameters()):,} weights")
+    opt = torch.optim.Adam(model.parameters(), lr=a.lr)
+    gpu = None
+    if not a.cpu:
+        from train import GpuLog  # Phase 4's guard: nvidia-smi every 30 s, too_hot at 87 C
+        gpu = GpuLog(out / "gpu.csv")
+        gpu.start()
+    gen = torch.Generator(device=dev).manual_seed(a.seed)
+    best, bad, code = None, 0, 0
+    try:
+        for epoch in range(1, a.epochs + 1):
+            te = time.time()
+            if gpu:
+                gpu.max_temp = None
+            perm = tr_idx[torch.randperm(len(tr_idx), generator=gen, device=dev)]
+            total, steps = 0.0, 0
+            for i in range(0, len(perm), a.batch):
+                if steps % 500 == 0 and not a.cpu:
+                    wait_for_power(say)
+                if gpu and gpu.too_hot:
+                    say("GPU reached 87 C: stopped")
+                    code = 3
+                    break
+                j = perm[i:i + a.batch]
+                with torch.autocast("cuda", dtype=torch.bfloat16, enabled=not a.cpu):
+                    y = model(policy.planes(data, j, a.clock))
+                loss = F.cross_entropy(y.float() + policy.legal_mask(data, j), data.u16(68, j))
+                opt.zero_grad(set_to_none=True)
+                loss.backward()
+                opt.step()
+                total += float(loss.detach())
+                steps += 1
+            if code:
+                break
+            ev = evaluate(model, data, va_idx, a.clock)
+            rec = {"epoch": epoch, "train_loss": total / max(steps, 1), "lr": opt.param_groups[0]["lr"],
+                   "val": ev, "gpu_max_c": gpu.max_temp if gpu else None, "seconds": round(time.time() - te),
+                   "positions_per_s": round(len(perm) / max(time.time() - te, 1e-9))}
+            with open(out / "epochs.jsonl", "a") as f:
+                f.write(json.dumps(rec) + "\n")
+            torch.save(model.state_dict(), out / f"epoch_{epoch:02d}.pt")
+            bands = " ".join(f"{k}:{v['top1']:.3f}/{v['top3']:.3f}/{v['top5']:.3f}" for k, v in ev["bands"].items())
+            t30 = ev["top1_30s_plus"]
+            say(f"epoch {epoch}: train {rec['train_loss']:.4f} val {ev['loss']:.4f} top1/3/5 "
+                f"{ev['top1']:.4f}/{ev['top3']:.4f}/{ev['top5']:.4f} | {bands} | >=30s top1 "
+                f"{'-' if t30 is None else f'{t30:.4f}'} | GPU max {rec['gpu_max_c']} C | {rec['seconds']} s")
+            if ev["top1"] > ALARM_TOP1 or any(v["top1"] > ALARM_TOP1 for v in ev["bands"].values()):
+                (out / "ALARM.txt").write_text(f"epoch {epoch}: validation top-1 above {ALARM_TOP1}: check for "
+                                               "leakage before anything else\n")
+                say("ALARM: validation top-1 above 65%: stopped, check for leakage")
+                code = 2
+                break
+            if best is None or ev["loss"] < best[1]:
+                best, bad = (epoch, ev["loss"]), 0
+                torch.save(model.state_dict(), out / "best.pt")
+            else:
+                bad += 1
+                for g in opt.param_groups:
+                    g["lr"] *= 0.3
+                if bad >= a.patience:
+                    say(f"no new best for {bad} epochs: stopped")
+                    break
+    finally:
+        if gpu:
+            gpu.stop.set()
+    (out / "result.json").write_text(json.dumps({"best_epoch": best[0] if best else None,
+                                                 "best_val_loss": best[1] if best else None, "exit": code,
+                                                 "minutes": round((time.time() - t0) / 60, 1)}, indent=1))
+    say(f"best epoch {best[0] if best else None} (val loss {best[1] if best else float('nan'):.4f}); "
+        f"{(time.time() - t0) / 60:.1f} min")
+    sys.exit(code)
+
+
+if __name__ == "__main__":
+    main()

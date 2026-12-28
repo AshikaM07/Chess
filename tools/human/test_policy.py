@@ -1,0 +1,89 @@
+"""policy.py and train_policy.py on synthetic games run through human_extract
+and human_prep (no download, CPU only): planes, the legal mask, the split by
+game, and a one-epoch training run end to end."""
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_extract  # noqa: E402
+import policy  # noqa: E402
+
+PREP_EXE = next((test_extract.BUILD / n for n in ("human_prep.exe", "human_prep")
+                 if (test_extract.BUILD / n).exists()), None)
+pytestmark = pytest.mark.skipif(test_extract.EXE is None or PREP_EXE is None, reason="tools not built")
+
+
+@pytest.fixture(scope="module")
+def prepared(tmp_path_factory):
+    root = tmp_path_factory.mktemp("data")
+    ext = root / "human" / "syn"
+    subprocess.run([str(test_extract.EXE), "--out", str(ext), "--bands", "1300,1500", "--quota-games", "1000",
+                    "--skip-plies", "0"], input=test_extract.stream(200), capture_output=True)
+    prep = root / "human" / "prep" / "syn"
+    subprocess.run([str(PREP_EXE), "--in", str(ext), "--out", str(prep)], check=True, capture_output=True)
+    return root, policy.load(prep)
+
+
+def test_planes_and_mask(prepared):
+    _, d = prepared
+    assert len(d) == 160 * 16  # 160 blitz games kept, 16 plies each
+    idx = torch.arange(len(d))
+    x = policy.planes(d, idx, clock=False)
+    assert x.shape == (len(d), policy.PLANES, 8, 8)
+    pieces = x[:, :12].flatten(2)
+    assert torch.all(pieces.sum(1) <= 1)  # one piece per square at most
+    assert torch.equal(pieces.sum((1, 2)).long(), (d.prep[:, :64] > 0).sum(1).long())
+    assert torch.all(x[:, 21:] == 0)  # no clock in run 1
+    black = ((d.prep[:, 84] >> 2) & 1).bool()
+    assert torch.all(x[black, 12] == 1) and torch.all(x[~black, 12] == 0)
+    assert torch.all(x[:, 19] == x[:, 19, :1, :1])  # a constant plane
+    xc = policy.planes(d, idx, clock=True)
+    assert torch.all(xc[:, 21] > 0) and torch.equal(xc[:, :21], x[:, :21])
+    m = policy.legal_mask(d, idx)
+    assert torch.equal((m == 0).sum(1), d.counts)
+    t = d.u16(68)
+    assert torch.all(m[idx, t] == 0)  # every played move is legal
+    # The start position (ply 1 of each game): 20 legal moves, castling all.
+    first = (d.u16(86) == 1)
+    assert torch.all(d.counts[first] == 20) and torch.all(d.prep[first, 64] == 15)
+
+
+def test_split_by_game(prepared):
+    _, d = prepared
+    v = policy.validation_mask(d)
+    ids = policy.game_ids(d)
+    for g in set(ids.tolist()):
+        sel = torch.from_numpy(ids == g)
+        assert v[sel].all() or not v[sel].any()  # a game is never split
+    assert policy.validation_mask(d).equal(v)  # deterministic
+
+
+def test_one_epoch_end_to_end(prepared, monkeypatch):
+    root, d = prepared
+    env = {**os.environ, "PLY_DATA": str(root)}
+    script = Path(__file__).resolve().parent / "train_policy.py"
+    r = subprocess.run([sys.executable, str(script), "--data", "syn", "--name", "t", "--filter30", "--cpu",
+                        "--epochs", "2", "--blocks", "1", "--filters", "8", "--batch", "256"],
+                       env=env, capture_output=True, text=True)
+    # Every synthetic game has the same moves, so validation top-1 goes
+    # past 65% at once: the leakage alarm must stop the run (exit 2).
+    assert r.returncode == 2, r.stderr
+    out = root / "human" / "runs" / "t"
+    assert (out / "ALARM.txt").exists()
+    lines = [json.loads(x) for x in (out / "epochs.jsonl").read_text().splitlines()]
+    assert len(lines) == 1 and lines[0]["val"]["top1"] > 0.65
+    v = lines[0]["val"]
+    assert 0 <= v["top1"] <= v["top3"] <= v["top5"] <= 1 and v["n"] > 0
+    assert json.loads((out / "result.json").read_text())["exit"] == 2
+    s = json.loads((out / "settings.json").read_text())
+    assert s["train"] + s["val"] + s["train_dropped_by_filter"] == len(d)
+    # A second run with the same name is refused.
+    again = subprocess.run([sys.executable, str(script), "--data", "syn", "--name", "t", "--cpu"], env=env,
+                           capture_output=True, text=True)
+    assert again.returncode != 0

@@ -252,11 +252,13 @@ target_link_libraries(nnue_eval PRIVATE engine_core)
 
 # Human-move data from Lichess PGNs (Phase 5, DESIGN.md): the PGN reader
 # and filters (a library, for the tool and the unit tests) and the tool.
-add_library(human_pgn STATIC tools/human_pgn.cpp)
+add_library(human_pgn STATIC tools/human_pgn.cpp tools/human_prep.cpp)
 target_include_directories(human_pgn PUBLIC tools)
 target_link_libraries(human_pgn PUBLIC engine_core)
 add_executable(human_extract tools/human_extract.cpp)
 target_link_libraries(human_extract PRIVATE human_pgn)
+add_executable(human_prep tools/human_prep_main.cpp)
+target_link_libraries(human_prep PRIVATE human_pgn)
 
 # The two evals' scales side by side, for the search's margins (LOG.md).
 add_executable(eval_scale tools/eval_scale.cpp)

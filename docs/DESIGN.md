@@ -4679,6 +4679,53 @@ validation split by game.
 **Memory:** 55M records × 48 B = 2.6 GB in RAM, and fits on the GPU in
 part. Planes are built on the GPU from the records, as in Phase 4.
 
+*As built for run 1 (2026-12-28, written before training; the owner's
+rules):*
+- **Pipeline:**
+  - `human_prep` (C++, the engine's move generator) turns each 64-byte
+    record into a 96-byte record from the side to move's view, plus its
+    legal moves.
+  - All 10,000,111 pilot records were prepared; every played move is legal
+    there.
+  - `tools/human/policy.py` builds the planes and the legal mask on the GPU;
+    `train_policy.py` trains.
+- **Inputs, 25 planes:**
+  - 12 piece planes and Black to move;
+  - 4 castling planes, en passant, repetition;
+  - **both ratings as `(r − 1500) / 400` scalar planes**: the exact rating
+    encoding decided above, which replaces this section's earlier "two
+    learned embeddings";
+  - 4 clock planes, zero in runs 1 and 2.
+  - The repetition plane only sees the game's kept positions (plies 11 on).
+- **Output: 4,168 classes, not about 4,672.** From-to (4,096, queen
+  promotions included) plus 72 underpromotions (file, direction, N/B/R).
+  Illegal moves are masked before the softmax.
+- **Network:** a 3×3 stem, 6 residual blocks × 64, then a 1×1 conv to 32
+  planes and a linear layer to 4,168. The linear head is most of the
+  weights.
+- **Training:**
+  - Adam, lr 1e-3, batch 1,024, bf16 autocast, seed 1, at most 12 epochs.
+  - The learning rate is cut by 0.3 after any epoch without a new best
+    validation loss; training stops after 2 such epochs.
+- **Validation (the owner's rule):** 5% of the pilot's GAMES. A game is in
+  validation when the first 8 bytes of BLAKE2b(its 8-byte Lichess id) are
+  0 mod 20. The 2026-11 test set is not read until the final evaluation.
+- **Epoch selection:** lowest validation loss on ALL validation positions
+  (the same positions for every run, the 30 s filter applies to training
+  only). Reported every epoch:
+  - train and validation loss;
+  - validation top-1/3/5 overall and per band, and top-1 on the
+    validation positions with ≥ 30 s left;
+  - the GPU's highest temperature and the time.
+- **Stops:**
+  - the GPU at 87 °C (Phase 4's guard);
+  - **any validation top-1 (overall or one band) above 65%: stop, exit 2,
+    check for leakage**. The tests show this alarm firing on synthetic
+    games that all repeat one line.
+  - Training pauses on battery.
+- **Run 1 is a pipeline pilot:** 10M positions, not the full data. Its
+  numbers check the pipeline. They are not the study's results.
+
 ## Weeks 10-11: evaluation (the report's core)
 
 On the 2026-11 test set (10,000 games per band, about 300-400k positions;
