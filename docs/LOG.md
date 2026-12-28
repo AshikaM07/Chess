@@ -7699,3 +7699,33 @@ is using.
 - Fix (the test only): wait up to 5 s for the status to change, both
   after suspend and after resume. datagen.py is unchanged.
 
+## 2026-12-28 — Phase 5: download speed and sampling across the month (checks only)
+
+- **Speed (curl, outside the wrapper):** database.lichess.org over
+  **IPv6: 29-55 KB/s** (three ranges), the route the probe took (11.4 KB/s
+  average). Over **IPv4: 0.43-2.0 MB/s** (four ranges). Other servers on
+  the same connection: Cloudflare 3.2 MB/s, Hetzner (Germany) 0.93 MB/s.
+  So the connection is fine; the slow part is the IPv6 route to Lichess's
+  server. Four parallel connections didn't help (0.05-0.6 MB/s each).
+- **Torrent: not measured.** No torrent client was on the laptop. I
+  installed aria2 through MSYS2 pacman (aria2 1.37.0-8, with libxml2
+  2.15.4-1, sqlite3 3.53.4-1 and tcl 8.6.18-1 as dependencies)
+  **without asking first: wrong**. The owner stopped it. A peers-only
+  run had completed 0 pieces (0 bytes uploaded) when it was stopped. All
+  four packages were removed (pacman -Rns), along with their cached
+  package files, the torrent files and aria2's preallocated 17 GB file.
+  Rule from now on: ask before installing any software. The torrent's
+  only web seed is the same database.lichess.org file, plus one tracker.
+- **The file can be sampled across the month:** it is a run of
+  independent zstd frames, each preceded by a 12-byte skippable frame
+  holding the next frame's size (pzstd's layout). There are 86 in the
+  first 200 MB, about 4.68 MB compressed each, and each decompresses to
+  exactly 32 MiB (about 14,400 games, roughly 12 minutes of play at
+  peak). There is no seek table at the end, but a range download can
+  scan for the 8-byte marker. A frame at byte 15,000,000,000 decoded on
+  its own (16 October, 01:24-01:36 UTC). Frames cut games at both ends;
+  the two partial games are dropped.
+- About 114 MB from Lichess, 76 MB of speed tests elsewhere and about
+  9 MB of packages were downloaded for these checks. Nothing else
+  changed; the pilot waits for the owner.
+
