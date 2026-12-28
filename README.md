@@ -19,10 +19,10 @@ All numbers are measured; the method and raw results for each are in [docs/LOG.m
 | | |
 |---|---|
 | **Strength** | **≈ 2560 on the CCRL Blitz scale**, an estimate (2561, 95% range 2535–2586) from a 600-game gauntlet against three CCRL-rated engines on a laptop at 10+0.1. CCRL plays 2'+1" on its own hardware, so the transfer is an unmeasured bias, and phones are slower, so Ply plays weaker there. |
-| **Neural-network eval** | An NNUE net trained on 8M positions of Ply's own self-play beat Ply's hand-written eval by **+123.7 ± 25.6 Elo** (SPRT, 556 games at 10+0.1). At a phone-like 1+0.01 it was still ahead: **+103.0 ± 19.2 Elo** over 1,000 games. Measured in self-play against our own classic eval only, not a rating: the ≈ 2560 above is the hand-written eval's, and the net gets no rating estimate until a new gauntlet. It is the default eval of the native engine and the Android app. |
+| **Neural-network eval** | The first NNUE net, trained on 8M positions of Ply's own self-play, beat Ply's hand-written eval by **+123.7 ± 25.6 Elo** (SPRT, 556 games at 10+0.1), and **+103.0 ± 19.2 Elo** at a phone-like 1+0.01 over 1,000 games. The current net, **ply-432d1a6d**, is trained on 8M positions of games played by that NNUE engine. It beat the first net by **+37.5 ± 13.7 Elo** (SPRT, 1,648 games at 10+0.1) and **+31.0 ± 19.3 Elo** at 1+0.01 over 1,000 games. Among six candidates (hidden 128, 256 and 512; the new data alone or pooled with the first 8M; two training targets), one was chosen by validation loss before any match: the new data alone did better than the pooled 16M, and a wider net didn't help. All of these are measured in self-play against Ply's own evals only, not ratings: the ≈ 2560 above is the hand-written eval's, and the nets get no rating estimate until a new gauntlet. NNUE is the default eval natively, on Android and on the website. |
 | **Reliability** | **10,000 test games: 0 illegal moves, 0 crashes.** (4 time losses at a 1-second control, traced to system stalls; see the LOG.) |
 | **Every engine change SPRT-tested** | Each search or eval change was kept only if a sequential probability ratio test (fastchess) accepted it; rejected ones are logged too. Example: Texel tuning, **+65.9 ± 19.1 Elo** over 1,040 games. |
-| **One engine everywhere** | The bench (50 fixed positions, depth 5) gives **246,993 nodes** with the NNUE eval (the default natively and on Android) and **289,924** with the hand-written eval, identical natively, in WebAssembly and on Android; CI checks both on `main` and on pull requests. The website's engine still uses the hand-written eval. |
+| **One engine everywhere** | The bench (50 fixed positions, depth 5) gives **232,118 nodes** with the NNUE eval (the default everywhere) and **289,924** with the hand-written eval, identical natively, in WebAssembly and on Android; CI checks both on `main` and on pull requests. |
 | **Offline** | The website installs as an app (PWA) and plays with no connection; the Android app is offline from its first launch. |
 | **Fast pages** | Lighthouse (mobile, CI, median of 3): **99–100** on Home, Play and Analysis (LCP 0.9 s), 96 on Saved. Budgets fail the build if a page gets slower. |
 | **Small** | Release APK **2.96 MB**. The Play page is 371 KB transferred, of which the engine is 118 KB. |
@@ -129,7 +129,6 @@ docs/LOG.md        what was done and measured, failures included
 
 Planned, not built yet:
 
-- **A neural-network evaluation** in place of the hand-written, Texel-tuned one.
 - **Play like a human:** a mode that plays at a chosen rating, the way people at that rating play.
 - **"Why?":** a button that explains a move, Ply's or yours, in plain language.
 
