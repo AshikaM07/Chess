@@ -4359,8 +4359,18 @@ work cited for the effect.
   (bootstrap over test games, since positions within a game are
   correlated). They sit next to Ply's baselines at depths 1-10 on the same
   positions.
-  - Ply's top-3 and top-5 need a MultiPV option the engine doesn't have.
-    It would be added off by default, with bench unchanged.
+  - Ply's top-3 and top-5 use the engine's **MultiPV** option (added
+    2026-12-28, the owner's OK; off by default, bench unchanged at 232118).
+    UCI `setoption name MultiPV value k` (1-10). At each depth, line i is
+    the best move with lines 1..i-1 left out of the root, searched with
+    last depth's line i as its guess (aspiration window and first move);
+    the lines are then sorted best first, and bestmove is line 1's move.
+    A restricted root's score is not stored in the hash table (it isn't the
+    position's value); every node below the root is stored as usual. A
+    depth stopped partway keeps the last complete depth's lines. With
+    k = 1 the code path is the ordinary search, byte for byte. Cost: about
+    k times the root search per depth, so top-5 runs are slower than
+    top-1 runs at the same depth.
   - Ply runs top-1 on the full test subset, and top-3/top-5 (MultiPV 5) on
     a smaller subset if the CPU estimate calls for it. The owner's OK first.
 - **A human-consensus ceiling:**

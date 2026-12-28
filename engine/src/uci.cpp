@@ -72,6 +72,8 @@ void handlePosition(std::istringstream &iss) {
 
 // The "Move Overhead" option (ms), copied into every search's limits.
 int g_moveOverheadMs = 50;
+constexpr int kMaxMultiPV = 10;
+int g_multiPV = 1;  // the UCI "MultiPV" option (see Search::Limits)
 
 // The "Eval" option (DESIGN.md, "NNUE in the search"): nnue by default since the
 // net passed its SPRT (LOG.md); a build without a net (the website's ply.wasm)
@@ -83,6 +85,7 @@ const NNUE::Network *evalNet() { return g_nnue ? NNUE::embedded() : nullptr; }
 Search::Limits parseGo(std::istringstream &iss) {
     Search::Limits limits;
     limits.moveOverheadMs = g_moveOverheadMs;
+    limits.multiPV = g_multiPV;
     std::string token;
     while (iss >> token) {
         if (token == "depth") iss >> limits.depth;
@@ -192,6 +195,7 @@ bool handle(const std::string &line) {
                   << Search::TranspositionTable::kDefaultMb << " min 1 max "
                   << Search::TranspositionTable::kMaxMb << "\n";
         std::cout << "option name Move Overhead type spin default 50 min 0 max 1000\n";
+        std::cout << "option name MultiPV type spin default 1 min 1 max " << kMaxMultiPV << "\n";
         // Only in a build with a net (not the website's ply.wasm).
         if (NNUE::embedded()) std::cout << "option name Eval type combo default nnue var classic var nnue\n";
         std::cout << "uciok\n" << std::flush;
@@ -218,6 +222,8 @@ bool handle(const std::string &line) {
             g_tt.resize(std::clamp(std::atoi(value.c_str()), 1, Search::TranspositionTable::kMaxMb));
         } else if (name == "Move Overhead" && !value.empty()) {
             g_moveOverheadMs = std::clamp(std::atoi(value.c_str()), 0, 1000);
+        } else if (name == "MultiPV" && !value.empty()) {
+            g_multiPV = std::clamp(std::atoi(value.c_str()), 1, kMaxMultiPV);
         } else if (name == "Eval" && value == "classic") {
             g_nnue = false;
         } else if (name == "Eval" && value == "nnue") {

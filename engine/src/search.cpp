@@ -298,6 +298,10 @@ struct SearchContext {
     // per game; bench and the tests pass a fresh one per search.
     History *history = nullptr;
     Features features;
+    // MultiPV: root moves left out of this root search (the lines already
+    // found at this depth). Empty in an ordinary search, which is then
+    // exactly the search it always was.
+    std::vector<Move> rootExclude;
 };
 
 bool isQuiet(const Move &m) { return !m.isCapture() && !m.isPromotion(); }
@@ -531,6 +535,18 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
         return board.inCheck(board.sideToMove()) ? -(MATE_SCORE - ply) : 0;
     }
     if (depth == 0) return evaluate(board);
+    // MultiPV: the root skips the lines already found. think() never
+    // excludes every legal move, so the root still has one to search.
+    const bool restrictedRoot = ply == 0 && !ctx.rootExclude.empty();
+    if (restrictedRoot) {
+        moves.erase(std::remove_if(moves.begin(), moves.end(),
+                                   [&](const Move &m) {
+                                       return std::find(ctx.rootExclude.begin(),
+                                                        ctx.rootExclude.end(),
+                                                        m) != ctx.rootExclude.end();
+                                   }),
+                    moves.end());
+    }
 
     // Null-move pruning (see DESIGN.md): pass, and if the opponent with a
     // free move still can't get below beta in a reduced search, fail high
@@ -743,7 +759,9 @@ int alphaBetaRec(BitBoard &board, int depth, int ply, int alpha, int beta, std::
     // alpha), so the node's fail-low bound can't be lower than that.
     if (futilityPrunedAny && best < futilityValue) best = futilityValue;
 
-    if (ctx.tt) {
+    // A restricted root's score is for some of its moves only: not the
+    // position's value, so it isn't stored.
+    if (ctx.tt && !restrictedRoot) {
         // Fail-soft: `best` is the exact value if it landed inside the
         // original window, otherwise a bound on it. A fail-low node's best
         // move is just the least-bad bound, so none is stored.
@@ -888,6 +906,17 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, Transp
     ctx.history = &history;
     const TTStats ttBefore = tt.stats;
 
+    // MultiPV: never more lines than legal moves; 1 is the ordinary search.
+    struct RootLine {
+        int score;
+        std::vector<Move> pv;
+    };
+    std::vector<RootLine> lines;
+    const int multiLines =
+        limits.multiPV > 1
+            ? std::min(limits.multiPV, static_cast<int>(board.generateLegalMoves().size()))
+            : 1;
+
     for (int depth = 1; depth <= maxDepth; depth++) {
         if (stop.load(std::memory_order_relaxed)) break;
 
@@ -905,6 +934,45 @@ void think(BitBoard board, const Limits &limits, std::atomic<bool> &stop, Transp
                                   Clock::now() - start)
                                   .count();
             if (elapsedMs > softMs / 2) break;
+        }
+
+        if (multiLines > 1) {
+            // MultiPV: line i is the best move once lines 1..i-1 are left
+            // out, each searched with last depth's line i as its guess.
+            std::vector<RootLine> current;
+            for (int i = 0; i < multiLines; i++) {
+                const bool known = i < static_cast<int>(lines.size());
+                std::vector<Move> pv;
+                ctx.prevPv = known ? lines[i].pv : std::vector<Move>{};
+                const int score =
+                    searchRoot(board, depth, known ? lines[i].score : 0, pv, ctx);
+                if (stop.load(std::memory_order_relaxed) || pv.empty()) break;
+                current.push_back({score, pv});
+                ctx.rootExclude.push_back(pv.front());
+            }
+            ctx.rootExclude.clear();
+            // As below: a depth stopped partway keeps the last complete one.
+            if (stop.load(std::memory_order_relaxed) ||
+                static_cast<int>(current.size()) < multiLines)
+                break;
+            std::stable_sort(current.begin(), current.end(),
+                             [](const RootLine &a, const RootLine &b) { return a.score > b.score; });
+            lines = current;
+            bestPv = lines[0].pv;
+            bestScore = lines[0].score;
+            auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                 Clock::now() - start)
+                                 .count();
+            std::ostringstream info;
+            for (int i = 0; i < multiLines; i++) {
+                info << "info depth " << depth << " multipv " << (i + 1) << " score "
+                     << scoreToUCI(lines[i].score) << " nodes " << g_nodeCount << " time "
+                     << elapsedMs << " hashfull " << tt.hashfull() << " pv "
+                     << pvToString(lines[i].pv) << "\n";
+            }
+            writeLine(info.str());
+            if (timeUp(start, softMs)) break;
+            continue;
         }
 
         std::vector<Move> pv;

@@ -6565,7 +6565,8 @@ goes. No games lost or mixed.
   refuses (exit 3) before touching any file; a lock whose process is gone is
   taken over; the lock is removed on exit. After the power checks pass, the
   script touches .last_start.
-- **The datagen runner:** un.lock, created with O_EXCL and holding the PID of
+- **The datagen runner:** 
+un.lock, created with O_EXCL and holding the PID of
   start, then of the supervisor it launches (removed when the supervisor
   exits). start refuses before touching any file if a live datagen process
   holds it (or status.json names a live supervisor, as before). It touches
@@ -7651,3 +7652,20 @@ is using.
 - **Download estimate:** pilot plus test about 1-3 GB, the full run 4-13 GB
   more. A 0.2 GB probe would measure the real pass rates first. Nothing
   downloaded; waiting for the owner.
+
+## 2026-12-28 — MultiPV (off by default)
+
+- **Why:** Phase 5 reports Ply's top-3 and top-5 next to the model's;
+  the owner said yes, off by default, bench must stay 232118.
+- **What:** UCI option `MultiPV` (spin 1-10, default 1). Per depth, line
+  i searches the root with lines 1..i-1 excluded; lines sorted best
+  first; `info depth D multipv i score ... pv ...`; bestmove = line 1. A
+  restricted root isn't stored in the hash table. DESIGN.md has the rule.
+- **Checks:**
+  - bench 232118 (NNUE) and 289924 (classic), both unchanged.
+  - unit_tests 150/150 (2 new): three distinct first moves, best first,
+    bestmove = line 1, lines never more than the legal moves (3 for a
+    bare king); MultiPV 1 gives the same output as the plain search.
+  - By hand, startpos depth 8, MultiPV 3: c2c4 +27, d2d4 +25, g1f3 +25;
+    bestmove c2c4.
+

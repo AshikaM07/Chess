@@ -30,6 +30,11 @@ struct Limits {
     // The UCI "Move Overhead" option: time reserved out of every limit for
     // the GUI's and the OS's latency (DESIGN.md, time management).
     int moveOverheadMs = 50;
+    // The UCI "MultiPV" option: how many best lines think() reports, each
+    // as "info ... multipv i ...". 1 (the default) is the ordinary search,
+    // unchanged; above 1, each depth searches the root again per line with
+    // the lines already found left out (DESIGN.md, MultiPV).
+    int multiPV = 1;
 };
 
 // Week 14a: how long a move may take. The soft limit is the target: no new

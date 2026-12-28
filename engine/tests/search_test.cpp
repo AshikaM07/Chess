@@ -787,3 +787,75 @@ TEST(Search, CaptureIntoInsufficientMaterialIsADraw) {
     EXPECT_EQ(moveToUCI(r.bestMove), "b1a2");
     EXPECT_EQ(r.score, 0);
 }
+
+// MultiPV (DESIGN.md): with 3 lines, every completed depth prints lines 1-3
+// with three different first moves, best first, and bestmove is line 1's
+// first move. Fewer legal moves than lines: one line per legal move.
+TEST(Search, MultiPvReportsDistinctLinesBestFirst) {
+    BitBoard board;
+    ASSERT_TRUE(board.setFromFEN(kPositionB));
+    Search::Limits limits;
+    limits.depth = 5;
+    limits.multiPV = 3;
+    const std::string out = captureThink(board, limits);
+
+    std::istringstream lines(out);
+    std::string line;
+    std::vector<std::string> firstMoves;
+    std::vector<int> scores;
+    int lastDepthSeen = 0;
+    while (std::getline(lines, line)) {
+        if (line.rfind("info depth 5 multipv ", 0) != 0) {
+            if (line.rfind("info depth ", 0) == 0) {
+                EXPECT_NE(line.find(" multipv "), std::string::npos) << line;
+                lastDepthSeen = std::max(lastDepthSeen, std::atoi(line.c_str() + 11));
+            }
+            continue;
+        }
+        std::istringstream f(line);
+        std::string tok, pvFirst;
+        int index = 0, cp = 0;
+        while (f >> tok) {
+            if (tok == "multipv") f >> index;
+            else if (tok == "cp") f >> cp;
+            else if (tok == "pv") { f >> pvFirst; break; }
+        }
+        EXPECT_EQ(index, static_cast<int>(firstMoves.size()) + 1);
+        firstMoves.push_back(pvFirst);
+        scores.push_back(cp);
+    }
+    EXPECT_EQ(lastDepthSeen, 4);
+    ASSERT_EQ(firstMoves.size(), 3u);
+    EXPECT_NE(firstMoves[0], firstMoves[1]);
+    EXPECT_NE(firstMoves[0], firstMoves[2]);
+    EXPECT_NE(firstMoves[1], firstMoves[2]);
+    EXPECT_GE(scores[0], scores[1]);
+    EXPECT_GE(scores[1], scores[2]);
+    EXPECT_EQ(lastLine(out), "bestmove " + firstMoves[0]);
+
+    // Bare kings: Black's king on h8 has three moves (g8, g7, h7).
+    BitBoard few;
+    ASSERT_TRUE(few.setFromFEN("7k/8/8/8/8/8/8/K7 b - - 0 1"));
+    const size_t legal = few.generateLegalMoves().size();
+    ASSERT_EQ(legal, 3u);
+    Search::Limits many;
+    many.depth = 3;
+    many.multiPV = 10;
+    const std::string fewOut = captureThink(few, many);
+    EXPECT_NE(fewOut.find("info depth 3 multipv " + std::to_string(legal) + " "), std::string::npos)
+        << fewOut;
+    EXPECT_EQ(fewOut.find("info depth 3 multipv " + std::to_string(legal + 1) + " "),
+              std::string::npos);
+}
+
+// MultiPV 1 is the ordinary search: byte for byte the same output (times
+// aside) as a search that never heard of the option.
+TEST(Search, MultiPvOneIsTheOrdinarySearch) {
+    BitBoard board;
+    ASSERT_TRUE(board.setFromFEN(kPositionA));
+    Search::Limits plain;
+    plain.depth = 6;
+    Search::Limits one = plain;
+    one.multiPV = 1;
+    EXPECT_EQ(withoutTimes(captureThink(board, plain)), withoutTimes(captureThink(board, one)));
+}
