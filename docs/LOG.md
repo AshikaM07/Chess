@@ -7669,3 +7669,23 @@ is using.
   - By hand, startpos depth 8, MultiPV 3: c2c4 +27, d2d4 +25, g1f3 +25;
     bestmove c2c4.
 
+## 2026-12-28 — Phase 5 probe: 0.2 GB of 2026-10, pass rates measured
+
+- **Run:** `fetch.py download 2026-10 --limit-mb 200`, then `extract`
+  and `report`, all at Idle priority, plugged in. 200,000,000 bytes in
+  4 h 52 min: **about 11.4 KB/s**, far slower than the plan assumed
+  (it said 1-2 h for 2-5 GB). The network is the limit.
+- **Read:** 618,081 games (323.6 compressed bytes each), the first hours
+  of 1 October only. Pass rates: 1100 1.75%, 1300 2.77%, 1500 3.87%,
+  1700 4.04%, 1900 3.13%; 50-62 positions a game. Every game had clocks
+  and legal SAN.
+- **Against my guess:** 1100 and 1900 passed at 1.75% and 3.13%, above
+  the 0.5-1.6% I'd guessed for the rare bands; 1300-1700 at 2.8-4.0%,
+  above the 1.5-3% guess. Positions a game: 50-62, near the 60 guessed.
+- **Corrected estimate:** pilot plus test 0.93 GB in all, 0.73 GB still
+  to download (about 18 h at this speed); the full run 3.7 GB more
+  (about 90 h). DESIGN.md has the table.
+- **Bias:** the pilot would be the first ~18 hours of the month, not the
+  first days; recorded as a limitation.
+- Nothing more downloaded; the pilot waits for the owner's OK.
+

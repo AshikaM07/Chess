@@ -4526,6 +4526,44 @@ finish. About 60 positions a game after the 10 skipped plies.
   days** of the month. That bias is stated; the test month is sampled the
   same way.
 
+*Probe, measured (2026-12-28):* the first 200,000,000 bytes of 2026-10,
+downloaded 12:29-17:21 IST (about **11.4 KB/s** on average, the
+network's limit, not the wrapper's), then extracted (exit 3: the input
+ended first, as expected).
+- **618,081 games read; 323.6 compressed bytes a game** (2,324
+  decompressed). The 200 MB is the first 0.65% of the month's games:
+  the first hours of 1 October only.
+- Left out: not blitz or rapid 235,351; outside every band 282,841;
+  bots 2,474; termination 1,230; base 0 47; bad result 2. No game lacked
+  clocks, an id or a legal SAN.
+
+| Band | Games kept | Pass rate | Positions | Positions a game |
+|---|---|---|---|---|
+| 1100 | 10,808 | 1.75% | 538,528 | 49.8 |
+| 1300 | 17,092 | 2.77% | 902,563 | 52.8 |
+| 1500 | 23,930 | 3.87% | 1,342,890 | 56.1 |
+| 1700 | 24,992 | 4.04% | 1,482,962 | 59.3 |
+| 1900 | 19,314 | 3.13% | 1,203,821 | 62.3 |
+
+**Corrected estimate** (1100, the rarest band, decides; 2026-11 assumed to
+pass like 2026-10; time at the probe's 11.4 KB/s):
+
+| Step | Games read | Download in all | Still to download | Time at 11.4 KB/s |
+|---|---|---|---|---|
+| Pilot: 2M positions × 5 bands, 2026-10 | 2.30M (2.4% of the file) | 0.74 GB | **0.54 GB** | about 13 h |
+| Test: 10,000 games × 5 bands, 2026-11 | 0.57M (0.6%) | **0.19 GB** | 0.19 GB | about 4.5 h |
+| Full: 12M positions × 5 bands, 2026-10 | 13.8M (14%) | 4.5 GB | **3.7 GB more** after the pilot | about 90 h |
+
+- **Pilot plus test: 0.93 GB in all, 0.73 GB still to download** (about
+  18 h at the measured speed). Inside the earlier 1-3 GB estimate.
+- **Full: 3.7 GB more**, inside the earlier 4-13 GB.
+- **The time-order bias is stronger than "first days":** the pilot is
+  the first ~18 hours of 1 October, the test set the first ~4 hours of
+  1 November, the full run about the first 4.5 days. Time of day decides
+  which regions are playing, so the pass rates (and the players) of the
+  pilot can differ from a whole month's. Recorded as a limitation for
+  the technical note.
+
 ## Weeks 5-9: model and training (RTX 4050, 6 GB)
 
 **Inputs (planes from the side to move's view, the board mirrored for
