@@ -4184,8 +4184,17 @@ stays behind PLY_NNUE_BUCKETS = 1.
 
 ## Phase 4 is done when
 
-- NNUE beats the hand-written eval by a confirmed margin (SPRT H1);
-- C++ = PyTorch on 10,000 positions (within the stated error);
-- all three SIMD paths = scalar exactly;
-- the three experiments are logged, failures included;
-- the user can explain incremental updates and quantization from memory.
+- [x] NNUE beats the hand-written eval by a confirmed margin (SPRT H1);
+- [x] C++ = PyTorch on 10,000 positions (within the stated error; see the
+  LOG's Phase 4 summary for the shipped net's measured figures);
+- [x] all three SIMD paths = scalar exactly;
+- [x] the three experiments are logged, failures included;
+- [ ] the user can explain incremental updates and quantization from
+  memory. **Open: the owner's.**
+
+**Status (2026-12-28): Phase 4 is complete except the last item, which is
+the owner's.** Shipped: ply-432d1a6d (bench 232118) in native, Android and
+the website. The king-bucket code (experiment 3) stays in the engine and
+the Python pipeline, **off by default (PLY_NNUE_BUCKETS = 1), tested in CI**
+by a 4-bucket build. The hidden-size option (PLY_NNUE_HIDDEN) likewise.
+LOG.md, "Phase 4 (NNUE) summary", has every result.

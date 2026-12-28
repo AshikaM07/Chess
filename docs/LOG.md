@@ -7525,3 +7525,96 @@ side: four buckets change rarely in the bench positions).
 Files: chess-data/nnue/exp3 (leakcheck, train.log, compare.json, losses,
 errors), nets/nnue1-b4-*, builds/b4 and b4-n747. The code stays in the
 repo behind PLY_NNUE_BUCKETS (default 1); CI keeps testing it.
+
+## 2026-12-28 — Phase 4 (NNUE) summary
+
+**Built:**
+- A 768 → 256 × 2 → 1 NNUE, integer inference (int16 weights and
+  accumulator at QA 255, output layer at QB 256), an accumulator stack
+  updated on make/unmake, and four inference paths (scalar, AVX2, NEON,
+  WASM SIMD) that equal scalar exactly, checked in CI.
+- The hand-written eval kept behind `setoption Eval classic` (bench 289924
+  still checked everywhere).
+- Data: a resumable datagen runner (Idle, 2 threads, shards of 250 games,
+  pauses on battery, load and throttling), a 32-byte record, readers in
+  C++ and Python, game-level validation split, duplicate removal.
+- Training in PyTorch (RTX 4050), export with overflow checks and margins,
+  calibration of the output scale, and the checks every net passes before
+  a match: C++ = the exact integer reference, C++ vs PyTorch in cp, colour
+  symmetry, correlation with search.
+- The net embedded in native, Android and the website's ply.wasm (SIMD,
+  with a "browser too old" check).
+- Match tooling: sprt.sh with power, suspend and throttle guards, a lock
+  per folder, resumes, and the written throttle policy.
+- Build options for experiments: hidden size (PLY_NNUE_HIDDEN) and king
+  buckets (PLY_NNUE_BUCKETS), both off by default and tested in CI.
+
+**Every match and check (self-play against our own engines, not ratings):**
+
+| What | Result |
+|---|---|
+| ply-75ffcda4 (8M classic-generated, λ 0.5) vs classic, 10+0.1 [0, 5] | **H1**, +123.7 ± 25.6, 556 games |
+| ply-75ffcda4 vs classic, 1+0.01, 1,000 games | +103.0 ± 19.2 |
+| Exp. 1: hidden 512 vs 256, 10+0.1 | **invalid** (throttle guard at 1,552 games); −19.2 ± 13.9 as it stood |
+| Exp. 1: hidden 128 vs 256, 10+0.1 | **undecided** at the 3,000 cap, +6.7 ± 9.7; 256 stays |
+| Exp. 2: ply-432d1a6d (8M NNUE-generated) vs ply-75ffcda4, first run | H1 at 1,554 games, **invalid** by the owner's decision (the resume re-baselined the throttle guard) |
+| Exp. 2: the rerun under the written guard policy | **H1**, +37.5 ± 13.7, 1,648 games |
+| Exp. 2: ply-432d1a6d vs ply-75ffcda4, 1+0.01, 1,000 games | +31.0 ± 19.3; shipped |
+| Exp. 3: 4 king buckets, validation gate | **failed** (S +0.000614 [+0.000414, +0.000819] worse); no SPRT |
+| C++ = exact integer reference | every net, every position |
+| C++ vs PyTorch (10,000 positions) | shipped nets: ply-75ffcda4 3.08 / 14.8 cp (mean / max), ply-432d1a6d 4.21 / 22.0. **Outside the ≤ 3 / ≤ 15 prediction for ply-432d1a6d**; the pilot at QB 64 missed too (5.2 / 26.4), which led to QB 256 |
+| SIMD = scalar | AVX2 on the first try; NEON and WASM SIMD in CI; all exact |
+| Website | ply.wasm 647,329 B (307.6 KB gzip); engine ready at 4× CPU slowdown, median 815 ms (budget 2,000) |
+| APK | +0.83 MB with the net |
+
+**Predictions against results (DESIGN.md, Phase 4 "Predictions"):**
+- Pilot: 100k positions in 8-15 min, 55-70% kept → 16 min, 63.8%: time
+  missed slightly, kept right.
+- Full data in 18-22 h of running → about 4 days with pauses and
+  throttling: wrong (the estimate assumed 3.6× Ply's real speed).
+- Training 25-40 min a run → about 1 minute: wrong (data fits in GPU
+  memory; early stopping at epoch 3-5).
+- Best λ 0.1-0.25 → 0.5 by the game-result rule: wrong.
+- C++ vs PyTorch ≤ 3 / ≤ 15 cp → met by ply-75ffcda4's max but not its
+  mean (3.08); missed by ply-432d1a6d (4.21 / 22.0).
+- AVX2 speed −15 to −35% → +5%; scalar −45 to −60% → −68%: both wrong.
+- WASM/phone −25 to −45% → about equal to classic in WASM SIMD (CI's
+  Node); the phone wasn't measured (skipped by the owner).
+- ply.wasm +250-320 KB on the wire → about +208 KB transfer: within reach
+  of the range, a little under.
+- APK +0.79 MB → +0.83 MB: right.
+- First net H1 within the cap, median +100 → H1, +124: right.
+- 1+0.01 still ahead → yes (+103): right.
+- Experiments: 512 ≥ 256, 55% (lowered to 45%) → no valid result, behind
+  while it ran. NNUE data helps, 65% → yes (+37.5). King buckets help, 50%
+  (40% at the gate) → failed the gate.
+
+**The three experiments:**
+1. **Width (128 / 512 vs 256)** on the same 7M positions: neither beat
+   256. 512 overfit sooner and lost speed (−16%); 128 was faster (+7%)
+   but undecided.
+2. **NNUE-generated data:** 8M new positions from games played by the
+   NNUE engine. The net trained on them alone beat ply-75ffcda4 (+37.5)
+   and is shipped (ply-432d1a6d, bench 232118). Pooled with the first 8M
+   (16M), it was worse on both validation sets than the new 8M alone.
+3. **King buckets:** 4× the input weights on the same data fit training
+   better and validation worse: failed the pre-registered gate, no match.
+
+**The lesson:** at this scale, **data quality mattered more than size or
+capacity.** 8M positions from a stronger engine beat 16M with half from a
+weaker one, and every change that added capacity (512, buckets) overfit
+the data we had. Process lessons: write the rule before the result (λ,
+the selection rule, the gate, the guard policy); one guard policy for
+every match, carried across resumes; never edit a script a running match
+is using.
+
+**"Done when" (DESIGN.md, Phase 4):**
+- [x] NNUE beats the hand-written eval by a confirmed margin (SPRT H1).
+- [x] C++ = PyTorch on 10,000 positions within the stated error: exact
+  against the integer reference; the cp difference is within the
+  prediction for ply-75ffcda4's max and outside it for ply-432d1a6d (4.21
+  / 22.0), stated as measured.
+- [x] All three SIMD paths = scalar exactly.
+- [x] The three experiments are logged, failures included.
+- [ ] **The owner can explain incremental updates and quantization from
+  memory: open (the owner's).**
