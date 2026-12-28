@@ -4090,6 +4090,18 @@ cost cache).
 **Owner's OK needed before:** the training runs; the SPRT; the phone-speed
 check; the second data run; the website's budgets.
 
+**The owner's decisions (2026-12-28, before any code):**
+- **The gate stands as written.** If the bucketed net fails it,
+  experiment 3 is logged as "failed at the pre-registered validation
+  gate; no SPRT". This is a deliberate deviation from the plan's SPRT for
+  every experiment (Experiments, "The plan"): the 512 result showed that
+  a match for a net that doesn't beat the shipped one on validation costs
+  a night for little information.
+- **No second data run** unless the owner asks for it.
+- **If it passes and wins the match:** it ships to native and Android
+  first. The website (a ply.wasm of about 1.8 MB) waits for the owner's
+  decision on its budgets.
+
 ## Predictions
 
 | What | Prediction |
