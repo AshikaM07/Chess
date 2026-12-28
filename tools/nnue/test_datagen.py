@@ -94,10 +94,20 @@ def test_pausing_a_worker_that_just_exited_doesnt_crash():
     p.wait(30)
     live = psutil.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
     try:
+        # A signal is delivered asynchronously on Linux: the status can read
+        # "running" for a moment after SIGSTOP (seen once on CI), so wait
+        # up to 5 s for it to change.
+        def status_becomes(want_stopped):
+            import time
+            for _ in range(100):
+                if (live.status() == psutil.STATUS_STOPPED) == want_stopped:
+                    return True
+                time.sleep(0.05)
+            return False
         dg.signal_workers({0: p, 1: live}, "suspend")
-        assert live.status() == psutil.STATUS_STOPPED
+        assert status_becomes(True)
         dg.signal_workers({0: p, 1: live}, "resume")
-        assert live.status() != psutil.STATUS_STOPPED
+        assert status_becomes(False)
     finally:
         live.kill()
 

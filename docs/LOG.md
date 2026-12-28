@@ -7689,3 +7689,13 @@ is using.
   first days; recorded as a limitation.
 - Nothing more downloaded; the pilot waits for the owner's OK.
 
+## 2026-12-28 — CI flake: datagen's pause test
+
+- CI failed once on the MultiPV commit (53d84b2), in
+  tools/nnue/test_datagen.py::test_pausing_a_worker_that_just_exited_doesnt_crash:
+  the live worker read "running" right after SIGSTOP. Not MultiPV: on
+  Linux the signal arrives asynchronously, and the test read the status
+  at once. The engine tests and the rest passed in that run.
+- Fix (the test only): wait up to 5 s for the status to change, both
+  after suspend and after resume. datagen.py is unchanged.
+
