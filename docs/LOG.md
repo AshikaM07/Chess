@@ -7891,3 +7891,54 @@ is using.
   legal move in the data mapped, e2e4 and g1f3 checked).
 - **train_policy.py now asks Windows to stay awake while it runs.**
 
+## 2026-12-28 — Pilot work: run 1b, the convolutional policy head (run 1's settings)
+
+- **Pilot work:** the same data, split, filter (30 s, training only), seed,
+  optimiser and stopping rule as run 1. Only the head differs. Validation
+  data only; the test month not read. The stay-awake request was set and
+  there was no standby. GPU at most 77 °C (the linear head ran at 69 °C).
+  About 287 s an epoch, 57.7 min in all. Never near the alarm.
+
+| Model | Kept epoch | Train loss | Val loss | Val − train | Val top-1 / 3 / 5 | Top-1 per band |
+|---|---|---|---|---|---|---|
+| run 1, fc head, 9,000,776 weights | 5 | 1.5849 | 1.7037 | +0.1188 | 46.73 / 74.76 / 85.04% | 46.1 / 46.9 / 47.2 / 47.0 / 46.5 |
+| run 1b, conv head, 500,169 weights | 11 | 1.5866 | 1.6202 | +0.0336 | 48.59 / 76.71 / 86.57% | 47.7 / 48.8 / 48.8 / 49.0 / 48.6 |
+
+| Epoch | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| run 1b val loss | 1.7829 | 1.7106 | 1.6803 | 1.6614 | 1.6525 | 1.6431 | 1.6377 | 1.6350 | 1.6256 | 1.6250 | 1.6202 | 1.6204 |
+| run 1b val top-1 | 44.9 | 46.6 | 47.2 | 47.7 | 47.9 | 48.1 | 48.2 | 48.3 | 48.5 | 48.6 | 48.6 | 48.6 |
+| run 1b train loss | 1.9367 | 1.7338 | 1.6837 | 1.6562 | 1.6380 | 1.6245 | 1.6140 | 1.6055 | 1.5982 | 1.5920 | 1.5866 | 1.5819 |
+| run 1b GPU max °C | 75 | 77 | 76 | 76 | 76 | 68 | 76 | 76 | 77 | 77 | 77 | 77 |
+
+- **The conv head is better on every measure with 1/18 of the weights:**
+  - validation loss 1.6202 against 1.7037;
+  - top-1 +1.9 points (48.59% against 46.73%), top-3 +1.9, top-5 +1.5;
+  - every band +1.6 to +2.0 points top-1.
+- **Overfitting is gone on this data:** at the kept epoch, validation loss
+  is 0.034 above training loss, against 0.119 for the linear head (whose
+  validation loss rose after epoch 5).
+- **It ran all 12 epochs** (the cap). The best was epoch 11, and epoch 12
+  was within 0.0002. It had about levelled off, but a cap isn't the
+  stopping rule; noted.
+- **Cross-band check (validation data, the kept epoch):**
+
+| X \\ Y | 1100 | 1300 | 1500 | 1700 | 1900 |
+|---|---|---|---|---|---|
+| 1100 | **47.70** | 48.68 | 48.43 | 47.88 | 47.08 |
+| 1300 | 47.51 | **48.83** | 48.85 | 48.59 | 47.97 |
+| 1500 | 47.17 | 48.64 | **48.81** | 48.90 | 48.46 |
+| 1700 | 46.73 | 48.22 | 48.61 | **48.96** | 48.62 |
+| 1900 | 46.24 | 47.76 | 48.36 | 48.76 | **48.60** |
+| true ratings | 47.73 | 48.83 | 48.79 | 48.96 | 48.64 |
+| zeroed (= 1500) | 47.17 | 48.64 | 48.81 | 48.90 | 48.46 |
+| shuffled, any band | 47.08 | 48.32 | 48.54 | 48.62 | 48.07 |
+
+  - 3 of 5 columns peak on the diagonal. The other two (1500 and 1900)
+    peak at the band next to it, by 0.02-0.09 points: ties at this sample
+    size.
+  - The spread is about as small as run 1's: 1.5 points at most (band 1100
+    given 1900). Shuffled ratings cost 0.25-0.65 points. **The model still
+    uses the rating only weakly.** Proposals go to the owner before the
+    full runs.
+
