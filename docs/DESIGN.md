@@ -4313,15 +4313,16 @@ work cited for the effect.
   also partition).
 - **One rating-conditioned model per run** (three runs: the matrix
   below). Rating is an input; there are no per-band models.
-- **Cross-band table:** the model is given rating X (both players set to
-  band X's centre) and tested on band Y's positions. The roadmap's "train
-  on X, test on Y" literally means models trained on one band only. With a
-  conditioned model the table answers a different, closer question: what
-  the model predicts *when told* the players are X. **My view:** this
-  meets the done-when item if it is worded "conditioned on X". It isn't
-  Maia's per-band table. If the owner wants that too: five no-clock
-  per-band models, each on its own band's data, cost the same GPU time as
-  one conditioned run.
+- **Cross-band table (the owner's decision):** **"rating-conditioned on
+  X, tested on band Y"**. Each run's one model is given rating X (both
+  players set to band X's centre) and tested on band Y's positions. This
+  is the main study's table, worded this way in DESIGN, LOG and the
+  technical note. It is not Maia's per-band table.
+- **Optional extra, after the full data run, the owner's OK first:** five
+  per-band no-clock models, each trained on its own band only (about one
+  run's GPU time in all). They give the literal "trained on X, tested on
+  Y" table and check Maia-2's finding that one conditioned model beats
+  per-band models, on the same test positions.
 - **Players appear in both months.** The split is by month and game: no
   game is in both, and the extractor keeps each game's Lichess id to check
   that. The same people play in both months, so the test measures new
@@ -4625,6 +4626,16 @@ Four to six pages for a professor:
 
 Drafted in docs/ (Markdown, figures from the CSVs). The owner arranges the
 review.
+
+**Limitations the note must state:**
+- **First days of the month:** the Lichess files are in time order, and
+  a partial download stops when the quotas fill. So the training data
+  comes from the first days of 2026-10 and the test data from the first
+  days of 2026-11, not from whole months.
+- Players appear in both months.
+- Ratings are Lichess Glicko-2, in 100-point bands.
+- Blitz and rapid only.
+- Blunder labels come from Ply's evaluation, not Stockfish's.
 
 ## Predictions (before any data)
 
