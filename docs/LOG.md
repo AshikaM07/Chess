@@ -7764,3 +7764,54 @@ is using.
   its input is always closed before waiting.
 - Nothing downloaded; the pilot sample waits for the owner.
 
+## 2026-12-28 — Phase 5 pilot and test samples downloaded, extracted, checked
+
+- **Runs (the owner's OK):** `fetch.py sample 2026-10 --out pilot-2026-10
+  --slices 100 --frames-per-slice 2 --seed 1 --quota-positions 2000000`,
+  then `sample 2026-11 --out test-2026-11 --slices 25 --frames-per-slice 2
+  --seed 1 --quota-games 10000`. IPv4, Idle priority, plugged in
+  throughout. Both exit 0 (every quota filled), about 18:25-19:25 IST.
+  Speed about 0.29 MB/s, below the 0.43-2.0 MB/s spot checks.
+- **Read:**
+  - Pilot: 78 of 100 slices, 156 frames, 2,239,149 games read. Every band
+    2,000,003-2,000,050 positions (31,985-40,117 games).
+  - Test: 19 of 25 slices, 38 frames, 537,111 games read. 10,000 games in
+    every band (499,983-627,171 positions).
+- **Failures:** none. No frame failed (size and sha256 all match
+  sample.json; no incomplete run; no error in the logs).
+- **Checks before deleting anything:**
+  - record counts on disk equal state.txt in all 10 band folders;
+  - sample.json has every frame's offset, size and sha256;
+  - **leakage: 0 game ids shared** (176,731 pilot games, 49,400 test
+    games).
+- **Pass rates:** the quota runs stop counting a band once it's full, so
+  games kept / games read understates the bands that filled first. The
+  same frames were read again with no quota (CPU only, into a temporary
+  folder, since deleted):
+
+| Band | Pilot 2026-10 (2,256,614 games) | Test 2026-11 (552,366) | Probe, 1 Oct first hours | Positions a game (pilot) |
+|---|---|---|---|---|
+| 1100 | 1.79% | 1.87% | 1.75% | 49.8 |
+| 1300 | 2.89% | 2.91% | 2.77% | 53.5 |
+| 1500 | 3.86% | 3.83% | 3.87% | 56.3 |
+| 1700 | 4.01% | 3.90% | 4.04% | 59.5 |
+| 1900 | 3.03% | 2.90% | 3.13% | 62.8 |
+
+  The month-wide rates are within 0.15 points of the probe's.
+- **Coverage (each frame's first game, UTC):**
+  - Pilot: all 31 days (2-8 frames a day) and all 24 hours (1-15 frames
+    an hour, more in the afternoon and evening, as play is).
+  - Test: 19 days and 14 of the 24 hours (no frames at 00-01, 03-05, 08,
+    13-14 or 22-23). That is 38 frames only; stated as a limitation of
+    the test set.
+- **Downloaded:** 0.912 GB of frames (733.3 MB + 179.2 MB). Plus the
+  dropped bytes before each run's first marker: 198.6 MB + 42.9 MB (about
+  half a frame a slice, as predicted). Plus curl's over-read when stopped,
+  not measured (up to its buffers per slice). **About 1.15 GB in all,**
+  against 1.17 GB expected.
+- **Cleanup (the owner's rule):** the 194 frame files were deleted, freeing
+  **0.91 GB**. Kept: sample.json, the shards (pilot 611 MB, test 173 MB),
+  state.txt, extract.log, and pilot.log / test.log in chess-data/human.
+  The 200 MB probe .part is untouched.
+- Nothing trained; training waits for the owner.
+

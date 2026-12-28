@@ -4620,6 +4620,18 @@ whole month instead of its first bytes:
   needed. With k = 1 (more spread, more waste) the pilot would be about
   1.1 GB. At 0.43-2.0 MB/s over IPv4: pilot 8-37 min, test 2-9 min.
 
+*Done (2026-12-28):*
+- **Pilot:** 78 slices, 156 frames, 2M positions per band.
+- **Test:** 19 slices, 38 frames, 10,000 games per band.
+- **Leakage:** 0 shared ids. No failed frame. About 1.15 GB downloaded.
+- **Pass rates, month-wide:** 1.8 / 2.9 / 3.9 / 4.0 / 3.0% (1100-1900),
+  close to the probe's.
+- **Coverage:** the pilot covers all 31 days and all 24 hours UTC; the
+  test set covers 19 days and 14 hours (38 frames).
+- **Cleanup:** the frames were deleted after the checks (the owner's
+  rule, for the full run too). The samples can be downloaded again from
+  sample.json. LOG.md has the tables.
+
 ## Weeks 5-9: model and training (RTX 4050, 6 GB)
 
 **Inputs (planes from the side to move's view, the board mirrored for
