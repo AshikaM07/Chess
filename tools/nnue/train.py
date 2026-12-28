@@ -59,15 +59,19 @@ GPU_LIMIT_C = 87
 class Net(nn.Module):
     def __init__(self):
         super().__init__()
-        self.ft = nn.EmbeddingBag(export.INPUTS + 1, export.HIDDEN, mode="sum", padding_idx=dataset.PAD)
+        # Row INPUTS is the padding (zero, never trained); with 1 bucket it is
+        # row 768 = dataset.PAD, as before.
+        self.ft = nn.EmbeddingBag(export.INPUTS + 1, export.HIDDEN, mode="sum", padding_idx=export.INPUTS)
         self.ft_bias = nn.Parameter(torch.zeros(export.HIDDEN))
         self.out = nn.Linear(2 * export.HIDDEN, 1)
         with torch.no_grad():
             self.ft.weight.normal_(0.0, 0.05)
-            self.ft.weight[dataset.PAD].zero_()
+            self.ft.weight[export.INPUTS].zero_()
             self.ft_bias.fill_(0.1)
 
     def forward(self, stm, nstm):
+        if export.BUCKETS > 1:  # the cached 768-space indices -> bucketed inputs
+            stm, nstm = bucketize(stm), bucketize(nstm)
         us = self.ft(stm) + self.ft_bias
         them = self.ft(nstm) + self.ft_bias
         return self.out(torch.clamp(torch.cat([us, them], dim=1), 0.0, 1.0)).squeeze(1)
@@ -79,11 +83,26 @@ class Net(nn.Module):
             self.out.weight.clamp_(-W2_LIMIT, W2_LIMIT)
 
     def float_weights(self):
-        """(W1 (768, 256), b1, w2 (512,), b2) as numpy, for export.quantize."""
+        """(W1 (INPUTS, HIDDEN), b1, w2 (2 * HIDDEN,), b2) as numpy, for export.quantize."""
         return (self.ft.weight[:export.INPUTS].detach().cpu().double().numpy(),
                 self.ft_bias.detach().cpu().double().numpy(),
                 self.out.weight[0].detach().cpu().double().numpy(),
                 float(self.out.bias.detach()[0]))
+
+
+_BUCKET_OF = {}
+
+
+def bucketize(feat):
+    """export.bucketize on the GPU: (N, 32) cached indices -> bucketed ones."""
+    f = feat.long()
+    if export.BUCKETS == 1:
+        return torch.where(f == export.PAD, torch.full_like(f, export.INPUTS), f)
+    table = _BUCKET_OF.setdefault(f.device, torch.from_numpy(export.BUCKET_OF).to(f.device))
+    king = (f >= export.OWN_KING) & (f < export.OWN_KING + 64)
+    ksq = torch.where(king, f - export.OWN_KING, torch.zeros_like(f)).amax(dim=1)
+    return torch.where(f == export.PAD, torch.full_like(f, export.INPUTS),
+                       f + table[ksq].unsqueeze(1) * export.FEATURES)
 
 
 def target(score, result, lam):
@@ -226,7 +245,7 @@ def main():
     net_name = f"ply-{export.sha8(data)}.nnue"
     (out / net_name).write_bytes(data)
     commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-    settings = {**vars(a), "net": net_name, "hidden": export.HIDDEN, "qa": export.QA, "qb": export.QB,
+    settings = {**vars(a), "net": net_name, "hidden": export.HIDDEN, "buckets": export.BUCKETS, "qa": export.QA, "qb": export.QB,
                 "export_margins": q.margins, "git_commit": commit, "data": info,
                 "torch": torch.__version__, "gpu": torch.cuda.get_device_name(0),
                 "train_seconds": round(time.time() - t0, 1), "max_gpu_temp_c": gpu.max_temp,

@@ -32,6 +32,7 @@ void expectFresh(const BitBoard &b, const char *where) {
     NNUE::Accumulator fresh;
     NNUE::refresh(*b.net(), b, fresh);
     ASSERT_EQ(b.accumulator().v, fresh.v) << where << ": " << b.toFEN();
+    ASSERT_EQ(b.accumulator().bucket, fresh.bucket) << where << ": " << b.toFEN();
 }
 
 // An experiment build (another hidden size, or no embedded net: CMake's
@@ -39,7 +40,7 @@ void expectFresh(const BitBoard &b, const char *where) {
 #define REQUIRE_NET() \
     if (!NNUE::embedded()) GTEST_SKIP() << "no embedded net in this build"
 #define REQUIRE_SHIPPED_NET() \
-    if (NNUE::kHidden != 256 || !NNUE::embedded()) GTEST_SKIP() << "an experiment build, not the shipped net"
+    if (NNUE::kHidden != 256 || NNUE::kBuckets != 1 || !NNUE::embedded()) GTEST_SKIP() << "an experiment build, not the shipped net"
 
 TEST(NnueSearch, EmbeddedNetLoads) {
     REQUIRE_SHIPPED_NET();

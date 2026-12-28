@@ -4,9 +4,10 @@
 //
 // Net file (written by tools/nnue/export.py; all little-endian):
 //   bytes 0-7    "PLYNNUE1"
-//   6 x uint32   version (1), inputs (768), hidden (256), QA (255), QB (256),
-//                output scale (400)
-//   int16        W1[768][256]   feature-major: row f is feature f's column
+//   6 x uint32   version (1; 2 for a king-bucketed net), inputs (768 x the
+//                bucket count), hidden (256), QA (255), QB (256), output
+//                scale (400)
+//   int16        W1[inputs][256] feature-major: row f is feature f's column
 //                               of the accumulator, at scale QA
 //   int16        b1[256]        at QA
 //   int16        w2[512]        side to move's half first, at QB
@@ -23,7 +24,18 @@ class BitBoard;
 
 namespace NNUE {
 
-constexpr int kInputs = 768;
+// King buckets (experiment 3, DESIGN.md): 1 in every shipped build, 4 only
+// for the experiment (CMake -DPLY_NNUE_BUCKETS=4). With 4, each perspective's
+// 768 features are repeated per bucket of its own king's square.
+#ifndef PLY_NNUE_BUCKETS
+#define PLY_NNUE_BUCKETS 1
+#endif
+constexpr int kBuckets = PLY_NNUE_BUCKETS;
+static_assert(kBuckets == 1 || kBuckets == 4, "1 (no buckets) or 4");
+constexpr int kInputs = 768 * kBuckets;
+// The header's version: 1 for the plain 768 net (unchanged), 2 for the
+// 4-bucket layout below.
+constexpr int kVersion = kBuckets == 1 ? 1 : 2;
 // 256 in every shipped build; 128 and 512 only for the hidden-size
 // experiment (CMake -DPLY_NNUE_HIDDEN=..., DESIGN.md "Experiments").
 #ifndef PLY_NNUE_HIDDEN
@@ -49,23 +61,44 @@ struct Network {
 std::unique_ptr<Network> load(const std::vector<uint8_t> &bytes, std::string &error);
 std::unique_ptr<Network> loadFile(const std::string &path, std::string &error);
 
+// The bucket of `perspective`'s own king on `kingSquare`, the board mirrored
+// for Black as for the features: 0 = rank 1 files a-d, 1 = rank 1 files e-h,
+// 2 = ranks 2-3, 3 = ranks 4-8. Always 0 without buckets.
+inline int kingBucket(Color perspective, int kingSquare) {
+    if constexpr (kBuckets == 1) {
+        (void)perspective, (void)kingSquare;
+        return 0;
+    } else {
+        const int sq = perspective == WHITE ? kingSquare : kingSquare ^ 56;
+        const int rank = sq / 8, file = sq % 8;
+        if (rank == 0) return file < 4 ? 0 : 1;
+        return rank <= 2 ? 2 : 3;
+    }
+}
+
 // Feature index of `piece` on `square` seen from `perspective`: "our"
-// pieces first, the board mirrored (square ^ 56) for Black.
-inline int featureIndex(Color perspective, Piece piece, int square) {
+// pieces first, the board mirrored (square ^ 56) for Black, in the block of
+// that perspective's king bucket.
+inline int featureIndex(Color perspective, Piece piece, int square, int bucket = 0) {
     const int colour = piece / 6, type = piece % 6;
     const int rel = (colour == static_cast<int>(perspective)) ? 0 : 1;
     const int sq = perspective == WHITE ? square : square ^ 56;
-    return (rel * 6 + type) * 64 + sq;
+    return bucket * 768 + (rel * 6 + type) * 64 + sq;
 }
 
 struct Accumulator {
     // [perspective][neuron]: WHITE's, then BLACK's.
     alignas(64) std::array<std::array<int16_t, kHidden>, 2> v;
+    // The king bucket each perspective's half was built for.
+    std::array<int8_t, 2> bucket{0, 0};
 };
 
 // From scratch: b1 plus every active feature's row, both perspectives.
 void refresh(const Network &net, const BitBoard &board, Accumulator &acc);
-// Incremental: one piece added to / removed from `square`, both perspectives.
+// One perspective from scratch (a king moved into another bucket).
+void refreshPerspective(const Network &net, const BitBoard &board, Accumulator &acc, Color perspective);
+// Incremental: one piece added to / removed from `square`, both perspectives,
+// each in the bucket its half was built for.
 void addPiece(const Network &net, Accumulator &acc, Piece piece, int square);
 void removePiece(const Network &net, Accumulator &acc, Piece piece, int square);
 // Both at once: `piece` from `from` to `to` (one pass over the accumulator).

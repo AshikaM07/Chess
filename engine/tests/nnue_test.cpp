@@ -113,6 +113,10 @@ TEST(Nnue, IncrementalEqualsRefresh) {
                 if (before[s] != NO_PIECE) NNUE::removePiece(*net, acc, before[s], s);
                 if (after != NO_PIECE) NNUE::addPiece(*net, acc, after, s);
             }
+            // With king buckets, a king in another bucket rebuilds its half
+            // (as BitBoard::makeMove does).
+            for (Color c : {WHITE, BLACK})
+                if (NNUE::kingBucket(c, b.kingSquare(c)) != acc.bucket[c]) NNUE::refreshPerspective(*net, b, acc, c);
             NNUE::Accumulator fresh;
             NNUE::refresh(*net, b, fresh);
             ASSERT_EQ(acc.v, fresh.v) << b.toFEN();
@@ -162,7 +166,7 @@ std::vector<uint8_t> serialize(const NNUE::Network &net) {
     std::memcpy(out.data(), "PLYNNUE1", 8);
     auto put32 = [&out](uint32_t v) { for (int i = 0; i < 4; i++) out.push_back(static_cast<uint8_t>(v >> (8 * i))); };
     auto put16 = [&out](int16_t v) { out.push_back(static_cast<uint8_t>(v)); out.push_back(static_cast<uint8_t>(static_cast<uint16_t>(v) >> 8)); };
-    for (int v : {1, NNUE::kInputs, NNUE::kHidden, NNUE::QA, NNUE::QB, NNUE::kScale}) put32(static_cast<uint32_t>(v));
+    for (int v : {NNUE::kVersion, NNUE::kInputs, NNUE::kHidden, NNUE::QA, NNUE::QB, NNUE::kScale}) put32(static_cast<uint32_t>(v));
     for (int16_t v : net.w1) put16(v);
     for (int16_t v : net.b1) put16(v);
     for (int16_t v : net.w2) put16(v);
@@ -204,6 +208,88 @@ TEST(Nnue, FeatureIndexMirrorsForBlack) {
     EXPECT_EQ(NNUE::featureIndex(BLACK, WHITE_PAWN, 12), 6 * 64 + 52);
     EXPECT_EQ(NNUE::featureIndex(BLACK, BLACK_KING, 60), 5 * 64 + 4);
     EXPECT_EQ(NNUE::featureIndex(WHITE, BLACK_KING, 60), 11 * 64 + 60);
+}
+
+// King buckets (experiment 3, DESIGN.md). The mapping and the feature
+// offsets are checked in every build; with 1 bucket everything is bucket 0
+// and the net file is version 1, as before.
+TEST(Nnue, KingBuckets) {
+    if constexpr (NNUE::kBuckets == 1) {
+        for (int sq = 0; sq < 64; sq++) {
+            EXPECT_EQ(NNUE::kingBucket(WHITE, sq), 0);
+            EXPECT_EQ(NNUE::kingBucket(BLACK, sq), 0);
+        }
+        EXPECT_EQ(NNUE::kVersion, 1);
+        EXPECT_EQ(NNUE::kInputs, 768);
+    } else {
+        // White: a1-d1 = 0, e1-h1 = 1, ranks 2-3 = 2, ranks 4-8 = 3.
+        EXPECT_EQ(NNUE::kingBucket(WHITE, 0), 0);   // a1
+        EXPECT_EQ(NNUE::kingBucket(WHITE, 2), 0);   // c1
+        EXPECT_EQ(NNUE::kingBucket(WHITE, 3), 0);   // d1
+        EXPECT_EQ(NNUE::kingBucket(WHITE, 4), 1);   // e1
+        EXPECT_EQ(NNUE::kingBucket(WHITE, 6), 1);   // g1
+        EXPECT_EQ(NNUE::kingBucket(WHITE, 12), 2);  // e2
+        EXPECT_EQ(NNUE::kingBucket(WHITE, 23), 2);  // h3
+        EXPECT_EQ(NNUE::kingBucket(WHITE, 24), 3);  // a4
+        EXPECT_EQ(NNUE::kingBucket(WHITE, 60), 3);  // e8
+        // Black, mirrored: e8 is its "e1", d7 its "d2".
+        EXPECT_EQ(NNUE::kingBucket(BLACK, 60), 1);  // e8
+        EXPECT_EQ(NNUE::kingBucket(BLACK, 58), 0);  // c8
+        EXPECT_EQ(NNUE::kingBucket(BLACK, 51), 2);  // d7
+        EXPECT_EQ(NNUE::kingBucket(BLACK, 4), 3);   // e1
+        EXPECT_EQ(NNUE::kVersion, 2);
+        EXPECT_EQ(NNUE::kInputs, 4 * 768);
+        for (int b = 0; b < 4; b++)
+            EXPECT_EQ(NNUE::featureIndex(BLACK, WHITE_PAWN, 12, b), b * 768 + 6 * 64 + 52);
+    }
+}
+
+// Make and unmake against a refresh from scratch, on a random net, from
+// positions where kings castle both ways and walk across the buckets: the
+// halves and the buckets they were built for must equal the refresh's.
+TEST(Nnue, BoardStackEqualsRefreshWithKingMoves) {
+    const auto net = randomNet(21);
+    const char *starts[] = {
+        "r3k2r/pppq1ppp/2npbn2/2b1p3/2B1P3/2NPBN2/PPPQ1PPP/R3K2R w KQkq - 0 1",
+        "r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1",
+        "4k3/pp4pp/8/8/8/8/PP4PP/4K3 w - - 0 1",
+        "8/2k5/8/3p4/3P4/8/5K2/8 w - - 0 1",
+    };
+    Rng r{77};
+    int castles = 0, bucketChanges = 0;
+    for (const char *fen : starts) {
+        for (int game = 0; game < 10; game++) {
+            BitBoard b;
+            ASSERT_TRUE(b.setFromFEN(fen));
+            b.attachNet(net.get());
+            int made = 0;
+            for (int ply = 0; ply < 120; ply++) {
+                const std::vector<Move> legal = b.generateLegalMoves();
+                if (legal.empty()) break;
+                const Move m = legal[r.next() % legal.size()];
+                const Color side = b.sideToMove();
+                const int before = b.accumulator().bucket[side];
+                castles += m.flag() == KING_CASTLE || m.flag() == QUEEN_CASTLE;
+                b.makeMove(m);
+                made++;
+                bucketChanges += b.accumulator().bucket[side] != before;
+                NNUE::Accumulator fresh;
+                NNUE::refresh(*net, b, fresh);
+                ASSERT_EQ(b.accumulator().v, fresh.v) << "after " << moveToUCI(m) << ": " << b.toFEN();
+                ASSERT_EQ(b.accumulator().bucket, fresh.bucket) << b.toFEN();
+            }
+            for (; made > 0; made--) {
+                b.unmakeMove();
+                NNUE::Accumulator fresh;
+                NNUE::refresh(*net, b, fresh);
+                ASSERT_EQ(b.accumulator().v, fresh.v) << "after unmake: " << b.toFEN();
+                ASSERT_EQ(b.accumulator().bucket, fresh.bucket) << b.toFEN();
+            }
+        }
+    }
+    EXPECT_GT(castles, 0);
+    if constexpr (NNUE::kBuckets > 1) EXPECT_GT(bucketChanges, 20);
+    else EXPECT_EQ(bucketChanges, 0);
 }
 
 }  // namespace

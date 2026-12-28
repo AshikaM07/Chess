@@ -669,6 +669,14 @@ void BitBoard::makeMove(const Move &m) {
         movePiece(makePiece(side, ROOK), rookFrom, rookTo);
     }
 
+    // King buckets (experiment 3): a king moving into another bucket
+    // rebuilds its own side's half of the accumulator from the board; the
+    // other half was updated incrementally like any piece.
+    if constexpr (NNUE::kBuckets > 1) {
+        if (net_ && pt == KING && NNUE::kingBucket(side, m.to()) != accStack_.back().bucket[side])
+            NNUE::refreshPerspective(*net_, *this, accStack_.back(), side);
+    }
+
     if (pt == KING) {
         castlingRights_ &= (side == WHITE) ? ~(WK_CASTLE | WQ_CASTLE) : ~(BK_CASTLE | BQ_CASTLE);
     }

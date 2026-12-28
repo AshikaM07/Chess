@@ -32,7 +32,7 @@ needs_build = pytest.mark.skipif(DATAGEN is None or NNUE_EVAL is None, reason="e
 
 def random_float_net(seed, scale=1.98):
     r = np.random.default_rng(seed)
-    return (r.uniform(-scale, scale, (768, export.HIDDEN)), r.uniform(-0.5, 1.5, export.HIDDEN),
+    return (r.uniform(-scale, scale, (export.INPUTS, export.HIDDEN)), r.uniform(-0.5, 1.5, export.HIDDEN),
             r.uniform(-scale, scale, 2 * export.HIDDEN), r.uniform(-1, 1))
 
 
@@ -69,7 +69,9 @@ def test_cpp_equals_reference_exactly(tmp_path, shard, seed):
 def test_file_round_trip():
     q = export.quantize(*random_float_net(3))
     data = export.to_bytes(q)
-    assert len(data) == export.FILE_BYTES == {128: 197_412, 256: 394_788, 512: 789_540}.get(export.HIDDEN, len(data))
+    sizes = {(128, 1): 197_412, (256, 1): 394_788, (512, 1): 789_540, (256, 4): 1_574_436}
+    assert len(data) == export.FILE_BYTES == sizes.get((export.HIDDEN, export.BUCKETS), len(data))
+    assert data[8:12] == (1 if export.BUCKETS == 1 else 2).to_bytes(4, "little")  # the version
     back = export.read(data)
     assert np.array_equal(back.w1, q.w1) and np.array_equal(back.b1, q.b1)
     assert np.array_equal(back.w2, q.w2) and back.b2 == q.b2
@@ -252,3 +254,26 @@ def test_game_ids_find_every_game(tmp_path):
     # Removing positions (duplicates) never splits a game.
     keep = np.sort(np.random.default_rng(1).choice(len(recs), len(recs) // 2, replace=False))
     assert dataset.game_ids(recs[keep]).max() + 1 <= 12
+
+
+def test_bucketize():
+    """The cached 768-space indices -> this pipeline's inputs. With 1 bucket
+    only the padding changes (768 = INPUTS, the same row). With 4, each row
+    moves into its own king's bucket (engine/src/nnue.h, kingBucket)."""
+    assert export.PAD == dataset.PAD
+    king = export.OWN_KING
+    # Rows: own king on e1 (bucket 1), c1 (0), e2 (2), e5 (3); a pawn on a2
+    # (feature 8) and their king on e8 (11 * 64 + 60) in each, then padding.
+    rows = np.full((4, 32), dataset.PAD, np.int16)
+    for i, ksq in enumerate([4, 2, 12, 36]):
+        rows[i, :3] = [8, king + ksq, 11 * 64 + 60]
+    got = export.bucketize(rows)
+    assert (got[:, 3:] == export.INPUTS).all()
+    if export.BUCKETS == 1:
+        assert (got[:, :3] == rows[:, :3]).all()
+    else:
+        for i, bucket in enumerate([1, 0, 2, 3]):
+            assert list(got[i, :3]) == [b + bucket * 768 for b in rows[i, :3]]
+    # The table is kingBucket's: rank 1 a-d, rank 1 e-h, ranks 2-3, 4-8.
+    assert list(export.BUCKET_OF[:8]) == [0, 0, 0, 0, 1, 1, 1, 1]
+    assert set(export.BUCKET_OF[8:24]) == {2} and set(export.BUCKET_OF[24:]) == {3}

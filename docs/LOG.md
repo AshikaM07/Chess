@@ -7446,3 +7446,25 @@ slowdown: median 815 ms (budget 2,000). **Budgets re-set by the rule**
 (measured + 5%): ply.wasm 678,607 → 679,695 bytes (+1,088: the old one
 was set from 646,292 bytes, before 1,037 bytes of later code); Play's
 total transfer 621.4 → 619.6 KB, Analysis's 613.8 → 612.0 KB.
+
+## 2026-12-28 — Experiment 3 code: king buckets (no training)
+
+Built as planned (DESIGN.md, "Experiment 3 in detail", as built): a
+4-bucket engine behind CMake's PLY_NNUE_BUCKETS, and the same option for
+the Python pipeline. The shipped build is unchanged: bench 232118, the net
+file format and ply-432d1a6d as they were.
+
+- Local: the default build's unit tests 142/142. The 4-bucket build (no
+  embedded net, chess-data/nnue/builds/b4) 137 passed, 5 skipped (the
+  shipped-net tests). pytest 56 passed at 1 and at 4 buckets.
+- The 4-bucket C++ evaluator equals the Python reference exactly on real
+  datagen positions (random nets). Make/unmake equals a refresh across
+  king-bucket changes and castling both ways.
+- **One test failed first, in the 4-bucket build:**
+  Nnue.IncrementalEqualsRefresh applies raw piece changes with no bucket
+  refresh, so its accumulator went stale when a king changed bucket. The
+  test now rebuilds a half on a bucket change, as BitBoard::makeMove does.
+  The engine code was right.
+
+**Next:** the two training runs (λ 0.5 and 0.25, nnue1 only), after the
+owner's OK.

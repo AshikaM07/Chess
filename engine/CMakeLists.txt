@@ -58,14 +58,18 @@ target_link_libraries(engine_core PUBLIC Threads::Threads)
 # and 512 only for the hidden-size experiment, with PLY_NET set to a net of
 # that size, or empty for a build with no embedded net (the tools that load
 # a net from a file, before there is one to embed).
+#
+# PLY_NNUE_BUCKETS: king buckets, 1 in every shipped build; 4 only for
+# experiment 3 (DESIGN.md), with PLY_NET a 4-bucket net or empty.
 set(PLY_NNUE_HIDDEN 256 CACHE STRING "NNUE hidden layer size (256; 128 or 512 for experiments)")
-target_compile_definitions(engine_core PUBLIC PLY_NNUE_HIDDEN=${PLY_NNUE_HIDDEN})
-math(EXPR PLY_NET_EXPECTED "8 + 6 * 4 + (768 * ${PLY_NNUE_HIDDEN} + 3 * ${PLY_NNUE_HIDDEN}) * 2 + 4")  # NNUE::kFileBytes
+set(PLY_NNUE_BUCKETS 1 CACHE STRING "NNUE king buckets (1; 4 for experiment 3)")
+target_compile_definitions(engine_core PUBLIC PLY_NNUE_HIDDEN=${PLY_NNUE_HIDDEN} PLY_NNUE_BUCKETS=${PLY_NNUE_BUCKETS})
+math(EXPR PLY_NET_EXPECTED "8 + 6 * 4 + (768 * ${PLY_NNUE_BUCKETS} * ${PLY_NNUE_HIDDEN} + 3 * ${PLY_NNUE_HIDDEN}) * 2 + 4")  # NNUE::kFileBytes
 set(PLY_NET "${CMAKE_CURRENT_SOURCE_DIR}/nets/ply-432d1a6d.nnue" CACHE FILEPATH "The embedded NNUE net (empty: none)")
 if(PLY_NET)
 file(SIZE "${PLY_NET}" PLY_NET_SIZE)
 if(NOT PLY_NET_SIZE EQUAL PLY_NET_EXPECTED)
-    message(FATAL_ERROR "${PLY_NET} is ${PLY_NET_SIZE} bytes, not a 768x${PLY_NNUE_HIDDEN} Ply net (${PLY_NET_EXPECTED}); set PLY_NET to one, or to \"\" for no embedded net")
+    message(FATAL_ERROR "${PLY_NET} is ${PLY_NET_SIZE} bytes, not a ${PLY_NNUE_BUCKETS}-bucket 768x${PLY_NNUE_HIDDEN} Ply net (${PLY_NET_EXPECTED}); set PLY_NET to one, or to \"\" for no embedded net")
 endif()
 file(READ "${PLY_NET}" PLY_NET_HEX HEX)
 string(REGEX REPLACE "([0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f])" "\\1\n" PLY_NET_HEX "${PLY_NET_HEX}")

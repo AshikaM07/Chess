@@ -4102,6 +4102,39 @@ check; the second data run; the website's budgets.
   first. The website (a ply.wasm of about 1.8 MB) waits for the owner's
   decision on its budgets.
 
+*As built (2026-12-28, code only, no training):*
+- **Engine:** CMake `-DPLY_NNUE_BUCKETS=4` (default 1). `NNUE::kingBucket`
+  maps the perspective's own king, mirrored for Black, to 0-3;
+  `featureIndex` adds bucket × 768. The accumulator remembers the bucket
+  each half was built for, and the incremental updates use it. In
+  `makeMove`, a king that lands in another bucket rebuilds its own side's
+  half (`refreshPerspective`, over the bitboards); unmake pops the stack as
+  before. The net file's header says version 2 and 3,072 inputs, so a
+  4-bucket engine refuses a plain net and the reverse. With 1 bucket the
+  code compiles to what it was: the same file format (version 1), bench
+  232118.
+- **Python:** `PLY_NNUE_BUCKETS` for the whole pipeline, like
+  `PLY_NNUE_HIDDEN`. The cached features stay in the 768 space;
+  `export.bucketize` (numpy) and `train.bucketize` (torch, on the GPU) move
+  each row into its own king's block, found from the row's own-king
+  feature. The reference evaluator, the export and the training model use
+  it; settings.json records the bucket count.
+- **Tests:**
+  - C++: the bucket map; feature offsets; make/unmake = refresh on a
+    random net from positions where kings castle both ways and walk across
+    the buckets (halves and buckets); the older incremental test now
+    rebuilds a half on a bucket change, as the board does.
+  - Python: bucketize on hand-made rows; torch = numpy; the file size and
+    version.
+  - The 4-bucket C++ (nnue_eval) equals the Python reference exactly on
+    real datagen positions, for random nets.
+  - Local: the default build 142/142; the 4-bucket build 137 passed, 5
+    skipped (the shipped-net tests); pytest 56 passed at both.
+  - CI: a 4-bucket build (Release) runs the NNUE unit tests and the Python
+    pipeline against its tools.
+- **Not done yet:** the training runs (owner's OK), the speed check (it
+  needs a trained net).
+
 ## Predictions
 
 | What | Prediction |

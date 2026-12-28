@@ -54,6 +54,17 @@ jobs:
           pip install -r tools/nnue/requirements.txt
           python -m pytest tools/nnue -q
 
+      # Experiment 3 (DESIGN.md): a 4-bucket engine with no embedded net.
+      # Its unit tests (make/unmake = refresh across king buckets, SIMD =
+      # scalar) and the Python pipeline at 4 buckets against its tools.
+      - name: King buckets (4), no embedded net
+        if: matrix.build_type == 'Release'
+        run: |
+          cmake -S . -B build-b4 -DCMAKE_BUILD_TYPE=Release -DPLY_NNUE_BUCKETS=4 -DPLY_NET=
+          cmake --build build-b4 --parallel --target unit_tests datagen nnue_eval
+          ./build-b4/engine/unit_tests --gtest_filter='Nnue.*'
+          PLY_NNUE_BUCKETS=4 PLY_BUILD_DIR=build-b4/engine python -m pytest tools/nnue -q
+
   # NEON (DESIGN.md, "Four inference paths"): the phones' path, on GitHub's
   # arm64 runner. Everything the x86 job runs, plus the SIMD check.
   arm64-neon:

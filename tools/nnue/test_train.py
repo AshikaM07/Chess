@@ -26,9 +26,10 @@ def test_padding_adds_nothing():
     m = Net()
     stm, nstm = random_features(50, 1)
     with torch.no_grad():
-        acc = m.ft(torch.from_numpy(stm).int()) + m.ft_bias
+        inputs = export.bucketize(stm)
+        acc = m.ft(torch.from_numpy(inputs)) + m.ft_bias
         w = m.ft.weight
-        manual = torch.stack([w[[f for f in row if f != dataset.PAD]].sum(0) for row in stm.tolist()]) + m.ft_bias
+        manual = torch.stack([w[[f for f in row if f != export.INPUTS]].sum(0) for row in inputs.tolist()]) + m.ft_bias
     assert torch.allclose(acc, manual, atol=1e-5)
 
 
@@ -36,8 +37,8 @@ def dequantized_cp(q, stm, nstm):
     """The float forward pass with the quantized weights scaled back."""
     w1 = np.vstack([q.w1 / export.QA, np.zeros((1, export.HIDDEN))])
     b1, w2 = q.b1 / export.QA, q.w2 / export.QB
-    us = np.clip(b1 + w1[stm.astype(int)].sum(1), 0, 1)
-    them = np.clip(b1 + w1[nstm.astype(int)].sum(1), 0, 1)
+    us = np.clip(b1 + w1[export.bucketize(stm)].sum(1), 0, 1)
+    them = np.clip(b1 + w1[export.bucketize(nstm)].sum(1), 0, 1)
     return (us @ w2[:export.HIDDEN] + them @ w2[export.HIDDEN:] + q.b2 / (export.QA * export.QB)) * export.SCALE
 
 
@@ -46,7 +47,7 @@ def test_float_model_matches_the_quantized_reference():
     m = Net()
     with torch.no_grad():
         m.ft.weight.uniform_(-0.3, 0.3)
-        m.ft.weight[dataset.PAD].zero_()
+        m.ft.weight[export.INPUTS].zero_()
         m.ft_bias.uniform_(-0.2, 0.8)
         m.out.weight.uniform_(-1.5, 1.5)
     stm, nstm = random_features(2000, 2)
@@ -81,3 +82,14 @@ def test_clamp_keeps_each_weight_inside_int16():
     # Each weight fits, but these sums don't: the export refuses the net.
     with pytest.raises(ValueError, match="accumulator"):
         export.quantize(*m.float_weights())
+
+
+def test_gpu_bucketize_equals_numpy():
+    """train.bucketize (torch) = export.bucketize (numpy), with kings in
+    every square and padding."""
+    from train import bucketize
+    stm, _ = random_features(500, 3)
+    r = np.random.default_rng(4)
+    stm[:, 0] = export.OWN_KING + r.integers(0, 64, len(stm))  # one own king a row
+    stm[:, 1:][stm[:, 1:] // 64 == 5] = 0  # no second one
+    assert np.array_equal(bucketize(torch.from_numpy(stm)).numpy(), export.bucketize(stm))
