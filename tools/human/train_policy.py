@@ -36,6 +36,20 @@ CHESS_DATA = Path(os.environ.get("PLY_DATA", ROOT.parent / "chess-data"))
 ALARM_TOP1 = 0.65
 
 
+def keep_awake(on: bool) -> bool:
+    """Asks Windows not to sleep while this process runs (SetThreadExecutionState
+    with ES_CONTINUOUS | ES_SYSTEM_REQUIRED); on=False clears the request.
+    No system setting changes, and the request ends with the process anyway.
+    Run 1 lost 24 min to Modern Standby without it (LOG.md). A lid close or
+    the power button still puts the laptop to sleep. Not Windows: no-op."""
+    if os.name != "nt":
+        return False
+    import ctypes
+    ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+    flags = ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if on else 0)
+    return ctypes.windll.kernel32.SetThreadExecutionState(flags) != 0
+
+
 def wait_for_power(say=print):
     paused = False
     while True:
@@ -94,6 +108,7 @@ def main():
     ap.add_argument("--clock", action="store_true", help="feed the four clock inputs")
     ap.add_argument("--blocks", type=int, default=6)
     ap.add_argument("--filters", type=int, default=64)
+    ap.add_argument("--head", choices=("fc", "conv"), default="fc")
     ap.add_argument("--epochs", type=int, default=12)
     ap.add_argument("--patience", type=int, default=2)
     ap.add_argument("--batch", type=int, default=1024)
@@ -142,8 +157,8 @@ def main():
     say(f"data: {len(data):,} positions; train {len(tr_idx):,}, validation {len(va_idx):,} "
         f"({time.time() - t0:.0f} s)")
 
-    model = policy.Net(a.blocks, a.filters).to(dev)
-    say(f"model {a.blocks}x{a.filters}: {sum(p.numel() for p in model.parameters()):,} weights")
+    model = policy.Net(a.blocks, a.filters, a.head).to(dev)
+    say(f"model {a.blocks}x{a.filters}, {a.head} head: {sum(p.numel() for p in model.parameters()):,} weights")
     opt = torch.optim.Adam(model.parameters(), lr=a.lr)
     gpu = None
     if not a.cpu:
@@ -152,6 +167,8 @@ def main():
         gpu.start()
     gen = torch.Generator(device=dev).manual_seed(a.seed)
     best, bad, code = None, 0, 0
+    if not a.cpu:
+        say(f"stay-awake request {'set' if keep_awake(True) else 'NOT set'} (while training runs)")
     try:
         for epoch in range(1, a.epochs + 1):
             te = time.time()
@@ -208,6 +225,8 @@ def main():
     finally:
         if gpu:
             gpu.stop.set()
+        if not a.cpu:
+            keep_awake(False)
     (out / "result.json").write_text(json.dumps({"best_epoch": best[0] if best else None,
                                                  "best_val_loss": best[1] if best else None, "exit": code,
                                                  "minutes": round((time.time() - t0) / 60, 1)}, indent=1))

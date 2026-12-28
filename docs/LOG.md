@@ -7859,3 +7859,35 @@ is using.
   result.json).
 - Nothing else trained; the next step waits for the owner.
 
+## 2026-12-28 — Pilot work: cross-band check of run 1 (validation data only)
+
+- **Pilot work** on run 1's kept epoch (5). Validation positions only; the
+  test month is not read.
+- **Top-1 (%), given rating band X (rows), scored on band Y (columns):**
+
+| X \ Y | 1100 | 1300 | 1500 | 1700 | 1900 |
+|---|---|---|---|---|---|
+| 1100 | **46.05** | 46.81 | 46.66 | 45.86 | 45.06 |
+| 1300 | 46.02 | **46.90** | 47.07 | 46.49 | 45.76 |
+| 1500 | 45.84 | 46.84 | **47.18** | 46.82 | 46.28 |
+| 1700 | 45.51 | 46.67 | 47.00 | **46.97** | 46.53 |
+| 1900 | 45.13 | 46.33 | 46.77 | 46.95 | **46.57** |
+| true ratings | 46.06 | 46.88 | 47.18 | 46.98 | 46.55 |
+| zeroed (= 1500) | 45.84 | 46.84 | 47.18 | 46.82 | 46.28 |
+| shuffled, any band | 45.69 | 46.65 | 46.91 | 46.60 | 46.00 |
+
+- **Every column peaks on the diagonal (5/5),** and accuracy falls as the
+  given band moves away. 1100 is tied with 1300 to 0.03 points.
+- **But the effect is small:** at most 1.5 points (band 1900 told 1100), and
+  shuffled ratings cost only 0.2-0.6 points. The model uses the rating,
+  weakly. Not flat, so the planned conv-head rerun goes ahead. Ways to
+  strengthen the rating signal are proposed to the owner before the full
+  runs.
+- **A first mistake, fixed before reporting:** the shuffle control at
+  first shuffled ratings within each band (where they differ by ±50 only)
+  and showed nothing. It now draws from every band.
+- **Conv policy head built:** 500,169 weights against 9,000,776 (DESIGN.md).
+  Tests 19/19 in tools/human (the map: one entry per possible move, every
+  legal move in the data mapped, e2e4 and g1f3 checked).
+- **train_policy.py now asks Windows to stay awake while it runs.**
+

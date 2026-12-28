@@ -87,3 +87,20 @@ def test_one_epoch_end_to_end(prepared, monkeypatch):
     again = subprocess.run([sys.executable, str(script), "--data", "syn", "--name", "t", "--cpu"], env=env,
                            capture_output=True, text=True)
     assert again.returncode != 0
+
+
+def test_conv_head_map(prepared):
+    _, d = prepared
+    m = policy.conv_policy_map()
+    dummy = policy.MOVE_PLANES * 64
+    real = m[m != dummy]
+    assert len(real) == len(torch.unique(real)) == 1792 + 72  # one plane entry per possible move
+    assert int(m[d.legal.long()].max()) < dummy  # every legal move in the data has its own entry
+    assert int(m[12 * 64 + 28]) == 0 * 7 * 64 + 1 * 64 + 12  # e2e4: north, distance 2, from e2
+    assert int(m[6 * 64 + 21]) == (56 + policy.KNIGHT.index((-1, 2))) * 64 + 6  # g1f3
+    net = policy.Net(1, 8, "conv")
+    y = net(policy.planes(d, torch.arange(4), clock=False))
+    assert y.shape == (4, policy.POLICY)
+    assert torch.all(y[:, (m == dummy).nonzero().squeeze(1)] == 0)  # the never-legal classes
+    assert sum(p.numel() for p in policy.Net(6, 64, "conv").parameters()) == 500_169
+    assert sum(p.numel() for p in policy.Net(6, 64, "fc").parameters()) == 9_000_776

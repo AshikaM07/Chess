@@ -4726,6 +4726,28 @@ rules):*
 - **Run 1 is a pipeline pilot:** 10M positions, not the full data. Its
   numbers check the pipeline. They are not the study's results.
 
+*Pilot follow-ups (the owner's order, 2026-12-28; all pilot work):*
+- **Cross-band check on validation data** (`tools/human/crossband.py`):
+  - The model is given band X: both rating planes set to X's centre.
+  - It is scored on band Y's validation positions, top-1, for all 5×5
+    pairs.
+  - Controls: the true ratings; the rating planes zeroed (which means 1500
+    in this encoding); and each position given the ratings of a random
+    validation position from any band.
+- **Convolutional policy head (Leela's layout):**
+  - Two layers: a 3×3 conv (64 filters), then a 1×1 conv to 73 move planes
+    per from-square. The 73 planes are 56 queen-line moves (8 directions ×
+    distance 1-7), 8 knight moves and 9 underpromotions.
+  - The output is gathered into the 4,168 classes; the 2,304 from-to pairs
+    no piece can make get a constant 0 and are always masked.
+  - Weights: 500,169, against 9,000,776 for the linear head (head 41,737
+    against 8,542,344; stem and blocks 458,432 in both).
+  - The rerun ("run 1b") keeps run 1's settings: no clock, the 30 s filter,
+    the same data, split, seed, optimiser and stopping rule. Compared on
+    validation top-1/3/5 and on the train-validation gap.
+- The stay-awake request: train_policy.py asks Windows not to sleep while
+  it runs (SetThreadExecutionState). No system setting changes.
+
 ## Weeks 10-11: evaluation (the report's core)
 
 On the 2026-11 test set (10,000 games per band, about 300-400k positions;

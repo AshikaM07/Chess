@@ -138,17 +138,66 @@ class Block(nn.Module):
         return torch.relu(x + self.b2(self.c2(y)))
 
 
-class Net(nn.Module):
-    """Residual CNN: a 3x3 stem, `blocks` residual blocks of `filters`, and a
-    1x1 conv to 32 planes then a linear layer to the 4,168 policy logits."""
+# Leela-style move planes (the conv head): 73 planes per from-square, the
+# move's shape from the mover's view: 56 queen-line moves (8 directions x
+# distance 1-7), 8 knight moves, 9 underpromotions (direction x N/B/R).
+DIRS = ((0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1))  # (file, rank) steps
+KNIGHT = ((1, 2), (2, 1), (2, -1), (1, -2), (-1, -2), (-2, -1), (-2, 1), (-1, 2))
+MOVE_PLANES = 73
 
-    def __init__(self, blocks=6, filters=64):
+
+def conv_policy_map() -> torch.Tensor:
+    """For each of the 4,168 policy classes, its index into the conv head's
+    flattened [73, 64] output (plane * 64 + from-square), or 73 * 64 (a
+    constant column) for a from-to pair no piece can ever move (always
+    illegal, so always masked)."""
+    dummy = MOVE_PLANES * 64
+    m = torch.full((POLICY,), dummy, dtype=torch.long)
+    for frm in range(64):
+        for to in range(64):
+            df, dr = to % 8 - frm % 8, to // 8 - frm // 8
+            plane = None
+            if (df, dr) in KNIGHT:
+                plane = 56 + KNIGHT.index((df, dr))
+            elif (df, dr) != (0, 0) and (df == 0 or dr == 0 or abs(df) == abs(dr)):
+                dist = max(abs(df), abs(dr))
+                plane = DIRS.index((df // dist, dr // dist)) * 7 + dist - 1
+            if plane is not None:
+                m[frm * 64 + to] = plane * 64 + frm
+    for ff in range(8):  # underpromotions: a pawn on the 7th rank (square 48 + file)
+        for d in range(3):
+            for piece in range(3):
+                m[4096 + (ff * 3 + d) * 3 + piece] = (64 + d * 3 + piece) * 64 + 48 + ff
+    return m
+
+
+class Net(nn.Module):
+    """Residual CNN: a 3x3 stem, `blocks` residual blocks of `filters`, then a
+    policy head:
+      fc:   a 1x1 conv to 32 planes and a linear layer to the 4,168 logits
+            (run 1; 8.5M of its 9.0M weights);
+      conv: a 3x3 conv (filters) and a 1x1 conv to 73 move planes, gathered
+            into the 4,168 classes by conv_policy_map (Leela's layout)."""
+
+    def __init__(self, blocks=6, filters=64, head="fc"):
         super().__init__()
+        self.head_kind = head
         self.stem = nn.Sequential(nn.Conv2d(PLANES, filters, 3, padding=1, bias=False), nn.BatchNorm2d(filters),
                                   nn.ReLU())
         self.blocks = nn.Sequential(*[Block(filters) for _ in range(blocks)])
-        self.head = nn.Sequential(nn.Conv2d(filters, 32, 1, bias=False), nn.BatchNorm2d(32), nn.ReLU())
-        self.fc = nn.Linear(32 * 64, POLICY)
+        if head == "fc":
+            self.head = nn.Sequential(nn.Conv2d(filters, 32, 1, bias=False), nn.BatchNorm2d(32), nn.ReLU())
+            self.fc = nn.Linear(32 * 64, POLICY)
+        elif head == "conv":
+            self.head = nn.Sequential(nn.Conv2d(filters, filters, 3, padding=1, bias=False),
+                                      nn.BatchNorm2d(filters), nn.ReLU(), nn.Conv2d(filters, MOVE_PLANES, 1))
+            self.register_buffer("move_map", conv_policy_map(), persistent=False)
+        else:
+            raise ValueError(f"head {head!r}")
 
     def forward(self, x):
-        return self.fc(self.head(self.blocks(self.stem(x))).flatten(1))
+        h = self.head(self.blocks(self.stem(x)))
+        if self.head_kind == "fc":
+            return self.fc(h.flatten(1))
+        flat = torch.cat([h.flatten(1), h.new_zeros(h.shape[0], 1)], 1)  # + the constant column
+        return flat[:, self.move_map]
