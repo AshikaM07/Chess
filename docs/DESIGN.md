@@ -4198,3 +4198,279 @@ the website. The king-bucket code (experiment 3) stays in the engine and
 the Python pipeline, **off by default (PLY_NNUE_BUCKETS = 1), tested in CI**
 by a 4-bucket build. The hidden-size option (PLY_NNUE_HIDDEN) likewise.
 LOG.md, "Phase 4 (NNUE) summary", has every result.
+
+# Phase 5: Human-like move prediction (plan, 2026-12-28; nothing run)
+
+Written before any data, code or training. Every heavy job (downloads,
+data runs, training, engine runs over the test set, matches) waits for the
+owner's OK. No accuracy claim beyond what is measured.
+
+## Prior work (read for ideas; no code or weights used)
+
+- **Maia (2020):** R. McIlroy-Young, S. Sen, J. Kleinberg, A. Anderson,
+  "Aligning Superhuman AI with Human Behavior: Chess as a Model System",
+  KDD 2020, arXiv:2006.01855.
+- **Maia-2 (2024):** Z. Tang, D. Jiao, R. McIlroy-Young, J. Kleinberg,
+  S. Sen, A. Anderson, "Maia-2: A Unified Model for Human-AI Alignment in
+  Chess", NeurIPS 2024, arXiv:2409.20553.
+- **Their code and weights are not used.** Maia's repository is GPL-3.0
+  and Maia-2's is MIT; this repository is all rights reserved. Only ideas
+  from the papers, cited here; every line of Ply's code is written here.
+- The authors' repository also points to a later "Maia-3" (2026) that I
+  haven't read. It is read before any novelty claim in the technical note.
+
+**What the papers report** (as read from the arXiv HTML; some figures came
+through an extracted summary and are checked against the PDF before the
+technical note cites them):
+
+| | Maia (2020) | Maia-2 (2024) |
+|---|---|---|
+| Data | Lichess 2016-2019; test month December 2019 | Lichess up to November 2023 (rapid), test December 2019 and 2023 |
+| Filters | both players in the same 100-point band; no bullet; first 10 plies skipped; moves with under 30 s left dropped | the same 10-ply and 30 s rules; bots and unrated games dropped |
+| Size | about 12M games per band, one model per band (9 bands, 1100-1900) | 169M games, 9.1B positions, one model |
+| Model | residual CNN, 6 blocks × 64 filters, the last 12 plies as input; no search | ResNet + attention (23.3M parameters); both players' rating bins as embeddings; policy, value and auxiliary heads |
+| Top-1 accuracy | about 46-53% by band (each model peaks near its own band); Stockfish 33-41% at depths 1-15; Leela up to 46% | 51.7 / 54.2 / 53.9% (under 1600 / 1600-2000 / over 2000) |
+| Clock | a filter only | a filter only |
+| Blunders | a separate classifier: up to about 72% accuracy with game metadata | accuracy by move quality; no blunder-timing model |
+
+## The lead research question (the owner chooses)
+
+1. **(a) One rating-conditioned model vs separate models per band.**
+   Feasible, but Maia-2 has already answered it at scale: a unified model
+   wins. Here it would be a replication at about 1/30 of their data.
+   *Novelty: low. Feasibility: high.*
+2. **(b) Predicting when a human blunders.** Maia (2020) already trained
+   blunder classifiers (board plus metadata). New ground would need a
+   twist, such as the clock. Labels need an engine evaluation of every
+   test position: CPU time on the laptop. *Novelty: medium. Feasibility:
+   medium.*
+3. **(c) Does the time left on the clock improve move prediction?** Both
+   papers use the clock only to **drop** positions (under 30 s). Neither
+   feeds it to the model, so neither can say how play changes under time
+   pressure, which is where club players make most of their mistakes.
+   The data is free (every Lichess move since 2017 has [%clk]). The
+   experiment is clean: the same model and data with and without clock
+   inputs, and with and without the 30 s filter. *Novelty: the highest of
+   the three, pending Maia-3. Feasibility: high (no extra labels).*
+
+**Recommendation: (c) as the lead, with (b) as its second analysis.** The
+blunder-AUC evaluation (Weeks 10-11) then asks the natural follow-up:
+does the clock input also tell *when* a blunder is coming? This answers
+the roadmap's blunder item without a second research project. (a) is
+answered on the side by the design below (one conditioned model), not as
+the question.
+
+The plan below assumes (c). If the owner picks (a) or (b), only the model
+inputs, the experiment matrix and the labels change.
+
+## Weeks 3-4: data (laptop, low CPU)
+
+**Source:** the Lichess open database (standard games, CC0: "use them
+for research, commercial purpose, publication, anything you like"). One
+month for training, **a different month** for the test set:
+- training: **2026-10**;
+- test: **2026-11**.
+
+These were the latest listed on 2026-12-28 (each about 30-31 GB as .pgn.zst,
+about 95M games; about 7× that uncompressed). The two months share
+players, as Maia's did; the split is by month, so no game is in both.
+
+**Never stored whole:** `curl` → `zstd -dc` → a C++ filter, in one pipe.
+The download stops when every band's quota is filled (a partial .zst
+decompresses fine). Nothing but the extracted records is written.
+**Disk: 119 GB free today.** The pipe needs none of it; the records need
+about 3 GB at the full size.
+
+**The C++ extractor** (`engine/tools/human_extract.cpp`, a new tool):
+- It reads PGN headers first and skips the game's moves unless every
+  filter passes. Header filters, all from the PGN tags:
+  - Event "Rated Blitz" or "Rated Rapid" only;
+  - no "BOT" title on either side;
+  - Termination "Normal" or "Time forfeit" (abandoned games out);
+  - both ratings in the same band: 1100, 1300, 1500, 1700, 1900 ± 50.
+- Moves are parsed with **the engine's own SAN code** (`toSan` and the
+  `fromsan` logic in uci.cpp, moved into a small shared module; uci keeps
+  using it). There is no python-chess anywhere.
+- Plies 1-10 are skipped. The clock filter (under 30 s left) is a flag:
+  the records keep every position and its clock, so both versions come
+  from the same data.
+- **Record** (48 bytes): the board in the NNUE record's 32-byte layout,
+  the played move (2 bytes), both ratings, both clocks before the move
+  (seconds), the base time and increment, the game result, ply, band.
+- Shards of 10,000 games per band. It's resumable (a state file holds
+  the byte offset reached and each band's count), Idle priority, 2
+  threads at most (decompress + parse), and it pauses on battery as
+  datagen does.
+- Tests: a hand-made PGN with every filter case, SAN round trips
+  (castling, promotion, disambiguation, en passant), clock parsing,
+  resume after a kill, and records equal to a reference reading.
+
+**How many games pass:** unknown until measured. A guess: 0.5-1.5% of a
+month's games per band, which means 0.5-1.4M games per band per month.
+
+**Pilot first:**
+- 1-2M positions per band, for 5 bands, plus a test set of 10,000 games
+  per band from 2026-11.
+- Reads about 5-15% of the 2026-10 file (about 2-5 GB downloaded) and
+  about 2-3% of 2026-11.
+
+**Then the full run:**
+- 10-12M positions per band (about 300-400k games each).
+- Reads most of 2026-10, or all of it. If the rare bands (1100 and 1900)
+  run short, the plan stops and asks. It doesn't take a second month
+  without the owner's OK.
+
+**Time and CPU** (where: the laptop, Idle, 2 threads, plugged in):
+
+| Job | Download | CPU | Wall time (estimate) |
+|---|---|---|---|
+| Pilot | 2-5 GB | zstd + header scan of about 15-35 GB of PGN: 0.5-1.5 CPU-h | 1-2 h, bounded by the network |
+| Full | 15-31 GB | 3-6 CPU-h | 4-8 h, bounded by the network; resumable over nights |
+| Test month | 1-2 GB | under 1 CPU-h | under 1 h |
+
+The download speed isn't known: the first 1 GB of the pilot measures it.
+The table is redone then, before the full run is asked for.
+
+## Weeks 5-9: model and training (RTX 4050, 6 GB)
+
+**Inputs (planes from the side to move's view, the board mirrored for
+Black):**
+- 12 piece planes, side to move, 4 castling planes, en passant, and a
+  repetition plane (from the game's earlier positions in the record
+  stream).
+- Ratings: the mover's and the opponent's bands as two learned embeddings
+  (one model for every band, as in Maia-2's idea).
+- **Clock (question c):** the mover's and the opponent's time left,
+  log-scaled, and the time control's base and increment, as scalars
+  broadcast on planes. The **no-clock** model has these inputs zeroed;
+  everything else is identical.
+
+**Output:** 64 × 64 from-to moves plus underpromotions (64 × 3 × 3 for
+knight, bishop and rook), about 4,672 logits. Illegal moves are masked
+before the softmax (the legal mask built from the engine's move generator
+in the extractor, stored per record as a list or rebuilt on the GPU).
+
+**Network:** residual CNN, **6 blocks × 64 filters** first (about 0.45M
+weights in the blocks). 12 × 128 only if 6 × 64 trains in under 2 h an
+epoch and its validation accuracy is still rising at the end. Cross-entropy
+on the played move, bf16 mixed precision, Adam, checkpoints every epoch.
+The same GPU temperature guard (stop at 87 °C) and plugged-in rule as
+Phase 4.
+
+**Experiment matrix (question c):**
+1. no clock, 30 s filter on (the Maia setting: the baseline);
+2. no clock, filter off;
+3. clock inputs, filter off.
+
+The answer is 3 vs 2 on the same test positions, by band and by time
+left, with a paired bootstrap over test games. 1 vs 2 shows what the
+filter itself does.
+
+**Tracking:** top-1 and top-3 accuracy per band every epoch, on a
+validation split by game.
+
+**GPU time (estimate):**
+- 6 × 64 on about 55M positions at maybe 15-30k positions/s: 30-60 min an
+  epoch, 5-10 epochs, **3-8 h a run**. Three runs: two or three nights.
+- Pilot-data runs first (about 10 min each) to check the pipeline.
+- Overnight runs only after the owner's OK.
+
+**Memory:** 55M records × 48 B = 2.6 GB in RAM, and fits on the GPU in
+part. Planes are built on the GPU from the records, as in Phase 4.
+
+## Weeks 10-11: evaluation (the report's core)
+
+On the 2026-11 test set (10,000 games per band, about 300-400k positions;
+subsets where the CPU cost needs it):
+
+1. **Against Ply at depths 1-10:** top-1 agreement of Ply's best move with
+   the human move, per band. Is depth-weakening a good human imitation?
+   - CPU: depth 10 costs about 10-50 ms a position. On 20,000 positions
+     per band (100k), depths 1-10, that's **about 3-6 CPU-h** at Idle, 2
+     threads. The owner's OK first.
+2. **Cross-band table:** the conditioned model told "band X", tested on
+   band Y. It's a 5 × 5 grid, GPU minutes.
+3. **Calibration:** predicted probability against actual frequency, in
+   reliability bins, with the expected calibration error, per band.
+4. **Blunder prediction AUC (the second analysis):**
+   - Labels: a move is a blunder if Ply's evaluation (fixed nodes, e.g.
+     200k a position, NNUE) drops the mover's win probability by ≥ 0.10,
+     Maia's threshold.
+   - The score is 1 − the model's probability of the played move, or a
+     small separate head. AUC with and without the clock inputs.
+   - CPU: 2 positions a move × 100k = **about 4-8 CPU-h**. The owner's OK
+     first.
+5. **Charts:** matplotlib, one per item above, saved as PNG with the data
+   as CSV next to each, in chess-data (the technical note's figures).
+
+## Weeks 12-13: into the app
+
+**Rule: the AI logic lives in the C++ engine.** Two options, measured
+before choosing:
+
+| | (a) policy net in the engine | (b) ONNX Runtime (Web/Mobile) |
+|---|---|---|
+| Code | a small CNN inference in C++: int8 or int16 weights, SIMD paths = scalar exactly, C++ = PyTorch within a stated tolerance (as the NNUE) | the PyTorch model exported to ONNX; JS/Kotlin call it beside the engine |
+| Size | 6 × 64 at int8: about 0.5 MB of weights, in ply.wasm and libply.so | the model (about 1-2 MB at fp16) + ONNX Runtime's wasm (several MB; measured) |
+| Speed | about 30M multiply-adds a move: an estimated 5-30 ms in WASM SIMD, faster natively | similar or faster with its kernels; startup heavier |
+| Offline | yes (in ply.wasm and the APK) | yes, if the runtime is cached by the service worker |
+| The rule | kept | broken: the AI would live outside the engine |
+
+**Recommendation: (a).** It keeps the rule, the same four-path testing
+as the NNUE and one download. (b) is measured only as a comparison
+(size, speed on the owner's phone), not shipped.
+
+**Playing mode:**
+- A new UCI option (e.g. `setoption name Human value 1300`) makes "go"
+  sample a move from the model's probabilities at temperature 1.0, over
+  legal moves only. A seed option makes tests reproducible.
+- With the clock model, the engine passes the game's real clocks.
+- The UI: the existing Coming soon card becomes "Play a human-like bot",
+  with a band selector (1100-1900).
+- **Size impact:** ply.wasm about +0.5-0.7 MB (about +0.3-0.5 MB gzip);
+  the APK about +0.5 MB. The budgets are the owner's decision before the
+  website takes it (as with king buckets).
+
+## Weeks 14-15: technical note
+
+Four to six pages for a professor:
+- the question, the data and its filters, the model, the three-run
+  matrix;
+- the evaluations with confidence intervals, the limitations;
+- citations to Maia, Maia-2 (and Maia-3 once read).
+
+Drafted in docs/ (Markdown, figures from the CSVs). The owner arranges the
+review.
+
+## Predictions (before any data)
+
+| What | Prediction |
+|---|---|
+| Games passing the filters | 0.5-1.5% of a month per band; the 1100 and 1900 bands the rarest |
+| Pilot download | under 5 GB; wall time bounded by the network |
+| 6 × 64, top-1, the no-clock baseline | 47-53% averaged over bands (Maia's range, with less data) |
+| Clock inputs (run 3 vs 2) | **+0.5 to +2 points** top-1 overall; **+3 to +8** on moves with under 30 s left; nothing measurable above 2 minutes |
+| The 30 s filter | dropping low-time positions *raises* the baseline's reported accuracy by 0.5-1.5 points (they are harder), so it flatters the no-clock model |
+| Ply at depths 1-10 | 35-45% top-1 at its best depth, below the model in every band; its agreement grows with depth in the higher bands |
+| Cross-band | each band's accuracy peaks when told its own band or a neighbour |
+| Calibration | ECE under 0.03 in every band |
+| Blunder AUC | 0.70-0.78; with clock inputs +0.02 to +0.06 |
+| In-engine inference | 5-30 ms a move in WASM SIMD; ply.wasm +0.3-0.5 MB gzip |
+
+## Phase 5 is done when
+
+- the model beats the depth-limited Ply baselines in every band (top-1,
+  95% interval above);
+- the cross-band table is made;
+- the calibration and blunder plots are made;
+- "Play a human-like bot" works on the website;
+- the technical note is drafted and reviewed.
+
+## The owner's OK is needed before
+
+1. the pilot download and extraction;
+2. the full data run;
+3. each training run;
+4. the engine runs over the test set (depths 1-10 and the blunder labels);
+5. any match;
+6. the website and APK budgets.
