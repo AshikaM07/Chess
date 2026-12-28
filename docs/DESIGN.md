@@ -4263,6 +4263,122 @@ the question.
 The plan below assumes (c). If the owner picks (a) or (b), only the model
 inputs, the experiment matrix and the labels change.
 
+## The owner's choice and the wider literature (2026-12-28)
+
+**Chosen: (c) the clock, with (b) as its second analysis: does the clock
+also predict when blunders happen?**
+
+**Literature check, before any novelty claim.** The clock question is
+**not new**. Ply's study is framed as **replicate and extend**.
+
+| Work | Clock as a model input? | What it found on time |
+|---|---|---|
+| Maia (KDD 2020), Maia-2 (NeurIPS 2024) | no: drop moves with under 30 s left | — |
+| ALLIE, "Human-aligned Chess with a Bit of Search" (Zhang, Jacob, Lai, Fried, Ippolito; ICLR 2025, arXiv:2410.03893) | no: a time-control token; think time is a predicted *output* | 55.7% top-1 (blitz 2022, under-30 s moves out of the test) |
+| Maia-3, "Chessformer: A Unified Architecture for Chess Modeling" (Monroe, Eilender, Chalmers, Tang, Anderson; arXiv:2605.19091, 2026) | no: low-clock positions filtered in training and test | 57.1% top-1 (79M) on ALLIE's test set |
+| **Otter**, "A Time-Aware, History-Conditioned Human Chess AI" (T. Kumar S; arXiv:2608.05206, preprint, Aug 2026) | **yes**: remaining / base and increment / base through a small MLP (opponent clock listed in one table, not in the method text) | rapid 2024: history + time 55.23% against history alone 52.85% (+2.4 points, no intervals, no clock buckets) |
+| **Temporal Conditioning for Human Behavioral Cloning in Chess** (Dziwniel, Lu; arXiv:2611.33106, preprint, Nov 2026) | **yes**: base, increment, both clocks (log scale) and the last 8 plies' think times; low-clock positions kept | +0.73 points overall [0.69, 0.77], rising to **+2.45 [2.14, 2.72] under 5% of the base time**; the time-blind model plays 14.9 CPL too strong in time trouble; blunder rate matched in time trouble (11.4% against humans' 11.6%) |
+
+Also seen, not peer-reviewed or small: student projects that predict
+blunders from clock features; a 2026 Scientific Reports study of time
+pressure and errors in elite blitz (39,922 positions). Maia (2020)
+trained blunder classifiers from the board and game metadata (up to
+about 72% accuracy), without clock inputs.
+
+Figures from the papers were read from their arXiv HTML, partly through an
+extracted summary. They're checked against the PDFs before the technical
+note cites them.
+
+**So the effect itself is replicated here, not discovered.** What none of
+the papers report, and Ply's study adds:
+1. **Blunder prediction with and without the clock**, as an AUC on the
+   same positions. Temporal Conditioning reports blunder *rates* and
+   CPL, not a predictor's AUC.
+2. **Calibration by clock bucket** (reliability, ECE): none report it.
+3. **The 30 s filter trained on and off** with the same model: none do.
+4. **A small CNN** (6 × 64, under 1M weights), which a phone can run,
+   against 15-79M-parameter networks.
+5. **Top-1, top-3 and top-5 with intervals, a human-consensus ceiling,
+   and a depth-limited engine baseline** on the same positions.
+
+Any claim in the technical note is limited to these, with the earlier
+work cited for the effect.
+
+## Design decisions (the owner's, 2026-12-28)
+
+- **The same test positions for every run** (and for Ply's baselines).
+  Every number is reported overall, per band, and per clock bucket of
+  the mover's time left before the move: **> 60 s, 30-60 s, < 30 s, < 10
+  s** (< 10 s is part of < 30 s; 10-30 s is reported too, so the buckets
+  also partition).
+- **One rating-conditioned model per run** (three runs: the matrix
+  below). Rating is an input; there are no per-band models.
+- **Cross-band table:** the model is given rating X (both players set to
+  band X's centre) and tested on band Y's positions. The roadmap's "train
+  on X, test on Y" literally means models trained on one band only. With a
+  conditioned model the table answers a different, closer question: what
+  the model predicts *when told* the players are X. **My view:** this
+  meets the done-when item if it is worded "conditioned on X". It isn't
+  Maia's per-band table. If the owner wants that too: five no-clock
+  per-band models, each on its own band's data, cost the same GPU time as
+  one conditioned run.
+- **Players appear in both months.** The split is by month and game: no
+  game is in both, and the extractor keeps each game's Lichess id to check
+  that. The same people play in both months, so the test measures new
+  games, not new players. Maia, Maia-2 and the clock papers split the
+  same way.
+
+**The clock encoding (exact, written before any training):**
+- From [%clk], which Lichess writes after each move as the player's time
+  left once the move is made (increment included):
+  - `t_mover` = the mover's time left before the move: their previous
+    move's [%clk], or the base time on their first move.
+  - `t_opp` = the opponent's time left at that moment, the same way.
+  - `spent` = t_mover − (this move's [%clk]) + increment, at least 0.
+    Kept for analysis, not a model input: it would leak the move.
+- Model inputs (the clock runs), from the time control `base + inc`
+  (seconds):
+  1. `t_mover / base`, clipped to [0, 2] (increments can lift it above 1);
+  2. `t_opp / base`, clipped the same way;
+  3. `inc / base`;
+  4. `log(1 + t_mover) / log(1 + 1800)`: absolute time.
+
+  The buckets are absolute (10 s is time trouble at any base), so one
+  absolute input sits beside the relative ones.
+- In the no-clock runs these four inputs are zero. Nothing else differs.
+- Games with base 0 (e.g. 0+5, which Lichess may count as blitz) are left
+  out, since the ratio has no meaning there.
+
+**Rating inputs:** the mover's and the opponent's ratings, `(r − 1500) /
+400`, as scalars. The cross-band table changes them.
+
+## Accuracy reporting (the owner's rules)
+
+- **Top-1, top-3 and top-5 always together, each with a 95% interval**
+  (bootstrap over test games, since positions within a game are
+  correlated). They sit next to Ply's baselines at depths 1-10 on the same
+  positions.
+  - Ply's top-3 and top-5 need a MultiPV option the engine doesn't have.
+    It would be added off by default, with bench unchanged.
+  - Ply runs top-1 on the full test subset, and top-3/top-5 (MultiPV 5) on
+    a smaller subset if the CPU estimate calls for it. The owner's OK first.
+- **A human-consensus ceiling:**
+  - Take positions seen at least 20 times in the band's data, keyed by the
+    board, side to move, castling and en passant, clocks ignored.
+  - For each occurrence of such a position, predict the move most often
+    played in the other occurrences (leave one out).
+  - That hit rate is how well "the crowd's favourite" predicts a person
+    with no clock or identity. The model's top-1 is reported on the same
+    subset beside it.
+  - These positions lean towards openings and common structures (after
+    ply 10). That bias is stated.
+- **Sanity alarm:** if any model's top-1 is **above 65%**, overall or in
+  any band or bucket, nothing is reported. First it's checked for leakage:
+  - game ids in both months;
+  - test positions duplicated in training;
+  - a field that encodes the move.
+  The check is logged.
+
 ## Weeks 3-4: data (laptop, low CPU)
 
 **Source:** the Lichess open database (standard games, CC0: "use them
@@ -4330,6 +4446,74 @@ month's games per band, which means 0.5-1.4M games per band per month.
 
 The download speed isn't known: the first 1 GB of the pilot measures it.
 The table is redone then, before the full run is asked for.
+
+*As built (2026-12-28, code only, nothing downloaded):*
+- **engine/src/san.{h,cpp}:** the engine's SAN code (`sanBase`, `toSan`,
+  `tidySan`, `fromSan`), moved out of uci.cpp unchanged. The san and
+  fromsan commands use it, and their tests pass as before.
+- **engine/tools/human_pgn.{h,cpp}** (a library) and
+  **human_extract** (the tool):
+  - It reads PGN on stdin, so `zstd -dc FILE | human_extract`.
+  - Headers are checked first, and a game's moves are read only if it
+    passes. The filters:
+    - "Rated Blitz…" or "Rated Rapid…";
+    - no BOT title;
+    - Termination Normal or Time forfeit;
+    - a base time over 0;
+    - no Variant, SetUp or FEN header;
+    - both ratings within ±50 of one band centre;
+    - an 8-character Lichess id in Site.
+  - Every move needs a [%clk] (else the game is out), and every SAN must
+    read as one legal move.
+  - Every left-out game is counted by its reason in state.txt.
+- **The record is 64 bytes, not the plan's 48.** It adds the game id (for
+  the leakage check across months), the time spent on the move (analysis
+  only), and flags (rapid; ended on time). Layout: human_pgn.h.
+- **Resume:**
+  - A checkpoint (default every 2,000 games) flushes the shards and saves
+    the input byte offset just past the last complete game, the counts,
+    and each band's current shard and its size.
+  - A restart skips that many input bytes and cuts each band's open shard
+    back to the saved size. A changed setting is refused.
+  - A cut input (a partial download) never yields half a game.
+  - Exit 0: every quota is filled. Exit 3: the input ended first.
+- **Tests:**
+  - C++ (unit_tests): clocks, every filter, the records field by field
+    (the board as a FEN, the move, both clocks, time spent, castling both
+    ways, en passant, a promotion), missing clocks and illegal SAN, and
+    the reader on a truncated stream, a saved offset and CRLF.
+  - Python (tools/human, in CI): quotas, exit codes, changed settings
+    refused, and **a cut input plus a simulated crash mid-shard resumed to
+    shards and state byte-identical to one uninterrupted run.**
+- **Not built yet:** the download wrapper. It fetches the compressed file
+  in byte ranges, keeps it on disk while the extraction runs so a resume
+  never downloads twice, and pauses on battery as Phase 4's runner does.
+  It comes with the pilot, after the owner's OK.
+
+**Download estimate (before any download; the owner may have a data
+limit).** Lichess lists 2026-10 at about 31 GB compressed (95.4M games)
+and 2026-11 at 30.9 GB (95.1M); about 325 B per game.
+
+The share of games passing the filters per band isn't known. My estimate
+is 1.5-3% at 1300-1700 and 0.5-1.6% at 1100 and 1900 (the rarest). It
+assumes a blitz and rapid rating spread of about 1500 ± 350, close
+pairing, and about 55% of games rated blitz or rapid with a normal
+finish. About 60 positions a game after the 10 skipped plies.
+
+| Step | Games needed | File read (rarest band decides) | Download |
+|---|---|---|---|
+| Probe (optional, measures the pass rates) | — | 0.2 GB | **0.2 GB** |
+| Pilot training: 2M positions × 5 bands, from 2026-10 | about 33k per band | 2-7% | **0.7-2.2 GB** |
+| Test set: 10,000 games × 5 bands, from 2026-11 | 10k per band | 0.6-2% | **0.2-0.7 GB** |
+| Full training: 12M positions × 5 bands | about 200k per band | 13-42% | **4-13 GB** (the pilot's part counted once) |
+
+- **Pilot plus test: about 1-3 GB in all.**
+- **Full: 4-13 GB more.**
+- Both are well under the plan's first guess (15-31 GB), which assumed
+  lower pass rates.
+- The file is in time order, so a partial download takes the **first
+  days** of the month. That bias is stated; the test month is sampled the
+  same way.
 
 ## Weeks 5-9: model and training (RTX 4050, 6 GB)
 

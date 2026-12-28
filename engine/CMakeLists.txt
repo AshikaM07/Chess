@@ -40,6 +40,7 @@ add_library(engine_core
     src/search.cpp
     src/tt.cpp
     src/see.cpp
+    src/san.cpp
     src/uci.cpp
     src/bench.cpp
     src/packed.cpp
@@ -203,8 +204,9 @@ add_executable(unit_tests
     tests/packed_test.cpp
     tests/nnue_test.cpp
     tests/nnue_search_test.cpp
+    tests/human_pgn_test.cpp
 )
-target_link_libraries(unit_tests PRIVATE engine_core GTest::gtest_main)
+target_link_libraries(unit_tests PRIVATE engine_core human_pgn GTest::gtest_main)
 if(EMSCRIPTEN)
     target_link_libraries(unit_tests PRIVATE engine_net)
 endif()
@@ -247,6 +249,14 @@ target_link_libraries(datagen PRIVATE engine_core)
 # (tools/nnue/test_export.py, compare.py).
 add_executable(nnue_eval tools/nnue_eval.cpp)
 target_link_libraries(nnue_eval PRIVATE engine_core)
+
+# Human-move data from Lichess PGNs (Phase 5, DESIGN.md): the PGN reader
+# and filters (a library, for the tool and the unit tests) and the tool.
+add_library(human_pgn STATIC tools/human_pgn.cpp)
+target_include_directories(human_pgn PUBLIC tools)
+target_link_libraries(human_pgn PUBLIC engine_core)
+add_executable(human_extract tools/human_extract.cpp)
+target_link_libraries(human_extract PRIVATE human_pgn)
 
 # The two evals' scales side by side, for the search's margins (LOG.md).
 add_executable(eval_scale tools/eval_scale.cpp)

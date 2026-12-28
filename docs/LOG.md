@@ -7618,3 +7618,36 @@ is using.
 - [x] The three experiments are logged, failures included.
 - [ ] **The owner can explain incremental updates and quantization from
   memory: open (the owner's).**
+
+## 2026-12-28 — Phase 5: question chosen, literature checked, the extractor built (no download)
+
+- **Lead question (the owner's): (c) the clock**, with (b) as its second
+  analysis: does the clock also predict when blunders happen?
+- **Literature:** feeding the clock to a move-prediction model has been
+  done twice in 2026 preprints. Otter (arXiv:2608.05206) reports +2.4
+  points. Temporal Conditioning (arXiv:2611.33106) reports +0.73 overall,
+  rising to +2.45 under 5% of the base time. ALLIE (ICLR 2025) and Maia-3
+  (2026) don't use the clock as an input. So Ply's study is **replicate
+  and extend** (DESIGN.md lists the five things it adds). My first plan
+  called (c) "the most novel" before this check: **wrong**, corrected
+  before any work.
+- **Design decisions recorded:**
+  - the same test positions for every run;
+  - clock buckets (> 60 s, 30-60, 10-30, < 30, < 10);
+  - the exact clock encoding: relative to the base, both players, the
+    increment, plus one absolute input;
+  - one rating-conditioned model per run;
+  - the cross-band table "conditioned on X";
+  - players shared across months;
+  - top-1/3/5 with intervals, a human-consensus ceiling, and the 65%
+    sanity alarm.
+- **Code:**
+  - the SAN code moved into engine/src/san (unchanged behaviour);
+  - human_pgn (filters, reader, 64-byte records) and human_extract
+    (resumable, quotas).
+  - Tests: unit_tests 148/148 (6 new). tools/human pytest 5/5, including
+    byte-identical shards after a cut input plus a crash mid-shard. Bench
+    unchanged (232118).
+- **Download estimate:** pilot plus test about 1-3 GB, the full run 4-13 GB
+  more. A 0.2 GB probe would measure the real pass rates first. Nothing
+  downloaded; waiting for the owner.

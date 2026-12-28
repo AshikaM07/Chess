@@ -52,7 +52,7 @@ jobs:
       - name: NNUE data tools (the Python reader against the C++ writer)
         run: |
           pip install -r tools/nnue/requirements.txt
-          python -m pytest tools/nnue -q
+          python -m pytest tools/nnue tools/human -q
 
       # Experiment 3 (DESIGN.md): a 4-bucket engine with no embedded net.
       # Its unit tests (make/unmake = refresh across king buckets, SIMD =
@@ -94,4 +94,4 @@ jobs:
       - name: NNUE data tools
         run: |
           pip install -r tools/nnue/requirements.txt
-          python -m pytest tools/nnue -q
+          python -m pytest tools/nnue tools/human -q
