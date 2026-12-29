@@ -7942,3 +7942,48 @@ is using.
     uses the rating only weakly.** Proposals go to the owner before the
     full runs.
 
+## 2026-12-29 — Pilot work: the rating signal: (b) diagnostic and (a) FiLM ablation (run 1c)
+
+- **All pilot work, validation data only.** The test month isn't read.
+- **(b) Diagnostic on run 1b** (`rating_diag.py`), all validation positions:
+  - Between "given 1100" and "given 1900", **the top move changes on
+    19.6% of positions**. KL is 0.096 / 0.087 nats (each direction), total
+    variation 0.145. Between neighbours 1500 and 1700: 5.2%, KL 0.006, TV
+    0.036.
+  - In every band of position, "given 1900" puts more probability on the
+    played move than "given 1100" (0.357 against 0.349 even on 1100
+    positions). The 1900 setting is more confident about the common
+    moves.
+  - **Reading:** the model doesn't ignore the rating; its predictions move
+    a lot. The cross-band accuracy spread is small because the moves it
+    switches between are both plausible, and players 400-800 points apart
+    within these ±50 bands differ in a minority of positions. No evidence
+    yet whether that is the data or the model.
+- **(a) Run 1c = run 1b + FiLM** (+25,440 weights, rule written before the
+  run):
+
+| | Run 1b (conv) | Run 1c (conv + FiLM) |
+|---|---|---|
+| Kept epoch (cap 12) | 11 | 12 (still improving) |
+| Validation loss | 1.6202 | **1.6157** |
+| Top-1 / 3 / 5 | 48.59 / 76.71 / 86.57% | **48.82 / 76.88 / 86.71%** |
+| Cross-band diagonal peaks | 3/5 | **5/5** |
+| Largest cross-band spread | 1.54 points | 1.69 |
+| Shuffled-rating cost per band | 0.65 / 0.51 / 0.25 / 0.35 / 0.57 (mean 0.47) | 0.54 / 0.32 / 0.30 / 0.32 / 0.57 (mean 0.41) |
+| Top move changes, 1100 vs 1900 | 19.5% | 19.1% |
+| KL 1100‖1900 / 1900‖1100 | 0.096 / 0.087 | 0.102 / 0.090 |
+| Seconds an epoch | about 287 | about 322 (+12%) |
+
+- **By the rule written before the run, FiLM is in:** top-1 +0.23
+  points (the bar was +0.2). The shuffled-rating cost did *not* rise
+  (0.41 against 0.47), so FiLM didn't strengthen the rating's effect.
+  FiLM led run 1b at every epoch from 4 on (by 0.1-0.25 points top-1).
+- **Caveats, stated:**
+  - The margin only just clears the bar. It is one seed against one
+    seed, with no confidence interval.
+  - Run 1c was still improving at the cap.
+  - It costs 12% more time.
+- **For the full runs:** the rating effect stays weak in accuracy terms
+  with or without FiLM. The full runs report it as measured: the
+  cross-band table, the shuffled cost and the diagnostic.
+

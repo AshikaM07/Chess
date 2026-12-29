@@ -4771,6 +4771,10 @@ any full training run):*
     raises validation top-1 by at least 0.2 points, or raises the
     shuffled-rating cost by at least 0.3 points without lowering top-1.
     Otherwise the plainer run 1b net is used.
+  - *Result (2026-12-29): top-1 +0.23 points (48.82% against 48.59%),
+    shuffled-rating cost not raised (0.41 against 0.47). By the rule,
+    FiLM is in for the full runs, pending the owner's OK. LOG.md has the
+    table and the caveats.*
 
 *Full-run training from chunks (built 2026-12-29, the owner's order):*
 - 60M positions with their legal moves (about 10 GB) fit neither the
