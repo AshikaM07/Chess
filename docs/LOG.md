@@ -8194,3 +8194,21 @@ is using.
   - Tests: the STOP leg now leaves a mid-epoch checkpoint (chunk 1 done),
     and the run still ends identical to the uninterrupted one.
   - tools/human 25/25, run with the GPU idle.
+
+## 2026-12-29 — Full run 1 stopped by the owner (21:20)
+
+- Epochs 8-10 after the resume, all new bests:
+
+| Epoch | Val loss | Top-1 / 3 / 5 | GPU max | Seconds |
+|---|---|---|---|---|
+| 8 | 1.5485 | 50.43 / 78.41 / 87.89% | 76 °C | 1939 |
+| 9 | 1.5460 | 50.45 / 78.48 / 87.97% | 78 °C | 1949 |
+| 10 | 1.5440 | 50.52 / 78.49 / 87.96% | 83 °C | 1946 |
+
+- **The owner said "stop".** The request went in at 21:19 (`train_ctl.py
+  stop`), and the trainer stopped at 21:20:23, at the end of epoch 11's
+  first chunk (exit 5). That chunk was checkpointed, so nothing was lost.
+  A resume continues with chunk 2 of epoch 11: best epoch 10, counter 0,
+  learning rate 0.001.
+- 331 min of training in all so far. The run hasn't been ended by the
+  stopping rule; it stays open until the owner says resume.
