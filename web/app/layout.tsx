@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { PREFS_BOOT_SCRIPT } from "@/lib/prefs";
 import PrefsApplier from "@/components/PrefsApplier";
 import { PwaBoot } from "@/components/Pwa";
+import SiteAnalytics from "@/components/SiteAnalytics";
 import "./globals.css";
 
 // Self-hosted at build time (no request to Google from the app), so they
@@ -40,6 +41,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                 <PrefsApplier />
                 <PwaBoot />
                 {children}
+                {/* Page-view counts, website only (components/SiteAnalytics.tsx). */}
+                {process.env.NEXT_PUBLIC_PLY_TARGET !== "android" && <SiteAnalytics />}
             </body>
         </html>
     );

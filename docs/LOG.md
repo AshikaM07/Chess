@@ -8077,3 +8077,29 @@ is using.
     plain conv head on the pilot, against a +0.2 bar, one seed each, no
     confidence interval, run 1c still improving at its cap. The full
     runs don't test FiLM against no FiLM.
+
+## 2026-12-29 — Vercel Web Analytics on the website (owner's request)
+
+- **Owner's request:** add Vercel Web Analytics (`@vercel/analytics`
+  2.0.1, pinned). It counts page views without cookies.
+- **About's text is unchanged** ("No account, no tracking."). I raised
+  that it conflicts; the owner's decision: "keep it same, it just counting
+  views".
+- **Website build only:** `components/SiteAnalytics.tsx`, rendered from
+  app/layout.tsx unless `NEXT_PUBLIC_PLY_TARGET` is android. The app has
+  no Vercel server behind it, so the script couldn't report there.
+- **Not on a local server or offline:** Vercel serves its script only on
+  its deployments, so on 127.0.0.1/localhost (the e2e tests, `next dev`)
+  or offline the request would fail and log an error.
+- **Budgets:** `<Analytics/>` from `@vercel/analytics/next` put /play/ and
+  /analysis/ over their first-load JS budgets (+0.8 / +1.0 KB); next/dynamic
+  still left /analysis/ 1.0 KB over. Final form: the package's `inject()`
+  (what the component calls), imported after the page loads: +0.1-0.2 KB
+  first-load JS per page against a build without it, all within budget.
+  Vercel's script counts client-side page changes itself.
+- Checks: lint and typecheck clean; new unit test 1/1.
+  lib/ply-engine.wasm.test.ts fails locally with or without this change
+  (the laptop's ply.wasm is older than CI's net-tagged build).
+  The e2e tests run in CI.
+- Web Analytics must also be enabled in the Vercel project (the owner's
+  dashboard).
