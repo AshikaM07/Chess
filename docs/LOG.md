@@ -8052,3 +8052,28 @@ is using.
   chunks (5 × 10M + 6,978,663); 8.7 GB. The 30 s filter is applied at
   load, so run 1 of the matrix trains on fewer.
 - No training has been run on this data.
+
+## 2026-12-29 — Full training run 1 started (no clock, 30 s filter, conv head + FiLM)
+
+- **Owner's go:** `train_policy.py --chunks full-2026-10 --name
+  full1-noclock-f30-film --filter30 --head conv --film --epochs 40
+  --patience 2 --seed 1` (6×64, batch 1024, lr 1e-3), at Idle, plugged
+  in, stay-awake on, 87 °C GPU guard, 65% validation top-1 alarm.
+  Validation is split by game (BLAKE2b rule); the epoch is chosen on
+  validation loss.
+- **Schedule:** one run per night. Each is reported (per epoch:
+  validation loss, top-1/3/5 per band, GPU temperature, time) before the
+  next starts on the owner's go. Runs 2 (no clock, no filter) and 3
+  (clock, no filter) follow.
+- **The 2026-11 test sets stay sealed** until all three runs are done;
+  then all three are evaluated at once: overall, per band, by clock
+  bucket, top-1/3/5 with intervals, cross-band, human ceiling, 65% alarm.
+- **Known limits, restated:**
+  - The full 2026-10 sample has **two empty slices, 266 and 391** (0
+    frames each, from the network-failure bug fixed in 0011993). 466 of
+    the 468 slices used carry frames; every day and hour is still
+    covered.
+  - **FiLM is in on a single-seed result:** +0.23 top-1 points over the
+    plain conv head on the pilot, against a +0.2 bar, one seed each, no
+    confidence interval, run 1c still improving at its cap. The full
+    runs don't test FiLM against no FiLM.
