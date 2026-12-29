@@ -15,14 +15,17 @@ learning rate is cut by 0.3 at each). Stops at once if the GPU reaches 87 C
 validation top-1 passes 65% (the owner's leakage alarm).
 
 Pause and resume (tools/human/train_ctl.py: pause, stop, resume, status):
-after every epoch a full checkpoint, state.pt, is written atomically: the
-weights, Adam's state, the learning rate, the epoch, the best so far, the
-stopping rule's counter, the data-order generator and the global RNG. A
-file PAUSE in the run's folder stops the run after the current epoch
-(exit 4); STOP stops it within a few hundred steps, dropping the epoch in
+after every training chunk (about 5 min of a full run) and every epoch, a
+full checkpoint, state.pt, is written atomically: the weights, Adam's
+state, the learning rate, the epoch, how far into the epoch (chunks done
+and their running loss), the best so far, the stopping rule's counter,
+the data-order generator and the global RNG. A file PAUSE in the run's
+folder stops the run after the current epoch (exit 4); STOP stops it at
+the next chunk's end, or within 200 steps, dropping only the chunk in
 progress (exit 5). `--resume NAME` continues from state.pt with the run's
-own settings: the same chunk orders and shuffles, the same stopping-rule
-state, as if never stopped. A GPU stop (87 C, exit 3) resumes the same way.
+own settings: the same chunk order, the next chunk, the same shuffles and
+stopping-rule state, as if never stopped. A GPU stop (87 C, exit 3)
+resumes the same way.
 """
 from __future__ import annotations
 
@@ -188,8 +191,9 @@ def main():
         n_pos, n_train = len(data), len(tr_idx)
         dropped = int((~val).sum()) - len(tr_idx) if not a.max_train else None
 
-        def parts(gen, epoch):
-            yield data, tr_idx[torch.randperm(len(tr_idx), generator=gen, device=dev)]
+        def parts(gen, epoch, skip=0):
+            if skip == 0:
+                yield 0, data, tr_idx[torch.randperm(len(tr_idx), generator=gen, device=dev)]
     else:
         import chunks
         croot = CHESS_DATA / "human" / "chunks" / a.chunks
@@ -201,15 +205,20 @@ def main():
             sys.exit(f"{croot}: {len(files)} chunk files, chunks.json lists {len(info['chunks'])}")
         n_pos, n_train, dropped = info["positions"], info["train"], None  # filtered counts: per epoch, in the log
 
-        def parts(gen, epoch):
+        def chunk_order(epoch):
+            return torch.randperm(len(files), generator=torch.Generator().manual_seed(a.seed * 1000 + epoch)).tolist()
+
+        def parts(gen, epoch, skip=0):
             """The chunks in a fresh order each epoch (seeded by --seed and the
-            epoch), each shuffled inside; one chunk on the device at a time."""
-            order = torch.randperm(len(files), generator=torch.Generator().manual_seed(a.seed * 1000 + epoch))
-            for c in order.tolist():
+            epoch), each shuffled inside; one chunk on the device at a time.
+            skip: chunks already done (a resume): not loaded, gen not used."""
+            for k, c in enumerate(chunk_order(epoch)):
+                if k < skip:
+                    continue
                 d = chunks.load_part(files[c], dev)
                 keep = (d.u16(74) >= 30) if a.filter30 else torch.ones(len(d), dtype=torch.bool, device=dev)
                 idx = torch.nonzero(keep).squeeze(1)
-                yield d, idx[torch.randperm(len(idx), generator=gen, device=dev)]
+                yield k, d, idx[torch.randperm(len(idx), generator=gen, device=dev)]
                 del d, keep, idx
                 if dev.type == "cuda":
                     torch.cuda.empty_cache()
@@ -226,13 +235,14 @@ def main():
     say(f"model {a.blocks}x{a.filters}, {a.head} head{', FiLM' if a.film else ''}: {sum(p.numel() for p in model.parameters()):,} weights")
     opt = torch.optim.Adam(model.parameters(), lr=a.lr)
     gen = torch.Generator(device=dev).manual_seed(a.seed)
-    best, bad, code, first, spent = None, 0, 0, 1, 0.0
+    best, bad, code, first, spent, partial = None, 0, 0, 1, 0.0, None
     if state:
         model.load_state_dict(state["model"])
         opt.load_state_dict(state["opt"])
         gen.set_state(state["gen"])
         torch.set_rng_state(state["rng"])
         best, bad, first, spent = state["best"], state["bad"], state["epoch"] + 1, state["seconds"]
+        partial = state.get("partial")
     if resume:
         # Drop whatever an interrupted epoch left after the checkpoint.
         done = first - 1
@@ -246,8 +256,8 @@ def main():
             (out / "best.pt").write_bytes((out / f"epoch_{best[0]:02d}.pt").read_bytes())
         elif (out / "best.pt").exists():
             (out / "best.pt").unlink()
-        say(f"resumed after epoch {done} (best {best[0] if best else None}, {bad} without a new best, "
-            f"lr {opt.param_groups[0]['lr']:.3g})")
+        say(f"resumed after epoch {done}" + (f", chunk {partial['chunks_done']} of epoch {first}" if partial else "")
+            + f" (best {best[0] if best else None}, {bad} without a new best, lr {opt.param_groups[0]['lr']:.3g})")
     gpu = None
     if not a.cpu:
         from train import GpuLog  # Phase 4's guard: nvidia-smi every 30 s, too_hot at 87 C
@@ -260,16 +270,18 @@ def main():
             "state": st, "pid": os.getpid(), "epochs_done": epoch_done,
             "best_epoch": best[0] if best else None, "best_val_loss": best[1] if best else None,
             "epochs_without_new_best": bad, "patience": a.patience, "lr": opt.param_groups[0]["lr"],
-            "epoch_cap": a.epochs, "message": msg, "updated": time.strftime("%Y-%m-%d %H:%M:%S")}, indent=1))
+            "epoch_cap": a.epochs, "chunks_done_in_next_epoch": chunks_done, "message": msg, "updated": time.strftime("%Y-%m-%d %H:%M:%S")}, indent=1))
 
-    def checkpoint(epoch, finished):
+    def checkpoint(epoch, finished, part=None):
+        """epoch: the last finished epoch; part: how far into the next one."""
         tmp = out / "state.pt.tmp"
         torch.save({"epoch": epoch, "model": model.state_dict(), "opt": opt.state_dict(),
                     "gen": gen.get_state(), "rng": torch.get_rng_state(), "best": best, "bad": bad,
-                    "seconds": spent + time.time() - t0, "finished": finished}, tmp)
+                    "seconds": spent + time.time() - t0, "finished": finished, "partial": part}, tmp)
         os.replace(tmp, out / "state.pt")
 
     epoch_done = first - 1
+    chunks_done = partial["chunks_done"] if partial else 0
     status("running")
     if not a.cpu:
         say(f"stay-awake request {'set' if keep_awake(True) else 'NOT set'} (while training runs)")
@@ -278,18 +290,27 @@ def main():
             te = time.time()
             if gpu:
                 gpu.max_temp = None
-            total, steps, seen = 0.0, 0, 0
-            for data_p, perm in parts(gen, epoch):
-                for i in range(0, len(perm), a.batch):
+            total, steps, seen, before, hot_before = 0.0, 0, 0, 0.0, None
+            if partial and partial["epoch"] == epoch:  # resumed mid-epoch: carry its sums on
+                total, steps, seen, before, hot_before = (partial["total"], partial["steps"], partial["seen"],
+                                                          partial["seconds"], partial["gpu_max"])
+            skip = partial["chunks_done"] if partial and partial["epoch"] == epoch else 0
+            partial, chunks_done = None, skip
+
+            def hottest():
+                t = [x for x in (hot_before, gpu.max_temp if gpu else None) if x is not None]
+                return max(t) if t else None
+
+            for k, data_p, perm in parts(gen, epoch, skip):
+                for n, i in enumerate(range(0, len(perm), a.batch), 1):
                     if steps % 500 == 0 and not a.cpu:
                         wait_for_power(say)
                     if gpu and gpu.too_hot:
-                        say(f"GPU reached 87 C: stopped in epoch {epoch} (resume continues after epoch {epoch - 1})")
+                        say(f"GPU reached 87 C: stopped in epoch {epoch} chunk {k + 1} "
+                            f"(resume continues with chunk {k + 1})")
                         code = 3
                         break
-                    if steps % 200 == 0 and (out / "STOP").exists():
-                        say(f"STOP: stopped in epoch {epoch} (resume continues after epoch {epoch - 1})")
-                        (out / "STOP").unlink(missing_ok=True)  # done: a resume mustn't see it again
+                    if n % 200 == 0 and (out / "STOP").exists():
                         code = 5
                         break
                     j = perm[i:i + a.batch]
@@ -301,15 +322,26 @@ def main():
                     opt.step()
                     total += float(loss.detach())
                     steps += 1
-                seen += len(perm)
                 if code:
                     break
+                seen += len(perm)
+                chunks_done = k + 1
+                checkpoint(epoch - 1, None, {"epoch": epoch, "chunks_done": k + 1, "total": total, "steps": steps,
+                                             "seen": seen, "seconds": before + time.time() - te,
+                                             "gpu_max": hottest()})
+                if (out / "STOP").exists():
+                    code = 5
+                    break
+            if code == 5:
+                say(f"STOP: stopped in epoch {epoch} after {chunks_done} chunk(s) "
+                    f"(resume continues with chunk {chunks_done + 1})")
+                (out / "STOP").unlink(missing_ok=True)  # done: a resume mustn't see it again
             if code:
                 break
             ev = evaluate(model, vdata, va_idx, a.clock)
             rec = {"epoch": epoch, "train_loss": total / max(steps, 1), "lr": opt.param_groups[0]["lr"],
-                   "val": ev, "gpu_max_c": gpu.max_temp if gpu else None, "seconds": round(time.time() - te),
-                   "positions_per_s": round(seen / max(time.time() - te, 1e-9)), "trained_positions": seen}
+                   "val": ev, "gpu_max_c": hottest(), "seconds": round(before + time.time() - te),
+                   "positions_per_s": round(seen / max(before + time.time() - te, 1e-9)), "trained_positions": seen}
             with open(out / "epochs.jsonl", "a") as f:
                 f.write(json.dumps(rec) + "\n")
             torch.save(model.state_dict(), out / f"epoch_{epoch:02d}.pt")
@@ -333,7 +365,7 @@ def main():
                     g["lr"] *= 0.3
             finished = ("stopping rule" if bad >= a.patience else "epoch cap" if epoch == a.epochs else None)
             checkpoint(epoch, finished)
-            epoch_done = epoch
+            epoch_done, chunks_done = epoch, 0
             if finished == "stopping rule":
                 say(f"no new best for {bad} epochs: stopped")
                 break

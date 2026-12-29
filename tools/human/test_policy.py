@@ -197,13 +197,15 @@ def test_pause_stop_resume_matches_an_uninterrupted_run(prepared):
     assert json.loads((runs / "rb" / "status.json").read_text())["state"] == "paused"
     assert not (runs / "rb" / "PAUSE").exists()  # the request is used up
 
-    # STOP: the resumed leg stops in its first epoch (exit 5), dropping that
-    # epoch's work and its use of the shuffling generator.
+    # STOP: the resumed leg stops at the end of its first chunk (exit 5),
+    # with a checkpoint there; the next leg starts at the second chunk.
     (runs / "rb" / "STOP").write_text("")
     r = subprocess.run([sys.executable, str(script), "--resume", "rb"], env=env, capture_output=True, text=True)
     assert r.returncode == 5, r.stderr
     assert len((runs / "rb" / "epochs.jsonl").read_text().splitlines()) == done
     assert json.loads((runs / "rb" / "status.json").read_text())["state"] == "stopped"
+    st = torch.load(runs / "rb" / "state.pt", weights_only=False)
+    assert st["epoch"] == done and st["partial"]["epoch"] == done + 1 and st["partial"]["chunks_done"] == 1
     assert not (runs / "rb" / "STOP").exists()
     r = subprocess.run([sys.executable, str(script), "--resume", "rb"], env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
@@ -221,3 +223,36 @@ def test_pause_stop_resume_matches_an_uninterrupted_run(prepared):
     # A finished run can't be resumed.
     again = subprocess.run([sys.executable, str(script), "--resume", "rb"], env=env, capture_output=True, text=True)
     assert again.returncode != 0 and "already finished" in again.stderr
+
+
+def test_state_from_weights_rebuilds_the_checkpoint_but_adam(prepared):
+    """For full run 1 (no state.pt): the generator, RNG, best, counter and
+    learning rate rebuilt from epochs.jsonl and epoch_NN.pt equal what a
+    full checkpoint holds; only Adam's moments are fresh."""
+    import shutil
+    import chunks
+    root, _ = prepared
+    if not (root / "human" / "chunks" / "syn_s").exists():
+        chunks.build(root / "human" / "prep" / "syn", root / "human" / "chunks" / "syn_s", chunk=700, seed=1)
+    env = {**os.environ, "PLY_DATA": str(root)}
+    here = Path(__file__).resolve().parent
+    runs = root / "human" / "runs"
+    r = subprocess.run([sys.executable, str(here / "train_policy.py"), "--chunks", "syn_s", "--filter30", "--cpu",
+                        "--epochs", "3", "--patience", "3", "--blocks", "1", "--filters", "8", "--batch", "64",
+                        "--head", "conv", "--lr", "0.05", "--alarm-top1", "1.01", "--name", "rs"],
+                       env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    shutil.copytree(runs / "rs", runs / "rt")
+    (runs / "rt" / "state.pt").unlink()
+    r = subprocess.run([sys.executable, str(here / "state_from_weights.py"), "rt", "3"], env=env,
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    real, made = (torch.load(runs / n / "state.pt", weights_only=False) for n in ("rs", "rt"))
+    assert torch.equal(real["gen"], made["gen"]) and torch.equal(real["rng"], made["rng"])
+    assert real["best"] == made["best"] and real["bad"] == made["bad"] and made["epoch"] == 3
+    assert real["opt"]["param_groups"][0]["lr"] == made["opt"]["param_groups"][0]["lr"]
+    assert all(torch.equal(real["model"][k], made["model"][k]) for k in real["model"])
+    assert made["opt"]["state"] == {} and "rebuilt" in made
+    again = subprocess.run([sys.executable, str(here / "state_from_weights.py"), "rt", "3"], env=env,
+                           capture_output=True, text=True)
+    assert again.returncode != 0  # never overwrites a state.pt

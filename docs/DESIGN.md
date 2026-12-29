@@ -4798,6 +4798,35 @@ any full training run):*
   - an epoch from chunks trains on exactly the filtered training
     positions.
 
+*Pause, resume and full run 1's deviation (2026-12-29, the owner's
+decisions):*
+- **Full checkpoints:** train_policy.py writes `state.pt` after every
+  chunk (about 5 min of a full run) and every epoch. It holds the
+  weights, Adam's state with the learning rate, the epoch and the chunks
+  done in it (with their running loss), the best so far, the
+  stopping-rule counter, the data-order generator and the RNG.
+  - `--resume` continues from the next chunk with the same chunk order,
+    optimizer, learning rate and stopping-rule state.
+  - `tools/human/train_ctl.py` has status, pause (after the epoch), stop
+    (at the chunk's end, or within 200 steps) and resume.
+  - A temperature-guard stop is resumed from the last checkpoint and
+    logged.
+  - Tested exact on the CPU against an uninterrupted run.
+- **Full run 1 deviates:** it started before full checkpoints existed.
+  The 87 °C guard stopped it 8 minutes into epoch 8.
+  - It continues from epoch 7's weights. The learning rate, the best
+    epoch, the stopping-rule counter, the data-order generator and the
+    RNG are rebuilt exactly (`state_from_weights.py`, tested against a
+    real checkpoint).
+  - **Adam's moment estimates start fresh** at epoch 8: they were never
+    saved.
+- **Rule, agreed before any test result:** if full run 1's final test
+  top-1 differs from run 2's or run 3's by less than 0.3 points, or their
+  intervals overlap heavily, run 1 is rerun cleanly from scratch before
+  that comparison is reported.
+- No CPU-heavy work while a GPU run is on: the laptop's CPU and GPU share
+  their cooling.
+
 ## Weeks 10-11: evaluation (the report's core)
 
 On the 2026-11 test set (10,000 games per band, about 300-400k positions;

@@ -8162,3 +8162,35 @@ is using.
   identical. A finished run is refused. On the GPU a resumed run can
   differ by floating-point non-determinism.
 - tools/human 24/24.
+
+## 2026-12-29 — Full run 1 stopped by the 87 °C guard; continued from epoch 7 (a deviation)
+
+- **19:21:49:** the GPU reached 87 °C, about 8 minutes into epoch 8, and
+  the guard stopped run 1 (exit 3). Validation loss was still falling, so
+  the stopping rule hadn't ended it. Epoch 7 is best: validation loss
+  1.5506, top-1/3/5 50.37 / 78.35 / 87.84%.
+  - The temperature had climbed from 71 °C at 19:10. Epochs 2-7 had
+    already peaked at 83-86 °C.
+  - **I added to it:** tools/human tests on the CPU, about 19:18-19:21.
+    The CPU and GPU share the laptop's cooling. Rule now: no CPU-heavy
+    work during GPU runs.
+  - The guard's result.json is kept as result_leg1_gpu_stop.json.
+- **Owner's decision:** continue from epoch 7 with a fresh optimizer
+  state, logged as a deviation here and in DESIGN.md.
+  `tools/human/state_from_weights.py full1-noclock-f30-film 7` rebuilt
+  state.pt:
+  - rebuilt exactly: learning rate 0.001 (no cuts yet), best epoch 7,
+    counter 0, the generator (replayed over epochs 1-7) and the RNG;
+  - **started fresh:** Adam's moments.
+  - Test: on a 3-epoch CPU run, the rebuilt generator, RNG, best, counter,
+    learning rate and weights equal its real checkpoint. Only Adam's
+    state is empty.
+- **Agreed rule:** if run 1's final test top-1 differs from run 2's or 3's
+  by less than 0.3 points, or their intervals overlap heavily, run 1 is
+  rerun from scratch before that comparison is reported.
+- **Checkpoints are now per chunk** (about 5 min), so stop loses at most
+  the chunk in progress. Resume continues with the next chunk in the same
+  order, with the same optimizer, learning rate and stopping-rule state.
+  - Tests: the STOP leg now leaves a mid-epoch checkpoint (chunk 1 done),
+    and the run still ends identical to the uninterrupted one.
+  - tools/human 25/25, run with the GPU idle.
