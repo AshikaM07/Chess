@@ -167,3 +167,57 @@ def test_training_from_chunks(prepared, tmp_path):
     val = policy.validation_mask(d)
     assert rec["trained_positions"] == int((~val & (d.u16(74) >= 30)).sum())
     assert rec["val"]["n"] == int(val.sum())
+
+
+def test_pause_stop_resume_matches_an_uninterrupted_run(prepared):
+    """A run paused after an epoch, then stopped at once (STOP), then resumed
+    to the end gives the same epochs, stopping-rule state and weights as one
+    run straight through (CPU: exactly)."""
+    import time
+    import chunks
+    root, _ = prepared
+    chunks.build(root / "human" / "prep" / "syn", root / "human" / "chunks" / "syn_r", chunk=700, seed=1)
+    env = {**os.environ, "PLY_DATA": str(root)}
+    script = Path(__file__).resolve().parent / "train_policy.py"
+    runs = root / "human" / "runs"
+    args = ["--chunks", "syn_r", "--filter30", "--cpu", "--epochs", "5", "--patience", "3", "--blocks", "1",
+            "--filters", "8", "--batch", "64", "--head", "conv", "--film", "--lr", "0.01", "--alarm-top1", "1.01"]
+    a = subprocess.run([sys.executable, str(script), *args, "--name", "ra"], env=env, capture_output=True, text=True)
+    assert a.returncode == 0, a.stderr
+
+    b = subprocess.Popen([sys.executable, str(script), *args, "--name", "rb"], env=env,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    while not (runs / "rb" / "status.json").exists() and b.poll() is None:
+        time.sleep(0.05)
+    (runs / "rb" / "PAUSE").write_text("")
+    _, err = b.communicate()
+    assert b.returncode == 4, err  # paused after an epoch
+    done = len((runs / "rb" / "epochs.jsonl").read_text().splitlines())
+    assert 1 <= done < 5 and not (runs / "rb" / "result.json").exists()
+    assert json.loads((runs / "rb" / "status.json").read_text())["state"] == "paused"
+    assert not (runs / "rb" / "PAUSE").exists()  # the request is used up
+
+    # STOP: the resumed leg stops in its first epoch (exit 5), dropping that
+    # epoch's work and its use of the shuffling generator.
+    (runs / "rb" / "STOP").write_text("")
+    r = subprocess.run([sys.executable, str(script), "--resume", "rb"], env=env, capture_output=True, text=True)
+    assert r.returncode == 5, r.stderr
+    assert len((runs / "rb" / "epochs.jsonl").read_text().splitlines()) == done
+    assert json.loads((runs / "rb" / "status.json").read_text())["state"] == "stopped"
+    assert not (runs / "rb" / "STOP").exists()
+    r = subprocess.run([sys.executable, str(script), "--resume", "rb"], env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    ea = [json.loads(x) for x in (runs / "ra" / "epochs.jsonl").read_text().splitlines()]
+    eb = [json.loads(x) for x in (runs / "rb" / "epochs.jsonl").read_text().splitlines()]
+    assert [e["epoch"] for e in eb] == [e["epoch"] for e in ea]
+    for x, y in zip(ea, eb):
+        assert x["train_loss"] == y["train_loss"] and x["val"]["loss"] == y["val"]["loss"] and x["lr"] == y["lr"]
+    sa, sb = (torch.load(runs / n / "state.pt", weights_only=False) for n in ("ra", "rb"))
+    assert sa["best"] == sb["best"] and sa["bad"] == sb["bad"] and sa["epoch"] == sb["epoch"]
+    assert all(torch.equal(sa["model"][k], sb["model"][k]) for k in sa["model"])
+    assert torch.equal(sa["gen"], sb["gen"])
+    assert json.loads((runs / "rb" / "result.json").read_text())["best_epoch"] == \
+        json.loads((runs / "ra" / "result.json").read_text())["best_epoch"]
+    # A finished run can't be resumed.
+    again = subprocess.run([sys.executable, str(script), "--resume", "rb"], env=env, capture_output=True, text=True)
+    assert again.returncode != 0 and "already finished" in again.stderr

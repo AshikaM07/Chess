@@ -13,6 +13,16 @@ temperature; the time. The epoch with the lowest validation loss is kept
 learning rate is cut by 0.3 at each). Stops at once if the GPU reaches 87 C
 (train.py's guard), pauses on battery, and stops with exit 2 if any
 validation top-1 passes 65% (the owner's leakage alarm).
+
+Pause and resume (tools/human/train_ctl.py: pause, stop, resume, status):
+after every epoch a full checkpoint, state.pt, is written atomically: the
+weights, Adam's state, the learning rate, the epoch, the best so far, the
+stopping rule's counter, the data-order generator and the global RNG. A
+file PAUSE in the run's folder stops the run after the current epoch
+(exit 4); STOP stops it within a few hundred steps, dropping the epoch in
+progress (exit 5). `--resume NAME` continues from state.pt with the run's
+own settings: the same chunk orders and shuffles, the same stopping-rule
+state, as if never stopped. A GPU stop (87 C, exit 3) resumes the same way.
 """
 from __future__ import annotations
 
@@ -105,7 +115,8 @@ def main():
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--data", help="a human_prep output, held on the GPU whole (pilots)")
     src.add_argument("--chunks", help="a chunks.py output: one chunk on the GPU at a time (full runs)")
-    ap.add_argument("--name", required=True)
+    src.add_argument("--resume", metavar="NAME", help="continue run NAME from its state.pt, with its own settings")
+    ap.add_argument("--name")
     ap.add_argument("--filter30", action="store_true", help="drop training positions with under 30 s left")
     ap.add_argument("--clock", action="store_true", help="feed the four clock inputs")
     ap.add_argument("--blocks", type=int, default=6)
@@ -120,7 +131,20 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--max-train", type=int, default=0, help="for tests: use only the first N training positions")
     ap.add_argument("--cpu", action="store_true", help="for tests")
+    ap.add_argument("--alarm-top1", type=float, default=ALARM_TOP1, help="for tests only: the leakage alarm's level")
     a = ap.parse_args()
+    resume = a.resume
+    if resume:
+        out = CHESS_DATA / "human" / "runs" / resume
+        if not (out / "settings.json").exists():
+            sys.exit(f"{out}: no such run")
+        if (out / "ALARM.txt").exists():
+            sys.exit(f"{out}: stopped by the leakage alarm: check before resuming")
+        saved = json.loads((out / "settings.json").read_text())
+        a = argparse.Namespace(**{k: saved[k] for k in vars(a) if k in saved})
+        a.resume, a.alarm_top1 = resume, saved.get("alarm_top1", ALARM_TOP1)
+    elif not a.name:
+        ap.error("--name is required with --data or --chunks")
 
     if not a.cpu:
         b = psutil.sensors_battery()
@@ -129,9 +153,15 @@ def main():
         if not torch.cuda.is_available():
             sys.exit("no CUDA GPU")
     out = CHESS_DATA / "human" / "runs" / a.name
-    if out.exists():
-        sys.exit(f"{out} exists: choose another --name")
-    out.mkdir(parents=True)
+    if not resume:
+        if out.exists():
+            sys.exit(f"{out} exists: choose another --name")
+        out.mkdir(parents=True)
+    state = torch.load(out / "state.pt", weights_only=False) if resume and (out / "state.pt").exists() else None
+    if resume and not state and (out / "epochs.jsonl").exists() and (out / "epochs.jsonl").read_text().strip():
+        sys.exit(f"{out}: epochs done but no state.pt (a run from before full checkpoints): it can't be resumed exactly")
+    if state and state["finished"]:
+        sys.exit(f"{out}: already finished ({state['finished']})")
     psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 10)
     torch.set_num_threads(1)
     torch.manual_seed(a.seed)
@@ -187,24 +217,64 @@ def main():
                 "train_dropped_by_filter": dropped,
                 "val_games_share": "5% of games (hash of the Lichess id)", "planes": policy.PLANES,
                 "policy": policy.POLICY}
-    (out / "settings.json").write_text(json.dumps(settings, indent=1))
+    if not resume:
+        (out / "settings.json").write_text(json.dumps(settings, indent=1))
     say(f"data: {n_pos:,} positions; train {n_train:,}{' (before the 30 s filter)' if a.chunks else ''}, "
         f"validation {len(va_idx):,} ({time.time() - t0:.0f} s)")
 
     model = policy.Net(a.blocks, a.filters, a.head, a.film).to(dev)
     say(f"model {a.blocks}x{a.filters}, {a.head} head{', FiLM' if a.film else ''}: {sum(p.numel() for p in model.parameters()):,} weights")
     opt = torch.optim.Adam(model.parameters(), lr=a.lr)
+    gen = torch.Generator(device=dev).manual_seed(a.seed)
+    best, bad, code, first, spent = None, 0, 0, 1, 0.0
+    if state:
+        model.load_state_dict(state["model"])
+        opt.load_state_dict(state["opt"])
+        gen.set_state(state["gen"])
+        torch.set_rng_state(state["rng"])
+        best, bad, first, spent = state["best"], state["bad"], state["epoch"] + 1, state["seconds"]
+    if resume:
+        # Drop whatever an interrupted epoch left after the checkpoint.
+        done = first - 1
+        if (out / "epochs.jsonl").exists():
+            keep = [l for l in (out / "epochs.jsonl").read_text().splitlines() if json.loads(l)["epoch"] <= done]
+            (out / "epochs.jsonl").write_text("".join(l + "\n" for l in keep))
+        for f in out.glob("epoch_*.pt"):
+            if int(f.stem.split("_")[1]) > done:
+                f.unlink()
+        if best:
+            (out / "best.pt").write_bytes((out / f"epoch_{best[0]:02d}.pt").read_bytes())
+        elif (out / "best.pt").exists():
+            (out / "best.pt").unlink()
+        say(f"resumed after epoch {done} (best {best[0] if best else None}, {bad} without a new best, "
+            f"lr {opt.param_groups[0]['lr']:.3g})")
     gpu = None
     if not a.cpu:
         from train import GpuLog  # Phase 4's guard: nvidia-smi every 30 s, too_hot at 87 C
-        gpu = GpuLog(out / "gpu.csv")
+        legs = len(list(out.glob("gpu*.csv")))
+        gpu = GpuLog(out / ("gpu.csv" if legs == 0 else f"gpu_resume{legs}.csv"))
         gpu.start()
-    gen = torch.Generator(device=dev).manual_seed(a.seed)
-    best, bad, code = None, 0, 0
+
+    def status(st, msg=""):
+        (out / "status.json").write_text(json.dumps({
+            "state": st, "pid": os.getpid(), "epochs_done": epoch_done,
+            "best_epoch": best[0] if best else None, "best_val_loss": best[1] if best else None,
+            "epochs_without_new_best": bad, "patience": a.patience, "lr": opt.param_groups[0]["lr"],
+            "epoch_cap": a.epochs, "message": msg, "updated": time.strftime("%Y-%m-%d %H:%M:%S")}, indent=1))
+
+    def checkpoint(epoch, finished):
+        tmp = out / "state.pt.tmp"
+        torch.save({"epoch": epoch, "model": model.state_dict(), "opt": opt.state_dict(),
+                    "gen": gen.get_state(), "rng": torch.get_rng_state(), "best": best, "bad": bad,
+                    "seconds": spent + time.time() - t0, "finished": finished}, tmp)
+        os.replace(tmp, out / "state.pt")
+
+    epoch_done = first - 1
+    status("running")
     if not a.cpu:
         say(f"stay-awake request {'set' if keep_awake(True) else 'NOT set'} (while training runs)")
     try:
-        for epoch in range(1, a.epochs + 1):
+        for epoch in range(first, a.epochs + 1):
             te = time.time()
             if gpu:
                 gpu.max_temp = None
@@ -214,8 +284,13 @@ def main():
                     if steps % 500 == 0 and not a.cpu:
                         wait_for_power(say)
                     if gpu and gpu.too_hot:
-                        say("GPU reached 87 C: stopped")
+                        say(f"GPU reached 87 C: stopped in epoch {epoch} (resume continues after epoch {epoch - 1})")
                         code = 3
+                        break
+                    if steps % 200 == 0 and (out / "STOP").exists():
+                        say(f"STOP: stopped in epoch {epoch} (resume continues after epoch {epoch - 1})")
+                        (out / "STOP").unlink(missing_ok=True)  # done: a resume mustn't see it again
+                        code = 5
                         break
                     j = perm[i:i + a.batch]
                     with torch.autocast("cuda", dtype=torch.bfloat16, enabled=not a.cpu):
@@ -243,8 +318,8 @@ def main():
             say(f"epoch {epoch}: train {rec['train_loss']:.4f} val {ev['loss']:.4f} top1/3/5 "
                 f"{ev['top1']:.4f}/{ev['top3']:.4f}/{ev['top5']:.4f} | {bands} | >=30s top1 "
                 f"{'-' if t30 is None else f'{t30:.4f}'} | GPU max {rec['gpu_max_c']} C | {rec['seconds']} s")
-            if ev["top1"] > ALARM_TOP1 or any(v["top1"] > ALARM_TOP1 for v in ev["bands"].values()):
-                (out / "ALARM.txt").write_text(f"epoch {epoch}: validation top-1 above {ALARM_TOP1}: check for "
+            if ev["top1"] > a.alarm_top1 or any(v["top1"] > a.alarm_top1 for v in ev["bands"].values()):
+                (out / "ALARM.txt").write_text(f"epoch {epoch}: validation top-1 above {a.alarm_top1}: check for "
                                                "leakage before anything else\n")
                 say("ALARM: validation top-1 above 65%: stopped, check for leakage")
                 code = 2
@@ -256,19 +331,37 @@ def main():
                 bad += 1
                 for g in opt.param_groups:
                     g["lr"] *= 0.3
-                if bad >= a.patience:
-                    say(f"no new best for {bad} epochs: stopped")
-                    break
+            finished = ("stopping rule" if bad >= a.patience else "epoch cap" if epoch == a.epochs else None)
+            checkpoint(epoch, finished)
+            epoch_done = epoch
+            if finished == "stopping rule":
+                say(f"no new best for {bad} epochs: stopped")
+                break
+            if not finished and (out / "PAUSE").exists():
+                say(f"PAUSE: paused after epoch {epoch} (resume: tools/human/train_ctl.py resume {a.name})")
+                (out / "PAUSE").unlink(missing_ok=True)
+                code = 4
+                break
+            status("running")
+    except BaseException:
+        status("crashed", "see train.log / the console; resume continues after the last checkpoint")
+        raise
     finally:
         if gpu:
             gpu.stop.set()
         if not a.cpu:
             keep_awake(False)
+    minutes = round((spent + time.time() - t0) / 60, 1)
+    st = {0: "finished", 2: "alarm", 3: "stopped (GPU too hot)", 4: "paused", 5: "stopped"}[code]
+    status(st)
+    if code in (3, 4, 5):
+        say(f"{st} after epoch {epoch_done}; best so far {best[0] if best else None}; {minutes} min in all")
+        sys.exit(code)
     (out / "result.json").write_text(json.dumps({"best_epoch": best[0] if best else None,
                                                  "best_val_loss": best[1] if best else None, "exit": code,
-                                                 "minutes": round((time.time() - t0) / 60, 1)}, indent=1))
+                                                 "minutes": minutes}, indent=1))
     say(f"best epoch {best[0] if best else None} (val loss {best[1] if best else float('nan'):.4f}); "
-        f"{(time.time() - t0) / 60:.1f} min")
+        f"{minutes} min")
     sys.exit(code)
 
 

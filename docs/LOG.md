@@ -8115,3 +8115,50 @@ is using.
   already do. Locally tools/human runs 23/23; with torch hidden (as on
   CI) 16 pass and test_policy is skipped. The PyTorch tests stay
   local-only, like tools/nnue's.
+
+## 2026-12-29 — Pause and resume for train_policy.py (full checkpoints)
+
+- **Owner's question: can run 1 be paused and resumed?** Not exactly.
+  The trainer saved only the weights each epoch (epoch_NN.pt, best.pt).
+  It did not save:
+  - Adam's moments;
+  - the learning rate after its cuts;
+  - the stopping rule's counter;
+  - the shuffling generator's state.
+  The counter and learning rate could be rebuilt from epochs.jsonl, and
+  the generator by replaying it, but Adam's state is lost. So a resumed
+  run 1 would only be approximate. Run 1 keeps running on the code it
+  started with.
+- **Added, for runs 2 and 3 onward:**
+  - `state.pt`, written atomically after every epoch. It holds the
+    weights, Adam's state with the learning rate, the epoch, the best so
+    far, the stopping-rule counter, the data-order generator, the global
+    RNG, the time spent and whether the run has finished.
+  - `--resume NAME`: continues with the run's own settings.json. Before
+    going on, it removes anything an interrupted epoch left behind (later
+    epochs.jsonl lines and epoch_NN.pt files) and rewrites best.pt from
+    the best epoch. A finished run, an alarmed run, or a run without
+    state.pt but with epochs done is refused.
+  - `status.json`: running / paused / stopped / stopped (GPU too hot) /
+    finished / alarm / crashed.
+  - `tools/human/train_ctl.py`:
+    - `status NAME`: the run's state, epochs, best and stopping-rule
+      state; it also works on run 1;
+    - `pause NAME`: a PAUSE file; the trainer finishes the epoch,
+      checkpoints and exits 4;
+    - `stop NAME`: a STOP file, checked every 200 steps (about 7 s on
+      the full data); the epoch in progress is dropped and the trainer
+      exits 5;
+    - `resume NAME`: starts `--resume` at Idle, detached, with its
+      console in console.log.
+    The trainer removes a request once it acts on it. pause and stop
+    refuse a trainer that predates them, such as run 1.
+  - A GPU stop at 87 °C (exit 3) can now be resumed too.
+  - Each resumed leg writes its own GPU log, gpu_resumeN.csv.
+- **Test** (CPU, exact): a run paused after an epoch, then STOPped in
+  its first resumed epoch, then resumed to the end, matches an
+  uninterrupted run exactly. The losses and learning rate of every epoch,
+  the best epoch, the counter, the generator's state and every weight are
+  identical. A finished run is refused. On the GPU a resumed run can
+  differ by floating-point non-determinism.
+- tools/human 24/24.
