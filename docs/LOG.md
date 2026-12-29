@@ -8212,3 +8212,14 @@ is using.
   learning rate 0.001.
 - 331 min of training in all so far. The run hasn't been ended by the
   stopping rule; it stays open until the owner says resume.
+
+## 2026-12-29 — Full run 1 resumed (21:21) and paused after epoch 11 (21:48), on the owner's word
+
+- Resumed at 21:21:40 from chunk 2 of epoch 11 (best 10, counter 0,
+  learning rate 0.001). The owner asked for a pause after epoch 11
+  (`train_ctl.py pause`).
+- Epoch 11: validation loss **1.5411** (new best), top-1/3/5 50.61 /
+  78.58 / 88.05%; per band 49.6 / 50.4 / 50.8 / 51.2 / 51.1%. GPU at
+  most 83 °C. 1927 s, its first chunk counted from the earlier leg.
+- Paused at 21:48:11 with a full checkpoint at the end of the epoch (exit
+  4). 355 min of training in all. A resume starts epoch 12.
