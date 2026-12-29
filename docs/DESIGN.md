@@ -4772,6 +4772,28 @@ any full training run):*
     shuffled-rating cost by at least 0.3 points without lowering top-1.
     Otherwise the plainer run 1b net is used.
 
+*Full-run training from chunks (built 2026-12-29, the owner's order):*
+- 60M positions with their legal moves (about 10 GB) fit neither the
+  GPU's 6 GB nor this laptop's 16 GB of RAM.
+- `tools/human/chunks.py build` reads human_prep's output through memory
+  maps and writes:
+  - the validation set (the same rule: 5% of games by BLAKE2b of the id);
+  - the training positions under one seeded permutation, cut into chunks
+    of 10M.
+- `train_policy.py --chunks NAME` holds the validation set and one chunk
+  on the GPU. It takes the chunks in a fresh seeded order each epoch,
+  shuffles inside each chunk, and applies the 30 s filter at load. So an
+  epoch sees every training position once, as with `--data`.
+- **Epoch cap 40** (was 12 for the pilots) so the stopping rule (2 epochs
+  without a new best validation loss) ends the full runs.
+- Tests:
+  - the chunks hold exactly the training positions, and val exactly the
+    validation positions;
+  - every record keeps its own legal moves;
+  - the same seed gives the same chunks;
+  - an epoch from chunks trains on exactly the filtered training
+    positions.
+
 ## Weeks 10-11: evaluation (the report's core)
 
 On the 2026-11 test set (10,000 games per band, about 300-400k positions;

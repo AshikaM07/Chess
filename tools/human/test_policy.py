@@ -125,3 +125,45 @@ def test_film_starts_as_the_plain_net_and_reads_the_rating_planes(prepared):
     x2[:, 19:21] = 1.0
     assert not torch.allclose(film(x), film(x2))  # the rating planes now reach every block
     print(sum(p.numel() for p in policy.Net(6, 64, "conv", film=True).parameters()))
+
+
+def test_chunks_hold_exactly_the_split(prepared, tmp_path):
+    import chunks
+    root, d = prepared
+    info = chunks.build(root / "human" / "prep" / "syn", tmp_path / "c", chunk=700, seed=3)
+    val = policy.validation_mask(d)
+    rows = lambda data: sorted(bytes(r) for r in data.prep.numpy())  # noqa: E731
+    v = chunks.load_part(tmp_path / "c" / "val.prep", "cpu")
+    assert info["val"] == int(val.sum()) == len(v) and info["positions"] == len(d)
+    assert rows(v) == sorted(bytes(r) for r in d.prep[val].numpy())
+    parts = [chunks.load_part(p, "cpu") for p in sorted((tmp_path / "c").glob("chunk_*.prep"))]
+    assert [len(p) for p in parts] == info["chunks"] and all(len(p) <= 700 for p in parts)
+    assert sorted(r for p in parts for r in rows(p)) == sorted(bytes(r) for r in d.prep[~val].numpy())
+    # Each record's legal moves came along with it: same mask as in the source.
+    src = {bytes(r): i for i, r in enumerate(d.prep.numpy())}
+    for p in parts[:2] + [v]:
+        k = torch.arange(len(p))
+        back = torch.tensor([src[bytes(r)] for r in p.prep.numpy()])
+        assert torch.equal(policy.legal_mask(p, k), policy.legal_mask(d, back))
+    # Shuffled: the first chunk isn't simply the first records.
+    assert rows(parts[0]) != sorted(bytes(r) for r in d.prep[~val][:len(parts[0])].numpy())
+    # The same seed gives the same chunks.
+    chunks.build(root / "human" / "prep" / "syn", tmp_path / "c2", chunk=700, seed=3)
+    assert (tmp_path / "c" / "chunk_000.prep").read_bytes() == (tmp_path / "c2" / "chunk_000.prep").read_bytes()
+
+
+def test_training_from_chunks(prepared, tmp_path):
+    import chunks
+    root, d = prepared
+    chunks.build(root / "human" / "prep" / "syn", root / "human" / "chunks" / "syn", chunk=900, seed=1)
+    env = {**os.environ, "PLY_DATA": str(root)}
+    script = Path(__file__).resolve().parent / "train_policy.py"
+    r = subprocess.run([sys.executable, str(script), "--chunks", "syn", "--name", "tc", "--filter30", "--cpu",
+                        "--epochs", "1", "--blocks", "1", "--filters", "8", "--batch", "256", "--head", "conv"],
+                       env=env, capture_output=True, text=True)
+    assert r.returncode in (0, 2), r.stderr  # 2: the alarm (repetitive games)
+    out = root / "human" / "runs" / "tc"
+    rec = json.loads((out / "epochs.jsonl").read_text().splitlines()[0])
+    val = policy.validation_mask(d)
+    assert rec["trained_positions"] == int((~val & (d.u16(74) >= 30)).sum())
+    assert rec["val"]["n"] == int(val.sum())

@@ -102,7 +102,9 @@ def evaluate(model, data, idx, clock, batch=4096):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", required=True)
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--data", help="a human_prep output, held on the GPU whole (pilots)")
+    src.add_argument("--chunks", help="a chunks.py output: one chunk on the GPU at a time (full runs)")
     ap.add_argument("--name", required=True)
     ap.add_argument("--filter30", action="store_true", help="drop training positions with under 30 s left")
     ap.add_argument("--clock", action="store_true", help="feed the four clock inputs")
@@ -110,7 +112,8 @@ def main():
     ap.add_argument("--filters", type=int, default=64)
     ap.add_argument("--head", choices=("fc", "conv"), default="fc")
     ap.add_argument("--film", action="store_true", help="the ratings also scale and shift every block")
-    ap.add_argument("--epochs", type=int, default=12)
+    ap.add_argument("--epochs", type=int, default=40,
+                    help="a cap only: the stopping rule (--patience) is meant to end the run (pilots used 12)")
     ap.add_argument("--patience", type=int, default=2)
     ap.add_argument("--batch", type=int, default=1024)
     ap.add_argument("--lr", type=float, default=1e-3)
@@ -142,21 +145,51 @@ def main():
         log.flush()
 
     t0 = time.time()
-    data = policy.load(CHESS_DATA / "human" / "prep" / a.data, dev)
-    val = policy.validation_mask(data)
-    tm = data.u16(74)
-    train_m = ~val & ((tm >= 30) if a.filter30 else torch.ones_like(val))
-    tr_idx = torch.nonzero(train_m).squeeze(1)
-    va_idx = torch.nonzero(val).squeeze(1)
-    if a.max_train:
-        tr_idx = tr_idx[:a.max_train]
-    settings = {**vars(a), "positions": len(data), "train": len(tr_idx), "val": len(va_idx),
-                "train_dropped_by_filter": int((~val).sum()) - len(tr_idx) if not a.max_train else None,
+    if a.data:
+        data = policy.load(CHESS_DATA / "human" / "prep" / a.data, dev)
+        val = policy.validation_mask(data)
+        tm = data.u16(74)
+        train_m = ~val & ((tm >= 30) if a.filter30 else torch.ones_like(val))
+        tr_idx = torch.nonzero(train_m).squeeze(1)
+        va_idx = torch.nonzero(val).squeeze(1)
+        if a.max_train:
+            tr_idx = tr_idx[:a.max_train]
+        vdata = data
+        n_pos, n_train = len(data), len(tr_idx)
+        dropped = int((~val).sum()) - len(tr_idx) if not a.max_train else None
+
+        def parts(gen, epoch):
+            yield data, tr_idx[torch.randperm(len(tr_idx), generator=gen, device=dev)]
+    else:
+        import chunks
+        croot = CHESS_DATA / "human" / "chunks" / a.chunks
+        info = json.loads((croot / "chunks.json").read_text())
+        vdata = chunks.load_part(croot / "val.prep", dev)
+        va_idx = torch.arange(len(vdata), device=dev)
+        files = sorted(croot.glob("chunk_*.prep"))
+        if len(files) != len(info["chunks"]):
+            sys.exit(f"{croot}: {len(files)} chunk files, chunks.json lists {len(info['chunks'])}")
+        n_pos, n_train, dropped = info["positions"], info["train"], None  # filtered counts: per epoch, in the log
+
+        def parts(gen, epoch):
+            """The chunks in a fresh order each epoch (seeded by --seed and the
+            epoch), each shuffled inside; one chunk on the device at a time."""
+            order = torch.randperm(len(files), generator=torch.Generator().manual_seed(a.seed * 1000 + epoch))
+            for c in order.tolist():
+                d = chunks.load_part(files[c], dev)
+                keep = (d.u16(74) >= 30) if a.filter30 else torch.ones(len(d), dtype=torch.bool, device=dev)
+                idx = torch.nonzero(keep).squeeze(1)
+                yield d, idx[torch.randperm(len(idx), generator=gen, device=dev)]
+                del d, keep, idx
+                if dev.type == "cuda":
+                    torch.cuda.empty_cache()
+    settings = {**vars(a), "positions": n_pos, "train": n_train, "val": len(va_idx),
+                "train_dropped_by_filter": dropped,
                 "val_games_share": "5% of games (hash of the Lichess id)", "planes": policy.PLANES,
                 "policy": policy.POLICY}
     (out / "settings.json").write_text(json.dumps(settings, indent=1))
-    say(f"data: {len(data):,} positions; train {len(tr_idx):,}, validation {len(va_idx):,} "
-        f"({time.time() - t0:.0f} s)")
+    say(f"data: {n_pos:,} positions; train {n_train:,}{' (before the 30 s filter)' if a.chunks else ''}, "
+        f"validation {len(va_idx):,} ({time.time() - t0:.0f} s)")
 
     model = policy.Net(a.blocks, a.filters, a.head, a.film).to(dev)
     say(f"model {a.blocks}x{a.filters}, {a.head} head{', FiLM' if a.film else ''}: {sum(p.numel() for p in model.parameters()):,} weights")
@@ -175,30 +208,33 @@ def main():
             te = time.time()
             if gpu:
                 gpu.max_temp = None
-            perm = tr_idx[torch.randperm(len(tr_idx), generator=gen, device=dev)]
-            total, steps = 0.0, 0
-            for i in range(0, len(perm), a.batch):
-                if steps % 500 == 0 and not a.cpu:
-                    wait_for_power(say)
-                if gpu and gpu.too_hot:
-                    say("GPU reached 87 C: stopped")
-                    code = 3
+            total, steps, seen = 0.0, 0, 0
+            for data_p, perm in parts(gen, epoch):
+                for i in range(0, len(perm), a.batch):
+                    if steps % 500 == 0 and not a.cpu:
+                        wait_for_power(say)
+                    if gpu and gpu.too_hot:
+                        say("GPU reached 87 C: stopped")
+                        code = 3
+                        break
+                    j = perm[i:i + a.batch]
+                    with torch.autocast("cuda", dtype=torch.bfloat16, enabled=not a.cpu):
+                        y = model(policy.planes(data_p, j, a.clock))
+                    loss = F.cross_entropy(y.float() + policy.legal_mask(data_p, j), data_p.u16(68, j))
+                    opt.zero_grad(set_to_none=True)
+                    loss.backward()
+                    opt.step()
+                    total += float(loss.detach())
+                    steps += 1
+                seen += len(perm)
+                if code:
                     break
-                j = perm[i:i + a.batch]
-                with torch.autocast("cuda", dtype=torch.bfloat16, enabled=not a.cpu):
-                    y = model(policy.planes(data, j, a.clock))
-                loss = F.cross_entropy(y.float() + policy.legal_mask(data, j), data.u16(68, j))
-                opt.zero_grad(set_to_none=True)
-                loss.backward()
-                opt.step()
-                total += float(loss.detach())
-                steps += 1
             if code:
                 break
-            ev = evaluate(model, data, va_idx, a.clock)
+            ev = evaluate(model, vdata, va_idx, a.clock)
             rec = {"epoch": epoch, "train_loss": total / max(steps, 1), "lr": opt.param_groups[0]["lr"],
                    "val": ev, "gpu_max_c": gpu.max_temp if gpu else None, "seconds": round(time.time() - te),
-                   "positions_per_s": round(len(perm) / max(time.time() - te, 1e-9))}
+                   "positions_per_s": round(seen / max(time.time() - te, 1e-9)), "trained_positions": seen}
             with open(out / "epochs.jsonl", "a") as f:
                 f.write(json.dumps(rec) + "\n")
             torch.save(model.state_dict(), out / f"epoch_{epoch:02d}.pt")
