@@ -4748,6 +4748,30 @@ rules):*
 - The stay-awake request: train_policy.py asks Windows not to sleep while
   it runs (SetThreadExecutionState). No system setting changes.
 
+*Rating-signal checks (the owner's order, 2026-12-29; pilot work, before
+any full training run):*
+- **(b) Diagnostic** (`tools/human/rating_diag.py`, validation data, run
+  1b's kept epoch). The model is run with both rating planes at band A and
+  at band B, for 1100 vs 1900 and for 1500 vs 1700. Reported:
+  - the share of positions whose top move changes;
+  - KL in both directions and total variation over legal moves;
+  - the probability of the played move under each.
+- **(a) FiLM ablation, "run 1c":** run 1b exactly (conv head, no clock,
+  the 30 s filter, the same data, split, seed and 12-epoch cap), plus FiLM.
+  - A 2→32→768 network of the two rating inputs gives each block's output
+    a per-filter scale (1 + γ) and shift β.
+  - It is zero-initialised, so it starts as run 1b's net. +25,440 weights
+    (525,609 in all).
+  - The rating planes stay as inputs too, and FiLM reads them back from the
+    input, so the cross-band check changes both.
+  - Judged against run 1b on validation top-1/3/5 and loss, the cross-band
+    table (diagonal peaks, spread), the shuffled-rating cost and the (b)
+    diagnostic.
+  - **Rule, written before the run:** FiLM goes into the full runs if it
+    raises validation top-1 by at least 0.2 points, or raises the
+    shuffled-rating cost by at least 0.3 points without lowering top-1.
+    Otherwise the plainer run 1b net is used.
+
 ## Weeks 10-11: evaluation (the report's core)
 
 On the 2026-11 test set (10,000 games per band, about 300-400k positions;

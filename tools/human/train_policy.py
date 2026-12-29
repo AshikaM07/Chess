@@ -109,6 +109,7 @@ def main():
     ap.add_argument("--blocks", type=int, default=6)
     ap.add_argument("--filters", type=int, default=64)
     ap.add_argument("--head", choices=("fc", "conv"), default="fc")
+    ap.add_argument("--film", action="store_true", help="the ratings also scale and shift every block")
     ap.add_argument("--epochs", type=int, default=12)
     ap.add_argument("--patience", type=int, default=2)
     ap.add_argument("--batch", type=int, default=1024)
@@ -157,8 +158,8 @@ def main():
     say(f"data: {len(data):,} positions; train {len(tr_idx):,}, validation {len(va_idx):,} "
         f"({time.time() - t0:.0f} s)")
 
-    model = policy.Net(a.blocks, a.filters, a.head).to(dev)
-    say(f"model {a.blocks}x{a.filters}, {a.head} head: {sum(p.numel() for p in model.parameters()):,} weights")
+    model = policy.Net(a.blocks, a.filters, a.head, a.film).to(dev)
+    say(f"model {a.blocks}x{a.filters}, {a.head} head{', FiLM' if a.film else ''}: {sum(p.numel() for p in model.parameters()):,} weights")
     opt = torch.optim.Adam(model.parameters(), lr=a.lr)
     gpu = None
     if not a.cpu:

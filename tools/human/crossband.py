@@ -59,7 +59,7 @@ def main():
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     data = policy.load(CHESS_DATA / "human" / "prep" / a.data, dev)
     val = policy.validation_mask(data)
-    model = policy.Net(s["blocks"], s["filters"], head=s.get("head", "fc")).to(dev)
+    model = policy.Net(s["blocks"], s["filters"], head=s.get("head", "fc"), film=s.get("film", False)).to(dev)
     model.load_state_dict(torch.load(run / a.checkpoint, map_location=dev))
     model.eval()
     gen = torch.Generator(device=dev).manual_seed(1)

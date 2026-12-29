@@ -104,3 +104,24 @@ def test_conv_head_map(prepared):
     assert torch.all(y[:, (m == dummy).nonzero().squeeze(1)] == 0)  # the never-legal classes
     assert sum(p.numel() for p in policy.Net(6, 64, "conv").parameters()) == 500_169
     assert sum(p.numel() for p in policy.Net(6, 64, "fc").parameters()) == 9_000_776
+
+
+def test_film_starts_as_the_plain_net_and_reads_the_rating_planes(prepared):
+    _, d = prepared
+    torch.manual_seed(0)
+    plain = policy.Net(2, 8, "conv")
+    torch.manual_seed(0)
+    film = policy.Net(2, 8, "conv", film=True)
+    film.load_state_dict({**film.state_dict(), **plain.state_dict()})
+    plain.eval(); film.eval()
+    x = policy.planes(d, torch.arange(8), clock=False)
+    assert torch.allclose(plain(x), film(x))  # zero-initialised: identical at the start
+    extra = sum(p.numel() for p in film.parameters()) - sum(p.numel() for p in plain.parameters())
+    assert extra == (2 * 32 + 32) + (32 * 2 * 2 * 8 + 2 * 2 * 8)
+    with torch.no_grad():
+        film.film[2].bias.normal_()
+        film.film[2].weight.normal_()
+    x2 = x.clone()
+    x2[:, 19:21] = 1.0
+    assert not torch.allclose(film(x), film(x2))  # the rating planes now reach every block
+    print(sum(p.numel() for p in policy.Net(6, 64, "conv", film=True).parameters()))

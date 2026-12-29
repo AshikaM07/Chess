@@ -133,9 +133,12 @@ class Block(nn.Module):
         self.c1, self.b1 = nn.Conv2d(c, c, 3, padding=1, bias=False), nn.BatchNorm2d(c)
         self.c2, self.b2 = nn.Conv2d(c, c, 3, padding=1, bias=False), nn.BatchNorm2d(c)
 
-    def forward(self, x):
+    def forward(self, x, gamma=None, beta=None):
         y = torch.relu(self.b1(self.c1(x)))
-        return torch.relu(x + self.b2(self.c2(y)))
+        y = self.b2(self.c2(y))
+        if gamma is not None:  # FiLM: the rating scales and shifts the block's output
+            y = y * (1 + gamma[:, :, None, None]) + beta[:, :, None, None]
+        return torch.relu(x + y)
 
 
 # Leela-style move planes (the conv head): 73 planes per from-square, the
@@ -172,16 +175,27 @@ def conv_policy_map() -> torch.Tensor:
 
 
 class Net(nn.Module):
-    """Residual CNN: a 3x3 stem, `blocks` residual blocks of `filters`, then a
-    policy head:
+    """Residual CNN: a 3x3 stem, `blocks` residual blocks of `filters`
+    (with film=True, each block's output is also scaled and shifted by a
+    small network of the two ratings), then a policy head:
       fc:   a 1x1 conv to 32 planes and a linear layer to the 4,168 logits
             (run 1; 8.5M of its 9.0M weights);
       conv: a 3x3 conv (filters) and a 1x1 conv to 73 move planes, gathered
             into the 4,168 classes by conv_policy_map (Leela's layout)."""
 
-    def __init__(self, blocks=6, filters=64, head="fc"):
+    def __init__(self, blocks=6, filters=64, head="fc", film=False):
         super().__init__()
         self.head_kind = head
+        self.film = None
+        if film:
+            # The two rating inputs (planes 19-20, read back from the input, so
+            # changing those planes changes the FiLM too) -> a per-block,
+            # per-filter scale and shift. The last layer starts at zero: the
+            # net starts as the same net without FiLM.
+            self.film = nn.Sequential(nn.Linear(2, 32), nn.ReLU(), nn.Linear(32, blocks * 2 * filters))
+            nn.init.zeros_(self.film[2].weight)
+            nn.init.zeros_(self.film[2].bias)
+        self.n_blocks, self.filters = blocks, filters
         self.stem = nn.Sequential(nn.Conv2d(PLANES, filters, 3, padding=1, bias=False), nn.BatchNorm2d(filters),
                                   nn.ReLU())
         self.blocks = nn.Sequential(*[Block(filters) for _ in range(blocks)])
@@ -196,7 +210,14 @@ class Net(nn.Module):
             raise ValueError(f"head {head!r}")
 
     def forward(self, x):
-        h = self.head(self.blocks(self.stem(x)))
+        h = self.stem(x)
+        if self.film is None:
+            h = self.blocks(h)
+        else:
+            gb = self.film(x[:, 19:21, 0, 0]).view(x.shape[0], self.n_blocks, 2, self.filters)
+            for i, blk in enumerate(self.blocks):
+                h = blk(h, gb[:, i, 0], gb[:, i, 1])
+        h = self.head(h)
         if self.head_kind == "fc":
             return self.fc(h.flatten(1))
         flat = torch.cat([h.flatten(1), h.new_zeros(h.shape[0], 1)], 1)  # + the constant column
