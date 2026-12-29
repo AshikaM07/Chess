@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
-import torch
+torch = pytest.importorskip("torch")  # CI has no PyTorch: skipped there, run locally
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_extract  # noqa: E402

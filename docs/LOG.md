@@ -8103,3 +8103,15 @@ is using.
   The e2e tests run in CI.
 - Web Analytics must also be enabled in the Vercel project (the owner's
   dashboard).
+
+## 2026-12-29 — CI red since 79fd789: test_policy.py needs PyTorch, which CI doesn't install
+
+- **Missed by me:** every CI run from the model pipeline commit (79fd789,
+  2026-12-28) failed. `tools/human/test_policy.py` imports torch, and the
+  CI runners have none, so pytest stopped while collecting it. The WASM
+  and web workflow (build, e2e, deploy) passed throughout; those commits
+  changed no engine code.
+- **Fix:** `pytest.importorskip("torch")`, as tools/nnue's PyTorch tests
+  already do. Locally tools/human runs 23/23; with torch hidden (as on
+  CI) 16 pass and test_policy is skipped. The PyTorch tests stay
+  local-only, like tools/nnue's.
