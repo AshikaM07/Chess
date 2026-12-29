@@ -7987,3 +7987,25 @@ is using.
   with or without FiLM. The full runs report it as measured: the
   cross-band table, the shuffled cost and the diagnostic.
 
+## 2026-12-29 — Bug in fetch.py sample: a network failure could record a slice short
+
+- **Found during the full 2026-10 download.** curl reported "Failed to
+  connect" and "Connection was reset". `locate_frames` treated a stream
+  ended by a curl failure like the end of the file. So **slice 266**
+  (start byte 13,782,238,576, about 14 October) was marked complete with
+  **0 frames**.
+- **No data harm:** every recorded frame is whole and checksummed, and the
+  quotas fill from the other slices. But the sample is one slice short of
+  its plan.
+- It can't be put back in place: human_extract resumes by byte offset in
+  the plan's order, so inserting frames earlier in the stream would break
+  the resume. Recorded here and in the full sample's report.
+- **Fix:** a stream that ends with curl failing (not stopped by us, not a
+  normal end) is retried 4 times (waits 10/20/30/40 s), then raises. The
+  slice is then not marked done, and a rerun redoes it in order.
+- New test: curl failing every time raises after 4 waits; a real end of
+  the file and our own stop are not failures. tools/human fetch tests
+  11/11.
+- The running download keeps the old code (Python had already loaded it).
+  Every slice is checked for short runs when it ends.
+

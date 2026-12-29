@@ -214,3 +214,19 @@ def test_leakage_by_game_id(fetch, month_file, monkeypatch):
     clean = fetch.leakage("oct", "nov")
     assert clean["games_a"] > 0 and clean["games_b"] > 0 and clean["shared"] == 0
     assert fetch.leakage("oct", "oct2")["shared"] == fetch.leakage("oct", "oct2")["games_a"] > 0
+
+
+def test_a_failed_stream_is_retried_then_raises(fetch, month_file):
+    """curl failing mid-stream must not look like the end of the file (one
+    slice of the full 2026-10 sample was recorded with 0 frames that way)."""
+    _, data, frames = month_file
+    url = f"{fetch.BASE_URL}/{fetch.file_name('2026-10')}"
+    slept = []
+    with pytest.raises(RuntimeError):
+        fetch.locate_frames(url + ".missing", 0, 2, sleep=slept.append)  # curl fails every time
+    assert slept == [10, 20, 30, 40]
+    # A real end of the file is not a failure: nothing after the last frame.
+    assert fetch.locate_frames(url, frames[-1][0] + 1, 1, sleep=slept.append) == []
+    # And stopping curl ourselves after the frames isn't one either.
+    got = fetch.locate_frames(url, 0, 2, sleep=slept.append)
+    assert [(o, len(b)) for o, b in got] == frames[:2] and slept == [10, 20, 30, 40]

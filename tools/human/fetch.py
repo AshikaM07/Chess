@@ -196,11 +196,26 @@ def _frames_in(buf: bytes, pos: int):
     return out, pos
 
 
-def locate_frames(url: str, start: int, count: int, chunk: int = 1 << 16):
+def locate_frames(url: str, start: int, count: int, chunk: int = 1 << 16, tries: int = 5, sleep=time.sleep):
     """Streams the file from `start` until the first marked frame and then
     `count` complete frames (or the end of the file) are in hand; returns
     [(absolute offset, bytes)]. curl is stopped as soon as they are; the
-    bytes before the first marker (the end of an earlier frame) are dropped."""
+    bytes before the first marker (the end of an earlier frame) are dropped.
+    A stream that ends because curl FAILED (not the end of the file) is
+    retried `tries` times, then raises: the slice is never recorded short
+    (LOG.md, 2026-12-29: one slice was, before this check)."""
+    for attempt in range(1, tries + 1):
+        got, ok = _locate_once(url, start, count, chunk)
+        if ok:
+            return got
+        if attempt < tries:
+            sleep(10 * attempt)
+    raise RuntimeError(f"download from byte {start} failed {tries} times; rerun to resume")
+
+
+def _locate_once(url: str, start: int, count: int, chunk: int):
+    """(frames, ok): ok is False if curl failed before the stream was done."""
+    stopped = False
     p = subprocess.Popen([*CURL, "-sSf", "--retry", "5", "--range", f"{start}-", url], stdout=subprocess.PIPE,
                          creationflags=_flags())
     buf = bytearray()
@@ -223,7 +238,10 @@ def locate_frames(url: str, start: int, count: int, chunk: int = 1 << 16):
                     scan = i + 1
             if first >= 0:
                 frames, _ = _frames_in(buf, first)
-                if len(frames) >= count or not data:
+                if len(frames) >= count:
+                    stopped = True  # we stop curl: not a failure
+                    break
+                if not data:
                     break
             elif not data:
                 frames = []
@@ -233,7 +251,8 @@ def locate_frames(url: str, start: int, count: int, chunk: int = 1 << 16):
             p.kill()
         p.stdout.close()
         p.wait()
-    return [(start + off, bytes(buf[off:off + n])) for off, n in frames[:count]]
+    ok = stopped or p.returncode == 0
+    return [(start + off, bytes(buf[off:off + n])) for off, n in frames[:count]], ok
 
 
 def fetch_exact(url: str, offset: int, size: int) -> bytes:
