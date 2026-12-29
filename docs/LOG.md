@@ -8009,3 +8009,46 @@ is using.
 - The running download keeps the old code (Python had already loaded it).
   Every slice is checked for short runs when it ends.
 
+
+## 2026-12-29 — Full 2026-10 sample: downloaded, verified, frames deleted, prepped, chunked
+
+- **Command:** `fetch.py sample 2026-10 --out full-2026-10 --slices 600
+  --frames-per-slice 2 --seed 1 --quota-positions 12000000` (IPv4, Idle,
+  pausing on battery). human_extract stopped with every quota filled.
+  - 468 of the 600 slices were needed; 13,381,354 games read.
+  - **12.0M positions in each band** (60,000,058 in all), from 239,785 /
+    225,139 / 212,751 / 200,915 / 190,876 games (1100 → 1900). The game
+    counts include 12,295 games of 10 plies or fewer, which give no
+    positions (the 10-ply skip). 1,057,171 games have positions.
+  - Per-band pass rates aren't meaningful here: the bands filled at
+    different times. The pilot's month-wide rates stand.
+- **Downloaded about 5.45 GB:** 4.35 GB of frames (926 frames) plus 1.10
+  GB of skipped prefixes. The estimate was 5.5 GB and the cap 7.0 GB.
+- **Verified:**
+  - The shard records match state.txt in every band.
+  - sample.json has offset, size, sha256 and UTC date/time for all 932
+    frame entries, and every frame on disk matched its size and sha256.
+    No frame failed.
+  - 6 frames were reached by two neighbouring slices (261/262, 305/306
+    twice, 385/386 twice, 544/545). fetch.py reads such a frame once, and
+    no game id appears twice in the shards.
+  - **Two short slices, both 0 frames:** 266 (the bug in the entry above)
+    and **391** (start byte 20,240,417,000, about 20 October). Same cause:
+    the old code was still running. Not put back, for the reason above.
+- **Coverage:** frames on every day (24-36 per day) and every hour UTC
+  (16-65 per hour). Hours follow the traffic: 23:00-04:00 have 16-29
+  frames, 15:00-19:00 have 45-65.
+- **Leakage by game id (0 = pass):** full vs test2-2026-11 0, full vs
+  test-2026-11 0, pilot vs test2 0, pilot vs test 0, test vs test2 0.
+  Full vs pilot share 22,232 games: same month and seed scheme, as
+  expected. The full runs train on the full sample only.
+- **Frames deleted** after the checks above: **4.35 GB freed**. Kept:
+  sample.json, the shards, state.txt and the logs.
+- **human_prep:** 110 shards, 60,000,058 records, 5 min 42 s at Idle;
+  8.7 GB.
+- **Chunks** (`chunks.py build --prep full-2026-10 --out full-2026-10
+  --chunk 10000000 --seed 1`, 4 min 19 s at Idle): validation 3,021,395
+  positions (5.04% by the BLAKE2b game rule); training 56,978,663 in six
+  chunks (5 × 10M + 6,978,663); 8.7 GB. The 30 s filter is applied at
+  load, so run 1 of the matrix trains on fewer.
+- No training has been run on this data.
