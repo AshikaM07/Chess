@@ -8241,3 +8241,11 @@ is using.
 - **Pattern:** the GPU peaks at 82-86 °C most epochs, so the guard can
   trip again. Each stop now costs at most one chunk (about 5 min) plus
   the cooling wait.
+- **13:39:24:** resumed from chunk 2 of epoch 14.
+- Epoch 14: 1.5367 (a new best), 50.71 / 78.66 / 88.09%, 85 °C, 1939 s.
+- **14:04:29:** the 87 °C guard stopped it again, about 2 min into chunk 1
+  of epoch 15 (no chunk of epoch 15 was checkpointed, so that work is
+  lost). The third guard stop. 454.5 min of training in all.
+- While I waited for the GPU to cool below 50 °C, the owner said "pause".
+  So it stays stopped, with a full checkpoint after epoch 14. On "resume" it
+  continues with epoch 15, chunk 1 (best 14, 0 without a new best, lr 0.001).
