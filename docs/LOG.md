@@ -8223,3 +8223,21 @@ is using.
   most 83 °C. 1927 s, its first chunk counted from the earlier leg.
 - Paused at 21:48:11 with a full checkpoint at the end of the epoch (exit
   4). 355 min of training in all. A resume starts epoch 12.
+
+## 2026-12-30 — Full run 1: resumed (epoch 12 on), epochs 12-13, second 87 °C stop
+
+- Resumed at 12:19:46 on the owner's word (best 11, counter 0, learning
+  rate 0.001).
+- Epoch 12: validation loss 1.5384, top-1/3/5 50.65 / 78.63 / 88.09%,
+  GPU at most 82 °C.
+- Epoch 13: 1.5380 (a new best by 0.0004), 50.66 / 78.63 / 88.09%, 84 °C.
+  The gains are now small.
+- **13:36:34:** the 87 °C guard stopped it in chunk 3 of epoch 14. Chunks
+  1-2 of epoch 14 were checkpointed, so only part of chunk 3 is lost.
+  432 min of training in all.
+- By the owner's standing rule, it resumes from the last checkpoint. I
+  waited for the GPU to cool below 60 °C (13:38:58) first, so it wouldn't
+  trip again at once. No CPU work was running.
+- **Pattern:** the GPU peaks at 82-86 °C most epochs, so the guard can
+  trip again. Each stop now costs at most one chunk (about 5 min) plus
+  the cooling wait.
