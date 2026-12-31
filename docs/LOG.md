@@ -8249,3 +8249,13 @@ is using.
 - While I waited for the GPU to cool below 50 °C, the owner said "pause".
   So it stays stopped, with a full checkpoint after epoch 14. On "resume" it
   continues with epoch 15, chunk 1 (best 14, 0 without a new best, lr 0.001).
+- **2026-12-31 18:08:38:** resumed on the owner's "resume" (GPU at 49 °C,
+  plugged in), from epoch 15 chunk 1.
+- Epoch 15: 1.5353 (a new best), 50.75 / 78.71 / 88.14%, 79 °C.
+- Epoch 16: 1.5352 (a new best by 0.0001; top-1 flat), 82 °C.
+- Epoch 17: 1.5330 (a new best), 50.81 / 78.75 / 88.17%, 81 °C.
+- Epoch 18: 1.5331, the first epoch without a new best. The lr was cut
+  to 0.0003.
+- Epoch 19 (lr 0.0003): 1.5219, a clear new best (-0.0111), 51.10 / 79.02 /
+  88.37%, 77 °C. The lr cut helped right away, as usual. Each epoch takes
+  about 2000-2045 s.
