@@ -256,3 +256,74 @@ def test_state_from_weights_rebuilds_the_checkpoint_but_adam(prepared):
     again = subprocess.run([sys.executable, str(here / "state_from_weights.py"), "rt", "3"], env=env,
                            capture_output=True, text=True)
     assert again.returncode != 0  # never overwrites a state.pt
+
+
+def test_min_delta_rule_on_full_run_1s_history():
+    """The rule on full run 1's logged validation losses and learning rates:
+    counted from epoch 1 it would have stopped after epoch 14; counted only
+    after the second lr cut (after epoch 22) it hasn't stopped by epoch 23."""
+    import train_policy
+    loss = [1.628244, 1.596523, 1.577492, 1.567565, 1.560348, 1.555205, 1.550626, 1.548487, 1.546045,
+            1.544037, 1.541138, 1.538414, 1.538042, 1.536722, 1.535300, 1.535198, 1.533031, 1.533140,
+            1.521898, 1.521357, 1.521342, 1.521431, 1.518389]
+    lr = [1e-3] * 18 + [3e-4] * 4 + [9e-5]
+    recs = [{"epoch": i + 1, "lr": r, "val": {"loss": v}} for i, (v, r) in enumerate(zip(loss, lr))]
+    stop = train_policy.min_delta_stop
+    first = next(n for n in range(2, 24) if stop(recs[:n], 0.002, 0))
+    assert first == 14
+    assert not any(stop(recs[:n], 0.002, 2) for n in range(1, 24))
+    more = lambda *v: recs + [{"epoch": 24 + i, "lr": 9e-5, "val": {"loss": x}} for i, x in enumerate(v)]
+    assert not stop(more(1.5170), 0.002, 2)  # one small step: not yet
+    assert stop(more(1.5170, 1.5165), 0.002, 2)  # two in a row
+    assert not stop(more(1.5170, 1.5140), 0.002, 2)  # the second one big enough: the count restarts
+    assert not stop(recs, 0.0, 0)  # 0: off
+
+
+def test_min_delta_rule_ends_a_run_and_can_be_added_on_resume(prepared):
+    """--min-delta from the start ends a run with result.json; added on
+    --resume it's recorded in settings.json, and if the logged epochs
+    already meet it the run finishes without training another epoch."""
+    import chunks
+    root, _ = prepared
+    if not (root / "human" / "chunks" / "syn_m").exists():
+        chunks.build(root / "human" / "prep" / "syn", root / "human" / "chunks" / "syn_m", chunk=700, seed=1)
+    env = {**os.environ, "PLY_DATA": str(root)}
+    script = Path(__file__).resolve().parent / "train_policy.py"
+    runs = root / "human" / "runs"
+    args = ["--chunks", "syn_m", "--filter30", "--cpu", "--epochs", "8", "--patience", "8", "--blocks", "1",
+            "--filters", "8", "--batch", "64", "--head", "conv", "--lr", "0.01", "--alarm-top1", "1.01"]
+    # A huge delta, counted from the start: epochs 2 and 3 both improve by less, so it ends after 3.
+    r = subprocess.run([sys.executable, str(script), *args, "--name", "ma", "--min-delta", "10",
+                        "--min-delta-after-cuts", "0"], env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert len((runs / "ma" / "epochs.jsonl").read_text().splitlines()) == 3
+    assert torch.load(runs / "ma" / "state.pt", weights_only=False)["finished"] == "min-improvement rule"
+    assert (runs / "ma" / "result.json").exists()
+    # Without the rule, three epochs one at a time (PAUSE after each) ...
+    import time
+    b = subprocess.Popen([sys.executable, str(script), *args, "--name", "mb"], env=env,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    while not (runs / "mb" / "status.json").exists() and b.poll() is None:
+        time.sleep(0.05)
+    (runs / "mb" / "PAUSE").write_text("")
+    _, err = b.communicate()
+    assert b.returncode == 4, err
+    done = lambda: len((runs / "mb" / "epochs.jsonl").read_text().splitlines())
+    while done() < 3:
+        (runs / "mb" / "PAUSE").write_text("")
+        r = subprocess.run([sys.executable, str(script), "--resume", "mb"], env=env, capture_output=True, text=True)
+        assert r.returncode == 4, r.stderr
+    n = done()
+    # ... as a run from before the rule (full run 1): no rule keys in its settings ...
+    sp = runs / "mb" / "settings.json"
+    old = {k: v for k, v in json.loads(sp.read_text()).items() if not k.startswith("min_delta")}
+    sp.write_text(json.dumps(old, indent=1))
+    # ... then the rule added on resume: met by the history, no fourth epoch.
+    r = subprocess.run([sys.executable, str(script), "--resume", "mb", "--min-delta", "10",
+                        "--min-delta-after-cuts", "0"], env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    s = json.loads((runs / "mb" / "settings.json").read_text())
+    assert s["min_delta"] == 10 and s["min_delta_after_cuts"] == 0 and set(s["added_on_resume"]) == {
+        "min_delta", "min_delta_after_cuts"}
+    assert done() == n and "already met" in r.stdout
+    assert torch.load(runs / "mb" / "state.pt", weights_only=False)["finished"] == "min-improvement rule"

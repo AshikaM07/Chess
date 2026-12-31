@@ -12,7 +12,9 @@ temperature; the time. The epoch with the lowest validation loss is kept
 (best.pt); training stops after --patience epochs without a new best (the
 learning rate is cut by 0.3 at each). Stops at once if the GPU reaches 87 C
 (train.py's guard), pauses on battery, and stops with exit 2 if any
-validation top-1 passes 65% (the owner's leakage alarm).
+validation top-1 passes 65% (the owner's leakage alarm). --min-delta adds
+the owner's minimum-improvement rule (min_delta_stop below); whichever
+rule or the epoch cap comes first ends the run.
 
 Pause and resume (tools/human/train_ctl.py: pause, stop, resume, status):
 after every training chunk (about 5 min of a full run) and every epoch, a
@@ -47,6 +49,29 @@ import policy  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 CHESS_DATA = Path(os.environ.get("PLY_DATA", ROOT.parent / "chess-data"))
 ALARM_TOP1 = 0.65
+
+
+def min_delta_stop(recs, delta, after_cuts, n=2):
+    """The owner's minimum-improvement rule (DESIGN.md, "The minimum-
+    improvement rule"): True once n epochs in a row each improve the
+    validation loss by less than delta (improvement = the previous epoch's
+    val loss minus this epoch's), counting only epochs trained after the
+    learning rate was cut after_cuts times. recs: epochs.jsonl's records in
+    order (each "lr" is the rate the epoch trained at). delta <= 0: off.
+    Works on a logged history too, so a resume checks the epochs before it."""
+    if delta <= 0:
+        return False
+    cuts = run = 0
+    for i in range(1, len(recs)):
+        if recs[i]["lr"] < recs[i - 1]["lr"]:
+            cuts += 1
+        if cuts < after_cuts:
+            run = 0
+            continue
+        run = run + 1 if recs[i - 1]["val"]["loss"] - recs[i]["val"]["loss"] < delta else 0
+        if run >= n:
+            return True
+    return False
 
 
 def keep_awake(on: bool) -> bool:
@@ -129,6 +154,12 @@ def main():
     ap.add_argument("--epochs", type=int, default=40,
                     help="a cap only: the stopping rule (--patience) is meant to end the run (pilots used 12)")
     ap.add_argument("--patience", type=int, default=2)
+    ap.add_argument("--min-delta", type=float, default=0.0,
+                    help="the minimum-improvement rule: stop after 2 epochs in a row improving val loss by less "
+                         "than this (0: off; full runs 1-3: 0.002). With --resume: adds the rule to a run "
+                         "started without it")
+    ap.add_argument("--min-delta-after-cuts", type=int, default=2,
+                    help="the rule counts only epochs trained after this many learning-rate cuts")
     ap.add_argument("--batch", type=int, default=1024)
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--seed", type=int, default=1)
@@ -136,7 +167,7 @@ def main():
     ap.add_argument("--cpu", action="store_true", help="for tests")
     ap.add_argument("--alarm-top1", type=float, default=ALARM_TOP1, help="for tests only: the leakage alarm's level")
     a = ap.parse_args()
-    resume = a.resume
+    resume, added = a.resume, {}
     if resume:
         out = CHESS_DATA / "human" / "runs" / resume
         if not (out / "settings.json").exists():
@@ -144,7 +175,16 @@ def main():
         if (out / "ALARM.txt").exists():
             sys.exit(f"{out}: stopped by the leakage alarm: check before resuming")
         saved = json.loads((out / "settings.json").read_text())
-        a = argparse.Namespace(**{k: saved[k] for k in vars(a) if k in saved})
+        cli = vars(a)
+        # The rule's settings may be added to a run started without them (full
+        # run 1, the owner's decision); a run that has them keeps its own.
+        added = {k: cli[k] for k in ("min_delta", "min_delta_after_cuts")
+                 if k not in saved and cli[k] != ap.get_default(k)}
+        if added:
+            saved.update(added)
+            saved.setdefault("added_on_resume", {}).update({k: time.strftime("%Y-%m-%d %H:%M") for k in added})
+            (out / "settings.json").write_text(json.dumps(saved, indent=1))
+        a = argparse.Namespace(**{**cli, **{k: saved[k] for k in cli if k in saved}})
         a.resume, a.alarm_top1 = resume, saved.get("alarm_top1", ALARM_TOP1)
     elif not a.name:
         ap.error("--name is required with --data or --chunks")
@@ -280,8 +320,22 @@ def main():
                     "seconds": spent + time.time() - t0, "finished": finished, "partial": part}, tmp)
         os.replace(tmp, out / "state.pt")
 
+    def rule_hit():
+        recs = [json.loads(l) for l in (out / "epochs.jsonl").read_text().splitlines()] \
+            if (out / "epochs.jsonl").exists() else []
+        return min_delta_stop(recs, a.min_delta, a.min_delta_after_cuts)
+
     epoch_done = first - 1
     chunks_done = partial["chunks_done"] if partial else 0
+    if resume and added:
+        say(f"added on resume: {added}")
+    if a.min_delta > 0:
+        say(f"min-improvement rule: stop after 2 epochs in a row improving val loss by under {a.min_delta}, "
+            f"counted after {a.min_delta_after_cuts} lr cuts")
+    if resume and not partial and rule_hit():  # the rule, checked on the logged history, has already ended it
+        say(f"min-improvement rule: already met by the logged epochs: finished after epoch {epoch_done}")
+        checkpoint(epoch_done, "min-improvement rule")
+        first = a.epochs + 1
     status("running")
     if not a.cpu:
         say(f"stay-awake request {'set' if keep_awake(True) else 'NOT set'} (while training runs)")
@@ -363,11 +417,16 @@ def main():
                 bad += 1
                 for g in opt.param_groups:
                     g["lr"] *= 0.3
-            finished = ("stopping rule" if bad >= a.patience else "epoch cap" if epoch == a.epochs else None)
+            finished = ("stopping rule" if bad >= a.patience else "min-improvement rule" if rule_hit()
+                        else "epoch cap" if epoch == a.epochs else None)
             checkpoint(epoch, finished)
             epoch_done, chunks_done = epoch, 0
             if finished == "stopping rule":
                 say(f"no new best for {bad} epochs: stopped")
+                break
+            if finished == "min-improvement rule":
+                say(f"min-improvement rule: 2 epochs in a row under {a.min_delta} after the "
+                    f"{a.min_delta_after_cuts} lr cuts: stopped")
                 break
             if not finished and (out / "PAUSE").exists():
                 say(f"PAUSE: paused after epoch {epoch} (resume: tools/human/train_ctl.py resume {a.name})")

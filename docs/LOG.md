@@ -8259,3 +8259,49 @@ is using.
 - Epoch 19 (lr 0.0003): 1.5219, a clear new best (-0.0111), 51.10 / 79.02 /
   88.37%, 77 °C. The lr cut helped right away, as usual. Each epoch takes
   about 2000-2045 s.
+
+### 2026-12-31: the minimum-improvement rule (a deviation, all three runs)
+
+- **The owner's request:** stop when the validation loss improves by less
+  than 0.002 for 2 epochs in a row. The reason is training time and GPU
+  heat on the laptop. The rule must apply the same way to runs 1, 2 and 3.
+- **Checked first on run 1's logged epochs:** counted from epoch 1, it
+  would have stopped run 1 after **epoch 14** (val loss 1.5367). Epochs 13
+  and 14 improved by 0.00037 and 0.00132; epoch 10's 0.00201 just passed.
+- But run 1 had gone on to 1.5184 by epoch 23. Most of that gain came
+  right after the learning-rate cuts: epoch 19, the first after the first
+  cut, improved by 0.0112. So counting from epoch 1 stops training before
+  the cuts.
+- **The owner's decision:** the rule counts only epochs trained after the
+  **second** learning-rate cut. Before that, the original schedule runs
+  unchanged: the plateau cuts ×0.3, the old 2-epoch stopping rule, and the
+  40-epoch cap. Whichever ends the run first wins. Each run's final model
+  is its lowest-val-loss checkpoint up to the end.
+  - Decided from validation loss only, before the sealed test set was
+    opened. It applies the same way to all three runs.
+  - The 0.3-point rerun rule for run 1 still stands.
+- **Run 1's cuts are plateau-based:** after epoch 18 (lr 0.0003 from epoch
+  19) and after epoch 22 (lr 0.00009 from epoch 23).
+- **Applied without stopping run 1:**
+  - The owner asked for a pause at the next epoch boundary. Epoch 24 ended
+    at 23:43:04: 1.5181 (a new best, +0.0003), 51.19 / 79.09 / 88.44%,
+    83 °C, 1961 s.
+  - train_policy.py got `--min-delta` and `--min-delta-after-cuts`. It
+    checks the rule after every epoch and, on a resume, against the
+    logged epochs.
+  - Run 1 resumes with the rule added. Its settings.json records
+    `added_on_resume`.
+  - By the rule, epoch 23 (+0.0030) is fine and epoch 24 (+0.0003) is the
+    first small one. So run 1 ends after epoch 25 unless epoch 25 improves
+    by 0.002 or more.
+- **Tests:**
+  - The rule on run 1's real history: it fires after 14 counted from the
+    start, and hasn't fired by 23 counted after 2 cuts.
+  - A run ended by the rule.
+  - The rule added on resume, with the history already meeting it: it
+    finishes without another epoch.
+  - tools/human: 27/27, run while the GPU was idle (paused).
+- **Planned, not run:** the cross-band table (DESIGN.md). One rating-
+  conditioned model (FiLM) replaces per-band models. It's told rating X
+  and scored on test band Y, for all 5 × 5 pairs. The sealed test set is
+  opened only after all three runs.

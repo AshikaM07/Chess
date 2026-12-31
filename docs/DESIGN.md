@@ -4827,6 +4827,65 @@ decisions):*
 - No CPU-heavy work while a GPU run is on: the laptop's CPU and GPU share
   their cooling.
 
+*The minimum-improvement rule (2026-12-31, the owner's decision; a
+deviation added during full run 1, before the sealed test set was
+opened):*
+- **Why:** training time and GPU heat on the laptop. Each epoch takes
+  about 33 min, and the 87 °C guard stopped run 1 three times.
+- **The rule:** stop after **2 epochs in a row that each improve the
+  validation loss by less than 0.002**. Improvement means the previous
+  epoch's val loss minus this epoch's, so an epoch with no new best
+  counts as under 0.002.
+  - **It counts only epochs trained after the second learning-rate
+    cut.** Before that, training follows the original schedule.
+  - The learning rate is cut ×0.3 on an epoch with no new best (a
+    plateau rule, not fixed epochs). The old stopping rule (2 epochs in
+    a row without a new best) and the 40-epoch cap stay.
+  - Whichever of the three comes first ends the run.
+- **Final model of each run:** the checkpoint with the lowest validation
+  loss up to the point the run ends (best.pt).
+- **How it was decided:**
+  - First proposed: count the rule from epoch 1. Checked on run 1's
+    logged epochs, it would have stopped run 1 after **epoch 14** (val
+    loss 1.5367). Epochs 13 and 14 improved by only 0.00037 and 0.00132.
+  - But most of the late gain comes after the learning-rate cuts. Epoch
+    19, the first after the first cut, improved by 0.0112, and by epoch
+    23 the val loss was 1.5184, about 0.018 below epoch 14. So it was
+    changed to count only after the second cut.
+  - This was decided from validation loss only, before the test set was
+    opened.
+- **Run 1's cuts:** after epoch 18 (lr 0.0003 from epoch 19) and after
+  epoch 22 (lr 0.00009 from epoch 23). The rule counts from epoch 23.
+  Epoch 23 improved by 0.0030, so the rule hadn't triggered when it was
+  added; run 1 continues until a rule or the cap ends it.
+- **The same for all three runs:**
+  - Runs 2 and 3 use it from epoch 1, with the same seed, data, batch
+    size, learning-rate schedule and everything else as before.
+  - `train_policy.py --min-delta 0.002` (counted after
+    `--min-delta-after-cuts 2`, the default).
+  - Run 1 got it on resume (`settings.json` records `added_on_resume`).
+    On a resume the rule is also checked against the logged epochs.
+- The 0.3-point rerun rule above still stands.
+
+*Cross-band table: per-band models replaced by one conditioned model
+(2026-12-31, planned, not run):*
+- The original "done when" asked for per-band models, each best on its
+  own band. Instead, one model is told the players' ratings (FiLM on the
+  rating planes) and trained on all five bands together.
+- **Why:**
+  - One model sees 5× the data a per-band model would.
+  - It costs one training run per question instead of five, which on
+    one laptop GPU is the difference between nights and weeks.
+  - It's the approach of Maia-2 (one rating-aware model).
+- **The table:** tell the model rating X (1100, 1300, 1500, 1700 or
+  1900, both players' rating planes set to X) and score it on test
+  positions from band Y, for every X × Y pair: a 5 × 5 grid of top-1,
+  with 95% intervals, for each of the three runs.
+- **Expected:** accuracy in each column (band Y) peaks where X = Y, or
+  at a neighbour. If it doesn't, that's reported as it is.
+- **Test set:** the sealed test2-2026-11 set is opened once, only after
+  all three runs finish, for the full evaluation including this table.
+
 ## Weeks 10-11: evaluation (the report's core)
 
 On the 2026-11 test set (10,000 games per band, about 300-400k positions;
@@ -4838,7 +4897,8 @@ subsets where the CPU cost needs it):
      per band (100k), depths 1-10, that's **about 3-6 CPU-h** at Idle, 2
      threads. The owner's OK first.
 2. **Cross-band table:** the conditioned model told "band X", tested on
-   band Y. It's a 5 × 5 grid, GPU minutes.
+   band Y. It's a 5 × 5 grid, GPU minutes. This replaces per-band
+   models; the plan is under "Cross-band table" above.
 3. **Calibration:** predicted probability against actual frequency, in
    reliability bins, with the expected calibration error, per band.
 4. **Blunder prediction AUC (the second analysis):**
