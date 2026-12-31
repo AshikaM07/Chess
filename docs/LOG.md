@@ -8305,3 +8305,27 @@ is using.
   conditioned model (FiLM) replaces per-band models. It's told rating X
   and scored on test band Y, for all 5 × 5 pairs. The sealed test set is
   opened only after all three runs.
+
+### 2027-01-01: full run 1 finished
+
+- **Resumed** 2026-12-31 23:46:31 with the minimum-improvement rule added.
+- **Epoch 25:** 1.5181, a new best by under 0.0001. 51.18 / 79.10 / 88.44%,
+  81 °C, 1997 s.
+- **Stopped at 00:19:49 by the minimum-improvement rule.** Epochs 24 and
+  25 each improved by under 0.002, after the second learning-rate cut.
+- **Final model: epoch 25** (best.pt), val loss 1.5181. Top-1 / 3 / 5:
+  51.18 / 79.10 / 88.44% on all validation positions.
+- **Per band, top-1:** 1100 50.0, 1300 50.9, 1500 51.4, 1700 51.8,
+  1900 51.8%.
+- **The run in all:**
+  - 25 epochs, 820.1 min of training.
+  - The learning rate was cut after epochs 18 and 22.
+  - Stops: three 87 °C guard stops, one owner stop and two owner pauses.
+    Every one was resumed from its checkpoint.
+  - The GPU peaked at 76-86 °C per epoch.
+  - Deviations: Adam's state started fresh at epoch 8, and the rule was
+    added on resume after epoch 24.
+- These are validation numbers only. The sealed test set is still closed
+  until all three runs finish.
+- Next: run 2 (no clock, no filter, `--min-delta 0.002`), on the owner's
+  "go".
